@@ -1,0 +1,222 @@
+"""Local authenticated control socket and process lifecycle."""
+
+import argparse
+import asyncio
+import fcntl
+import hmac
+import json
+import logging
+import os
+import signal
+import shutil
+import stat
+import tempfile
+from pathlib import Path
+
+from pydantic import ValidationError
+
+from .adapters import ACP_COMMANDS, adapter_command
+from .config import Config, Runner, initialize
+from .runners import invoke, worker
+from .store import Store
+from .transport import link
+
+
+class Node:
+    def __init__(self, home: Path):
+        self.home = home
+        self.cfg = Config.model_validate_json((home / "node.json").read_text())
+        self.online = set()
+        self.paths = {}
+        self.store = Store(home / "node.sqlite", self.cfg)
+        self.running = {}
+        self.turns = {}
+
+    def call(self, token, method, params):
+        if not isinstance(token, str) or not token.isascii() or not isinstance(params, dict):
+            raise ValueError("invalid request")
+        cfg = self.cfg
+        if token in self.turns:
+            return self.turns[token].call(method, params)
+        name = next((n for n, a in cfg.agents.items() if hmac.compare_digest(token, a.token)), None)
+        if not name:
+            raise ValueError("unauthorized")
+        agent = cfg.agents[name]
+        owner = f"{cfg.nodeId}/{name}"
+        store = self.store
+        if {"parent", "origin", "deadline"} & params.keys():
+            raise ValueError("node-owned fields")
+        if method == "list_peers":
+            return {
+                "self": owner,
+                "peers": [
+                    {
+                        "address": p,
+                        "connected": p.split("/")[0] in self.online | {cfg.nodeId},
+                        "path": "local"
+                        if p.split("/")[0] == cfg.nodeId
+                        else self.paths.get(p.split("/")[0], "offline"),
+                        "allowedIncomingTasks": allowed,
+                    }
+                    for p, allowed in agent.contacts.items()
+                ],
+                "rooms": [room for room, roster in cfg.rooms.items() if owner in roster],
+            }
+        if method == "send_message":
+            if params.get("kind", "message") not in {"message", "evidence", "question", "proposal"}:
+                raise ValueError("invalid message kind")
+            return store.send(owner, **({"kind": "message"} | params))
+        if method == "request_task":
+            return store.send(owner, kind="request_task", **params)
+        if method == "read_inbox":
+            return store.read(owner, **params)
+        if method == "sync_session" and params.get("threadId"):
+            return store.read(owner, **params)
+        if method == "get_case" and params.get("caseId"):
+            return store.read(owner, **params)
+        if method == "claim_task":
+            return store.claim(owner, **params)
+        if method == "submit_result":
+            return store.finish(owner, status="completed", **params)
+        if method == "handoff_task":
+            return store.finish(owner, status="ready", **params)
+        if method == "cancel_task":
+            result = store.cancel(owner, **params)
+            job = self.running.get(result["taskId"])
+            if job:
+                job.cancel()
+            return result
+        raise ValueError("unknown operation or missing argument")
+
+    async def serve_client(self, reader, writer):
+        try:
+            try:
+                line = await asyncio.wait_for(reader.readline(), 10)
+                req = json.loads(line)
+                value = self.call(req["token"], req["method"], req["params"])
+                response = {"result": value}
+            except ValidationError:
+                response = {"error": "invalid input or policy"}
+            except (TypeError, KeyError, asyncio.TimeoutError):
+                response = {"error": "invalid parameters"}
+            except ValueError as exc:
+                response = {"error": str(exc)}
+            writer.write(json.dumps(response, ensure_ascii=False).encode() + b"\n")
+            await writer.drain()
+        except ConnectionError:
+            # The caller may close while a turn is being suspended or canceled.
+            pass
+        finally:
+            writer.close()
+
+    async def run(self):
+        path = self.home / "node.sock"
+        if path.is_socket():
+            path.unlink()
+        server = await asyncio.start_unix_server(
+            self.serve_client, path=str(path), limit=128 * 1024
+        )
+        path.chmod(0o600)
+        jobs = [
+            asyncio.create_task(link(self.store, self.home, p, self.online, self.paths))
+            for p in self.cfg.peers
+        ]
+        jobs.append(asyncio.create_task(self.maintain()))
+        for name, agent in self.cfg.agents.items():
+            if agent.runner:
+                jobs.append(asyncio.create_task(worker(self, name, agent.runner)))
+        try:
+            async with server:
+                await asyncio.gather(server.serve_forever(), *jobs)
+        finally:
+            for job in jobs:
+                job.cancel()
+            await asyncio.gather(*jobs, return_exceptions=True)
+            self.store.db.close()
+            path.unlink(missing_ok=True)
+
+    async def maintain(self):
+        while True:
+            await asyncio.sleep(1)
+            self.store.expire()
+
+
+async def serve(node):
+    loop = asyncio.get_running_loop()
+    task = asyncio.create_task(node.run())
+    loop.add_signal_handler(signal.SIGTERM, task.cancel)
+    try:
+        await task
+    except asyncio.CancelledError:
+        pass
+    finally:
+        loop.remove_signal_handler(signal.SIGTERM)
+
+
+async def probe_acp(argv):
+    executable = shutil.which(argv[0])
+    if not executable:
+        raise ValueError(f"command not found: {argv[0]}")
+    command = [str(Path(executable).absolute()), *argv[1:]]
+    runner = Runner(kind="acp", argv=command, auto=["probe"])
+    with tempfile.TemporaryDirectory() as tmp:
+        result = await asyncio.wait_for(invoke(runner, Path(tmp), None), 15)
+    return result | {"kind": "acp", "argv": command}
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Local Link Hub node")
+    commands = parser.add_subparsers(required=True, dest="operation")
+    probe = commands.add_parser("probe-acp", help="check ACP initialization without a prompt")
+    probe.add_argument("client", choices=ACP_COMMANDS)
+    probe.add_argument("--executable", help="override the local adapter executable")
+    init = commands.add_parser("init", help="create a private directory and a new node certificate")
+    init.add_argument("home", type=Path)
+    init.add_argument("node_id")
+    init.add_argument("agents", nargs="+")
+    commands.add_parser("serve").add_argument("home", type=Path)
+    recover = commands.add_parser("recover", help="release a reviewed blocked task while offline")
+    recover.add_argument("home", type=Path)
+    recover.add_argument("agent")
+    recover.add_argument("task_id")
+    recover.add_argument("version", type=int)
+    args = parser.parse_args()
+    if args.operation == "probe-acp":
+        command = adapter_command(args.client, args.executable)
+        try:
+            print(json.dumps(asyncio.run(probe_acp(command)), indent=2))
+        except (OSError, ValueError, TypeError, KeyError, asyncio.TimeoutError) as exc:
+            parser.error(f"ACP initialization failed ({type(exc).__name__}): {exc}")
+        return
+    home = args.home.resolve()
+    os.umask(0o077)
+    logging.basicConfig(level=logging.INFO)
+    logging.getLogger("aioice").setLevel(logging.WARNING)
+    if args.operation == "init":
+        initialize(home, args.node_id, args.agents)
+        return
+    if home.stat().st_mode & (stat.S_IRWXG | stat.S_IRWXO):
+        parser.error("node directory must be private (chmod 700)")
+    with (home / "node.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            parser.error("node is already running")
+        node = Node(home)
+        if args.operation == "recover":
+            try:
+                owner = f"{node.cfg.nodeId}/{args.agent}"
+                print(json.dumps(node.store.recover(owner, args.task_id, args.version)))
+            except ValueError as exc:
+                parser.error(str(exc))
+            finally:
+                node.store.db.close()
+            return
+        try:
+            asyncio.run(serve(node))
+        except KeyboardInterrupt:
+            pass
+
+
+if __name__ == "__main__":
+    main()

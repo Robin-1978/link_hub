@@ -1,0 +1,311 @@
+"""One active exchange per peer over a relay or an authenticated direct channel."""
+
+import asyncio
+import json
+import logging
+import random
+import ssl
+from pathlib import Path
+
+from websockets.asyncio.client import connect
+from websockets.exceptions import ConnectionClosedOK, WebSocketException
+
+from .events import Event
+from .store import Store
+
+log = logging.getLogger(__name__)
+PROFILE = "linkhub.case.v1"
+LIMIT = 128 * 1024
+
+
+class DirectConnect(connect):
+    def process_redirect(self, exc):
+        # Never forward relay credentials to a redirected URL.
+        return exc
+
+
+class Channel:
+    """Run the same pinned TLS session over WebSocket or WebRTC binary frames."""
+
+    def __init__(self, ws, home: Path, local: str, peer: str, *, upgrade=None):
+        self.ws = ws
+        self.inbox, self.outbox = ssl.MemoryBIO(), ssl.MemoryBIO()
+        server = local < peer
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER if server else ssl.PROTOCOL_TLS_CLIENT)
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_3
+        if upgrade:
+            ctx.set_alpn_protocols([upgrade])
+        ctx.load_cert_chain(home / f"{local}.crt", home / "node.key")
+        trusted = (home / "peers" / f"{peer}.crt").read_text()
+        self.pin = ssl.PEM_cert_to_DER_cert(trusted)
+        ctx.load_verify_locations(cadata=trusted)
+        ctx.verify_mode = ssl.CERT_REQUIRED
+        self.tls = ctx.wrap_bio(
+            self.inbox, self.outbox, server_side=server, server_hostname=None if server else peer
+        )
+        self.buffer = bytearray()
+        self.sending = asyncio.Lock()
+
+    async def flush(self):
+        while self.outbox.pending:
+            await self.ws.send(self.outbox.read(65536))
+
+    async def feed(self):
+        await self.flush()
+        data = await self.ws.recv()
+        if not isinstance(data, bytes) or not data:
+            raise ValueError("invalid TLS frame")
+        self.inbox.write(data)
+
+    async def handshake(self):
+        while True:
+            try:
+                self.tls.do_handshake()
+                break
+            except ssl.SSLWantReadError:
+                await self.feed()
+        if self.tls.getpeercert(binary_form=True) != self.pin:
+            raise ValueError("unexpected peer certificate")
+        await self.flush()
+
+    async def send(self, message):
+        data = json.dumps(message, ensure_ascii=False, separators=(",", ":")).encode() + b"\n"
+        if len(data) > LIMIT:
+            raise ValueError("oversized message")
+        async with self.sending:
+            self.tls.write(data)
+            await self.flush()
+
+    async def read(self):
+        while b"\n" not in self.buffer:
+            try:
+                part = self.tls.read(16384)
+                if not part:
+                    raise EOFError()
+                self.buffer.extend(part)
+                if len(self.buffer) > LIMIT:
+                    raise ValueError("oversized message")
+            except ssl.SSLWantReadError:
+                await self.feed()
+        line, _, self.buffer = self.buffer.partition(b"\n")
+        value = json.loads(line)
+        if not isinstance(value, dict):
+            raise TypeError("invalid message")
+        return value
+
+
+def request(e: Event):
+    data = e.model_dump(exclude_none=True)
+    data["from"] = data.pop("sender")
+    data["schema"] = PROFILE
+    return {
+        "jsonrpc": "2.0",
+        "method": "SendMessage",
+        "id": e.eventId,
+        "params": {
+            "message": {"messageId": e.eventId, "role": "ROLE_USER", "parts": [{"data": data}]},
+            "configuration": {"returnImmediately": True},
+        },
+    }
+
+
+def accept(store: Store, peer: str, packet):
+    """Acknowledge only after the transaction has committed."""
+    ident = packet["id"]
+    response = {"jsonrpc": "2.0", "id": ident}
+    try:
+        body = packet["params"]["message"]
+        data = dict(body["parts"][0]["data"])
+        if data.pop("schema") != PROFILE:
+            raise ValueError("unknown extension")
+        data["sender"] = data.pop("from")
+        event = Event.model_validate(data)
+        if (
+            event.sender.split("/")[0] != peer
+            or event.eventId != ident
+            or body["messageId"] != ident
+        ):
+            raise ValueError("identity mismatch")
+        store.receive(event)
+    except (ValueError, KeyError, IndexError, TypeError):
+        return response | {"error": {"code": -32602, "message": "invalid or unauthorized event"}}
+    receipt = {"schema": PROFILE, "received": ident, "recipient": event.to}
+    if event.kind == "request_task":
+        task = store.task(event.to, event.eventId)
+        state = {
+            "ready": "SUBMITTED",
+            "running": "WORKING",
+            "completed": "COMPLETED",
+            "canceled": "CANCELED",
+            "blocked": "INPUT_REQUIRED",
+            "waiting": "INPUT_REQUIRED",
+            "waiting_children": "WORKING",
+            "expired": "CANCELED",
+        }[task["status"]]
+        result = {
+            "task": {
+                "id": ident,
+                "contextId": event.threadId,
+                "status": {"state": "TASK_STATE_" + state},
+                "metadata": receipt,
+            }
+        }
+    else:
+        result = {
+            "message": {
+                "role": "ROLE_AGENT",
+                "messageId": "ack-" + ident,
+                "parts": [{"data": receipt}],
+            }
+        }
+    return response | {"result": result}
+
+
+async def exchange(channel: Channel, store: Store, peer: str, signals=None):
+    # At most one unacknowledged outbound event. Incoming work never waits on its receipt.
+    incoming = asyncio.create_task(channel.read())
+    loop = asyncio.get_running_loop()
+    pending = None
+    try:
+        while True:
+            if not pending:
+                pending = store.pending(peer)
+                if pending:
+                    seq, e = pending
+                    await channel.send(request(e))
+                    deadline = loop.time() + 15
+            remaining = deadline - loop.time() if pending else 0.2
+            if remaining <= 0:
+                raise asyncio.TimeoutError()
+            done, _ = await asyncio.wait([incoming], timeout=remaining)
+            if not done:
+                continue
+            msg = incoming.result()
+            if msg.get("jsonrpc") != "2.0" or not isinstance(msg.get("id"), str):
+                raise ValueError("invalid RPC")
+            if signals is not None and msg.get("method") == "link.direct.v1":
+                if not signals.full():
+                    signals.put_nowait(msg)
+            elif msg.get("method") == "SendMessage":
+                await channel.send(accept(store, peer, msg))
+            elif pending and msg["id"] == e.eventId and "method" not in msg:
+                if "error" in msg:
+                    store.ack(seq, False)
+                else:
+                    result = msg["result"]
+                    receipt = (
+                        result["task"]["metadata"]
+                        if e.kind == "request_task"
+                        else result["message"]["parts"][0]["data"]
+                    )
+                    if receipt != {"schema": PROFILE, "received": e.eventId, "recipient": e.to}:
+                        raise ValueError("invalid receipt")
+                    store.ack(seq, True)
+                pending = None
+            else:
+                raise ValueError("unexpected RPC")
+            incoming = asyncio.create_task(channel.read())
+    finally:
+        incoming.cancel()
+        await asyncio.gather(incoming, return_exceptions=True)
+
+
+async def authenticate(stream, home, local, peer, upgrade=None):
+    channel = Channel(stream, home, local, peer, upgrade=upgrade)
+    await asyncio.wait_for(channel.handshake(), 35)
+    hello = {"version": "1.0", "extension": PROFILE}
+    await channel.send(hello)
+    if await asyncio.wait_for(channel.read(), 5) != hello:
+        raise ValueError("incompatible profile")
+    return channel
+
+
+async def prefer_direct(relay, store, home, peer, paths, direct):
+    local = store.cfg.nodeId
+    signals = asyncio.Queue(maxsize=2)
+    forwarding = asyncio.create_task(exchange(relay, store, peer, signals))
+    upgrade = asyncio.create_task(
+        direct.probe(
+            relay,
+            signals,
+            store.cfg.direct,
+            local < peer,
+            peer,
+            lambda pipe: authenticate(pipe, home, local, peer),
+        )
+    )
+    try:
+        done, _ = await asyncio.wait([forwarding, upgrade], return_when=asyncio.FIRST_COMPLETED)
+        if upgrade not in done:
+            return forwarding.result()
+        _, channel = upgrade.result()
+        # Stop the old sender before the new sender reads the persistent outbox.
+        forwarding.cancel()
+        await asyncio.gather(forwarding, return_exceptions=True)
+        paths[peer] = "direct"
+        log.info("peer authenticated: %s via direct", peer)
+        await exchange(channel, store, peer)
+    finally:
+        forwarding.cancel()
+        upgrade.cancel()
+        _, result = await asyncio.gather(forwarding, upgrade, return_exceptions=True)
+        if isinstance(result, tuple):
+            pipe, _ = result
+            await pipe.pc.close()
+
+
+async def link(store: Store, home: Path, peer: str, online: set[str], paths=None):
+    cfg = store.cfg
+    if paths is None:
+        paths = {}
+    direct = None
+    if cfg.direct and peer in cfg.direct.peers:
+        try:
+            from . import direct
+        except (ImportError, AttributeError, OSError) as exc:
+            log.warning("direct transport unavailable (%s), using relay", type(exc).__name__)
+    hub = cfg.hub
+    url = f"{hub.url}/{cfg.nodeId}/{peer}"
+    headers = {"Authorization": "Bearer " + hub.token}
+    tls = ssl.create_default_context(cafile=hub.ca) if url.startswith("wss:") else None
+    retry = 0.5
+    while True:
+        try:
+            async with DirectConnect(
+                url,
+                additional_headers=headers,
+                ssl=tls,
+                proxy=None,
+                compression=None,
+                max_size=LIMIT,
+                close_timeout=2,
+            ) as ws:
+                channel = await authenticate(
+                    ws, home, cfg.nodeId, peer, direct.METHOD if direct else None
+                )
+                retry = 0.5
+                online.add(peer)
+                paths[peer] = "relay"
+                log.info("peer authenticated: %s via relay", peer)
+                if direct and channel.tls.selected_alpn_protocol() == direct.METHOD:
+                    await prefer_direct(channel, store, home, peer, paths, direct)
+                else:
+                    await exchange(channel, store, peer)
+        except ConnectionClosedOK:
+            log.debug("peer %s closed the connection", peer)
+        except (
+            OSError,
+            WebSocketException,
+            EOFError,
+            ValueError,
+            KeyError,
+            TypeError,
+            IndexError,
+            asyncio.TimeoutError,
+        ) as exc:
+            log.warning("peer %s disconnected (%s)", peer, type(exc).__name__)
+        finally:
+            online.discard(peer)
+            paths.pop(peer, None)
+        await asyncio.sleep(retry + random.uniform(0, 0.2))
+        retry = min(15, retry * 2)

@@ -1,0 +1,116 @@
+"""Optional ordered WebRTC data channel. Signaling stays inside the authenticated relay."""
+
+import asyncio
+import logging
+import secrets
+
+from aiortc import RTCConfiguration, RTCIceServer, RTCPeerConnection, RTCSessionDescription
+
+log = logging.getLogger(__name__)
+METHOD = "link.direct.v1"
+TIMEOUT = 18
+RETRY = 30
+
+
+class Pipe:
+    """Bounded binary transport for the same pinned TLS channel used on the relay."""
+
+    def __init__(self, stun):
+        servers = [RTCIceServer(urls=stun)] if stun else []
+        self.pc = RTCPeerConnection(RTCConfiguration(iceServers=servers))
+        self.dc = self.pc.createDataChannel("link", negotiated=True, id=0)
+        self.inbox = asyncio.Queue(maxsize=32)
+        self.ready = asyncio.Event()
+        self.done = False
+        self.dc.on("open", self.ready.set)
+        self.dc.on("close", self.end)
+        self.dc.on("message", self.receive)
+
+        @self.pc.on("connectionstatechange")
+        def state_changed():
+            if self.pc.connectionState in {"failed", "closed"}:
+                self.end()
+
+    def end(self):
+        self.done = True
+        self.ready.set()
+        if not self.inbox.full():
+            self.inbox.put_nowait(None)
+
+    def receive(self, data):
+        if not isinstance(data, bytes) or len(data) > 65536 or self.inbox.full():
+            self.end()
+        elif not self.done:
+            self.inbox.put_nowait(data)
+
+    async def recv(self):
+        if self.done:
+            raise EOFError()
+        data = await self.inbox.get()
+        if data is None:
+            raise EOFError()
+        return data
+
+    async def send(self, data):
+        if self.done or self.dc.readyState != "open" or self.dc.bufferedAmount > 512 * 1024:
+            raise ConnectionError("direct channel unavailable")
+        self.dc.send(data)
+
+    async def negotiate(self, relay, signals, offer):
+        async def send(description, ident):
+            await self.pc.setLocalDescription(description)
+            desc = self.pc.localDescription
+            await relay.send(
+                {
+                    "jsonrpc": "2.0",
+                    "method": METHOD,
+                    "id": ident,
+                    "params": {"type": desc.type, "sdp": desc.sdp},
+                }
+            )
+
+        if offer is None:
+            ident = secrets.token_hex(16)
+            await send(await self.pc.createOffer(), ident)
+            while True:
+                answer = await signals.get()
+                if answer["id"] == ident:
+                    break
+            await self.pc.setRemoteDescription(
+                RTCSessionDescription(sdp=answer["params"]["sdp"], type="answer")
+            )
+        else:
+            await self.pc.setRemoteDescription(
+                RTCSessionDescription(sdp=offer["params"]["sdp"], type="offer")
+            )
+            await send(await self.pc.createAnswer(), offer["id"])
+        await self.ready.wait()
+        if self.done:
+            raise ConnectionError("direct path closed during negotiation")
+
+
+async def probe(relay, signals, config, initiator, peer, authenticate):
+    """Keep the relay serving while testing a replacement. No application sends here."""
+    while True:
+        offer = None if initiator else await signals.get()
+        pipe = None
+        try:
+            pipe = Pipe(config.stun)
+
+            async def establish():
+                await pipe.negotiate(relay, signals, offer)
+                return await authenticate(pipe)
+
+            channel = await asyncio.wait_for(establish(), TIMEOUT)
+            return pipe, channel
+        except asyncio.CancelledError:
+            if pipe:
+                await pipe.pc.close()
+            raise
+        except Exception as exc:
+            # Optional ICE/SDP errors must not take down a healthy authenticated relay.
+            log.info("direct path to %s unavailable (%s)", peer, type(exc).__name__)
+            if pipe:
+                await pipe.pc.close()
+            if initiator:
+                await asyncio.sleep(RETRY)

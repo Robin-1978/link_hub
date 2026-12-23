@@ -1,0 +1,74 @@
+"""SQLite schema. Keep the existing event log and upgrade nodes in place."""
+
+import sqlite3
+
+
+def open_database(path):
+    db = sqlite3.connect(path)
+    db.row_factory = sqlite3.Row
+    db.executescript("""
+        PRAGMA journal_mode=WAL;
+        PRAGMA synchronous=FULL;
+        CREATE TABLE IF NOT EXISTS events(
+            seq INTEGER PRIMARY KEY, owner TEXT, id TEXT, peer TEXT, thread TEXT,
+            body TEXT NOT NULL, state TEXT NOT NULL,
+            UNIQUE(owner, id, peer));
+        CREATE INDEX IF NOT EXISTS thread ON events(owner,thread,seq);
+        CREATE INDEX IF NOT EXISTS pending ON events(state,peer,seq);
+        CREATE TABLE IF NOT EXISTS tasks(
+            id TEXT PRIMARY KEY, owner TEXT NOT NULL, request TEXT NOT NULL,
+            version INTEGER DEFAULT 1, status TEXT DEFAULT 'ready',
+            claim TEXT, checkpoint TEXT DEFAULT '', automatic INTEGER NOT NULL);
+    """)
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        if db.execute("PRAGMA user_version").fetchone()[0] == 0:
+            db.execute("ALTER TABLE events ADD COLUMN attempted INTEGER NOT NULL DEFAULT 0")
+            db.execute("ALTER TABLE events ADD COLUMN parent TEXT")
+            db.execute("ALTER TABLE events ADD COLUMN response TEXT")
+            db.execute("ALTER TABLE events ADD COLUMN client_key TEXT")
+            db.execute("ALTER TABLE tasks ADD COLUMN question TEXT")
+            db.execute("ALTER TABLE tasks ADD COLUMN answer TEXT")
+            db.execute("ALTER TABLE tasks ADD COLUMN questions INTEGER NOT NULL DEFAULT 0")
+            # A pre-upgrade queued event may already have crossed the network.
+            db.execute("UPDATE events SET attempted=1 WHERE state='queued'")
+            # An old forwarded request has a parent id but no saved grant. Require review.
+            db.execute("""UPDATE events SET state='unknown' WHERE state='queued'
+                          AND json_extract(body, '$.kind')='request_task'
+                          AND json_extract(body, '$.replyTo') IS NOT NULL""")
+            # Retain old subtasks for deduplication after a manual recovery. Match
+            # all three local scope keys before making an earlier response visible.
+            db.execute("""UPDATE events SET parent=json_extract(body,'$.replyTo')
+                WHERE state!='received' AND json_extract(body,'$.kind')='request_task'
+                AND EXISTS (SELECT 1 FROM tasks t WHERE t.owner=events.owner
+                  AND t.id=json_extract(body,'$.replyTo')
+                  AND json_extract(t.request,'$.threadId')=events.thread
+                  AND json_extract(t.request,'$.caseId')=json_extract(body,'$.caseId'))""")
+            db.execute("""UPDATE events AS e SET response=(
+                SELECT r.id FROM events r WHERE r.owner=e.owner AND r.peer=e.peer
+                  AND r.thread=e.thread AND r.state='received'
+                  AND json_extract(r.body,'$.caseId')=json_extract(e.body,'$.caseId')
+                  AND json_extract(r.body,'$.replyTo')=e.id
+                  AND json_extract(r.body,'$.kind') IN ('result','question','blocked','canceled')
+                  ORDER BY r.seq DESC LIMIT 1) WHERE e.parent IS NOT NULL""")
+            db.execute("""UPDATE tasks AS t SET question=(
+                SELECT e.id FROM events e WHERE e.owner=t.owner AND e.state!='received'
+                  AND e.peer=json_extract(t.request,'$.sender')
+                  AND e.thread=json_extract(t.request,'$.threadId')
+                  AND json_extract(e.body,'$.caseId')=json_extract(t.request,'$.caseId')
+                  AND json_extract(e.body,'$.kind')='question'
+                  AND json_extract(e.body,'$.replyTo')=t.id ORDER BY e.seq DESC LIMIT 1
+                ),questions=1 WHERE status='waiting'""")
+            db.execute("PRAGMA user_version=1")
+        db.execute("""CREATE INDEX IF NOT EXISTS ready ON tasks(owner)
+                      WHERE automatic!=0 AND status='ready'""")
+        db.execute("""CREATE INDEX IF NOT EXISTS children ON events(owner,parent)
+                      WHERE parent IS NOT NULL""")
+        db.execute("""CREATE UNIQUE INDEX IF NOT EXISTS client_keys ON events(owner,client_key)
+                      WHERE client_key IS NOT NULL""")
+        db.execute("""CREATE INDEX IF NOT EXISTS queued_deadlines
+                      ON events(json_extract(body,'$.expiresAt')) WHERE state='queued'""")
+        db.execute("""CREATE INDEX IF NOT EXISTS task_deadlines
+                      ON tasks(json_extract(request,'$.expiresAt'))
+                      WHERE status IN ('running','ready','waiting','waiting_children')""")
+    return db

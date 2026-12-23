@@ -1,0 +1,579 @@
+"""One writer per node. All mutations run synchronously in short SQLite transactions."""
+
+import json
+import secrets
+import time
+from pathlib import Path
+
+from .config import Config
+from .database import open_database
+from .events import Event, new_id
+
+ON_REQUEST = 1
+HANDOFF = 2
+
+
+class Store:
+    def __init__(self, path: Path, cfg: Config):
+        self.cfg = cfg
+        self.db = open_database(path)
+        with self.db:
+            # A crash can leave effects outside SQLite. Do not silently run the task again.
+            interrupted = self.db.execute("SELECT request FROM tasks WHERE status='running'")
+            for row in interrupted.fetchall():
+                req = Event.model_validate_json(row["request"])
+                self._notify_blocked(req, "Node restarted. Local review required.")
+            self.db.execute("""UPDATE tasks SET status='blocked',version=version+1,
+                            claim=NULL,automatic=0 WHERE status='running'""")
+            # Recheck even peers that have been removed from the connection list.
+            for row in self.db.execute("SELECT * FROM events WHERE state='queued'").fetchall():
+                self._eligible(row)
+        self.expire()
+
+    def _notify_blocked(self, req, text):
+        try:
+            self._report(req, "blocked", text)
+        except ValueError:
+            pass  # The contact may have been removed.
+
+    def authorize(self, e: Event, incoming: bool):
+        local, remote = (e.to, e.sender) if incoming else (e.sender, e.to)
+        node, name = local.split("/")
+        agent = self.cfg.agents.get(name)
+        if node != self.cfg.nodeId or not agent or remote not in agent.contacts:
+            raise ValueError("contact not allowed")
+        if e.room and not {local, remote}.issubset(self.cfg.rooms.get(e.room, [])):
+            raise ValueError("room not allowed")
+        if incoming and e.capability and e.capability not in agent.contacts[remote]:
+            raise ValueError("capability not allowed")
+        if incoming and e.capability and e.replyTo and agent.origins is not None:
+            if e.capability not in agent.origins.get(e.origin, []):
+                raise ValueError("delegation origin not allowed")
+        if e.expiresAt and (e.expiresAt <= time.time() or e.createdAt > time.time() + 300):
+            raise ValueError("request expired or clock out of sync")
+        return agent
+
+    def _insert(self, owner, peer, e, state, parent=None, client_key=None):
+        self.db.execute(
+            """INSERT INTO events(owner,id,peer,thread,body,state,parent,client_key)
+               VALUES (?,?,?,?,?,?,?,?)""",
+            (owner, e.eventId, peer, e.threadId, e.model_dump_json(), state, parent, client_key),
+        )
+
+    def _receive(self, e: Event):
+        prior = self.db.execute(
+            "SELECT body FROM events WHERE owner=? AND id=? AND peer=?", (e.to, e.eventId, e.sender)
+        ).fetchone()
+        if prior:
+            if Event.model_validate_json(prior["body"]) != e:
+                raise ValueError("conflicting event id")
+            return
+        agent = self.authorize(e, True)
+        if e.kind in {"result", "started", "blocked", "canceled"} or (
+            e.kind == "question" and e.replyTo and not e.room
+        ):
+            original = self.db.execute(
+                "SELECT seq,body,parent FROM events WHERE owner=? AND peer=? AND id=?",
+                (e.to, e.sender, e.replyTo),
+            ).fetchone()
+            req = Event.model_validate_json(original["body"]) if original else None
+            if (
+                req
+                and req.kind == "request_task"
+                and req.sender == e.to
+                and req.threadId == e.threadId
+                and req.caseId == e.caseId
+            ):
+                # Even without the original receipt, an authenticated task response
+                # proves that the request arrived at the intended peer.
+                self.db.execute(
+                    "UPDATE events SET state='delivered' WHERE seq=?", (original["seq"],)
+                )
+                if original["parent"] and e.kind != "started":
+                    self.db.execute(
+                        "UPDATE events SET response=? WHERE seq=?", (e.eventId, original["seq"])
+                    )
+                    self._wake_parent(e.to, original["parent"])
+            elif e.kind != "question":
+                raise ValueError("task mismatch")
+        if e.kind == "request_task":
+            runner = agent.runner
+            auto = bool(runner and runner.onRequest and e.capability in runner.auto)
+            inserted = self.db.execute(
+                "INSERT OR IGNORE INTO tasks(id,owner,request,automatic) VALUES (?,?,?,?)",
+                (e.eventId, e.to, e.model_dump_json(), auto),
+            )
+            if not inserted.rowcount:
+                raise ValueError("conflicting task id")
+        self._insert(e.to, e.sender, e, "received")
+        # A reply wakes only the matching task from the same requester and context.
+        if e.replyTo and e.kind == "message" and not e.room:
+            self.db.execute(
+                """UPDATE tasks SET status='ready',version=version+1,answer=?
+                WHERE owner=? AND status='waiting'
+                AND (question=? OR (id=? AND questions<=1))
+                AND json_extract(request,'$.sender')=? AND json_extract(request,'$.threadId')=?
+                AND json_extract(request,'$.caseId') IS ?
+                AND json_extract(request,'$.expiresAt')>?""",
+                (
+                    e.eventId,
+                    e.to,
+                    e.replyTo,
+                    e.replyTo,
+                    e.sender,
+                    e.threadId,
+                    e.caseId,
+                    time.time(),
+                ),
+            )
+
+    def receive(self, e: Event):
+        with self.db:
+            self._receive(e)
+
+    def _send(self, e: Event, parent=None, client_key=None):
+        self.authorize(e, False)
+        local = e.to.split("/")[0] == self.cfg.nodeId
+        if local:
+            self.authorize(e, True)
+        self._insert(e.sender, e.to, e, "delivered" if local else "queued", parent, client_key)
+        if parent and e.kind == "message" and e.replyTo:
+            self.db.execute(
+                """UPDATE events SET response=NULL WHERE owner=? AND parent=? AND peer=?
+                   AND (id=? OR response=?) AND response IN
+                   (SELECT id FROM events WHERE owner=? AND peer=? AND state='received'
+                    AND json_extract(body,'$.kind')='question')""",
+                (e.sender, parent, e.to, e.replyTo, e.replyTo, e.sender, e.to),
+            )
+        if local:
+            self._receive(e)
+
+    def send(
+        self,
+        sender: str,
+        to: str,
+        text: str,
+        kind: str,
+        threadId=None,
+        caseId=None,
+        replyTo=None,
+        capability=None,
+        ttl: int = 3600,
+        deadline=None,
+        clientRequestId=None,
+        parent=None,
+        origin=None,
+    ):
+        if not isinstance(to, str):
+            raise TypeError("invalid recipient")
+        room = to[1:] if to.startswith("#") else None
+        targets = [to]
+        if room is not None:
+            members = self.cfg.rooms.get(room, [])
+            if sender not in members:
+                raise ValueError("unknown room")
+            targets = [m for m in members if m != sender]
+        if kind == "request_task":
+            if clientRequestId is not None:
+                if not isinstance(clientRequestId, str) or not 1 <= len(clientRequestId) <= 96:
+                    raise ValueError("invalid client request id")
+                prior = self.db.execute(
+                    "SELECT body FROM events WHERE owner=? AND client_key=?",
+                    (sender, clientRequestId),
+                ).fetchone()
+                if prior:
+                    prev = Event.model_validate_json(prior["body"])
+                    if (
+                        to != prev.to
+                        or text != prev.text
+                        or capability != prev.capability
+                        or replyTo != prev.replyTo
+                        or threadId not in (None, prev.threadId)
+                        or caseId not in (None, prev.caseId)
+                        or ttl != prev.expiresAt - prev.createdAt
+                    ):
+                        raise ValueError("conflicting client request id")
+                    return {
+                        "eventId": prev.eventId,
+                        "threadId": prev.threadId,
+                        "caseId": prev.caseId,
+                        "recipients": [to],
+                    }
+            caseId = caseId or new_id()
+        elif clientRequestId is not None:
+            raise ValueError("client request ids require tasks")
+        ident, thread = new_id(), threadId or new_id()
+        created = int(time.time())
+        expires = created + ttl if capability else None
+        if expires and deadline is not None:
+            expires = min(deadline, expires)
+        with self.db:
+            for target in targets:
+                e = Event(
+                    eventId=ident,
+                    threadId=thread,
+                    caseId=caseId,
+                    sender=sender,
+                    to=target,
+                    kind=kind,
+                    text=text,
+                    replyTo=replyTo,
+                    origin=origin,
+                    createdAt=created,
+                    capability=capability,
+                    room=room,
+                    expiresAt=expires,
+                )
+                self._send(e, parent, clientRequestId)
+        return {"eventId": ident, "threadId": thread, "caseId": caseId, "recipients": targets}
+
+    def _eligible(self, row):
+        event = Event.model_validate_json(row["body"])
+        try:
+            agent = self.authorize(event, False)
+            if row["parent"]:
+                task = self.task(event.sender, row["parent"])
+                if task["status"] in {"canceled", "expired"}:
+                    raise ValueError("parent no longer active")
+                req = Event.model_validate_json(task["request"])
+                self.authorize(req, True)
+                runner = agent.runner
+                if not runner or req.capability not in runner.auto or not runner.linkMcp:
+                    raise ValueError("background access removed")
+                allowed = runner.linkMcp.allowed(req.model_dump())
+                if event.to not in allowed or (
+                    event.capability and event.capability not in allowed[event.to]
+                ):
+                    raise ValueError("delegation revoked")
+        except ValueError:
+            if row["attempted"] and (event.capability or row["parent"]):
+                state = "unknown"
+            elif event.expiresAt and event.expiresAt <= time.time():
+                state = "expired"
+            elif event.capability or row["parent"]:
+                state = "revoked"
+            else:
+                state = "rejected"
+            self._delivery(row, state)
+            return None
+        return event
+
+    def _delivery(self, row, state):
+        self.db.execute("UPDATE events SET state=? WHERE seq=?", (state, row["seq"]))
+        if row["parent"] and state != "delivered":
+            self._wake_parent(row["owner"], row["parent"])
+
+    def pending(self, node):
+        with self.db:
+            for row in self.db.execute(
+                "SELECT * FROM events WHERE state='queued' AND peer GLOB ? ORDER BY seq",
+                (node + "/*",),
+            ):
+                event = self._eligible(row)
+                if event:
+                    if not row["attempted"]:
+                        self.db.execute("UPDATE events SET attempted=1 WHERE seq=?", (row["seq"],))
+                    return row["seq"], event
+
+    def ack(self, seq, ok):
+        with self.db:
+            row = self.db.execute("SELECT * FROM events WHERE seq=?", (seq,)).fetchone()
+            if row and row["state"] in {"queued", "unknown"}:
+                self._delivery(row, "delivered" if ok else "rejected")
+
+    def expire(self):
+        """Enforce deadlines even while the peer and all clients are offline."""
+        now = time.time()
+        with self.db:
+            for row in self.db.execute(
+                """SELECT * FROM events WHERE state='queued'
+                   AND json_extract(body,'$.expiresAt')<=?""",
+                (now,),
+            ).fetchall():
+                self._eligible(row)
+            for row in self.db.execute(
+                """SELECT id,status,request FROM tasks
+                   WHERE status IN ('running','ready','waiting','waiting_children')
+                   AND json_extract(request,'$.expiresAt')<=?""",
+                (now,),
+            ).fetchall():
+                running = row["status"] == "running"
+                self.db.execute(
+                    """UPDATE tasks SET status=?,automatic=0,claim=NULL,version=version+1
+                       WHERE id=?""",
+                    ("blocked" if running else "expired", row["id"]),
+                )
+                req = Event.model_validate_json(row["request"])
+                self._notify_blocked(req, "Task expired. Check effects before resubmitting.")
+
+    def read(self, owner, cursor=0, threadId=None, caseId=None, limit=25):
+        self.expire()
+        sql = """SELECT seq,body,state,t.status,t.version,t.checkpoint FROM events e
+                 LEFT JOIN tasks t ON e.owner=t.owner AND e.id=t.id AND e.body=t.request
+                 WHERE e.owner=? AND seq>?"""
+        params = [owner, cursor]
+        if threadId:
+            sql += " AND thread=?"
+            params.append(threadId)
+        if caseId:
+            sql += " AND json_extract(body,'$.caseId')=?"
+            params.append(caseId)
+        if not threadId and not caseId:
+            sql += " AND state='received'"
+        items = []
+        for row in self.db.execute(
+            sql + " ORDER BY seq LIMIT ?", (*params, min(50, max(1, limit)))
+        ):
+            e = Event.model_validate_json(row["body"])
+            peer = e.sender if owner == e.to else e.to
+            cursor = row["seq"]
+            if peer not in self.cfg.agents[owner.split("/")[1]].contacts:
+                continue
+            if e.room and not {owner, peer}.issubset(self.cfg.rooms.get(e.room, [])):
+                continue
+            item = e.model_dump(exclude_none=True) | {"delivery": row["state"]}
+            if row["status"]:
+                item["task"] = {
+                    "taskId": e.eventId,
+                    "version": row["version"],
+                    "status": row["status"],
+                    "checkpoint": row["checkpoint"],
+                }
+            items.append(item)
+        return {"events": items, "nextCursor": cursor}
+
+    def task(self, owner, taskId):
+        row = self.db.execute(
+            "SELECT * FROM tasks WHERE owner=? AND id=?", (owner, taskId)
+        ).fetchone()
+        if not row:
+            raise ValueError("unknown task")
+        return row
+
+    def replies(self, owner, request, sent, cursor):
+        """Only direct replies to IDs created by this turn, from the expected contact."""
+        rows = self.db.execute(
+            """SELECT seq,body,state FROM events JOIN json_each(?) AS target
+               ON target.value=peer AND
+                  ((state='received' AND target.key=json_extract(body,'$.replyTo'))
+                     OR (state IN ('rejected','expired','unknown','revoked') AND target.key=events.id))
+               WHERE owner=? AND thread=? AND seq>?
+               AND json_extract(body,'$.caseId')=? AND json_extract(body,'$.room') IS NULL
+               ORDER BY seq LIMIT 25""",
+            (json.dumps(sent), owner, request["threadId"], cursor, request["caseId"]),
+        )
+        events = []
+        for row in rows:
+            cursor = row["seq"]
+            event = Event.model_validate_json(row["body"]).model_dump(exclude_none=True)
+            events.append(event | {"delivery": row["state"]})
+        return {"events": events, "nextCursor": cursor}
+
+    def sent_count(self, owner, parent):
+        return self.db.execute(
+            "SELECT count(*) FROM events WHERE owner=? AND parent=?", (owner, parent)
+        ).fetchone()[0]
+
+    def children(self, owner, parent):
+        """Scope is the parent task, never the whole conversation."""
+        return self.db.execute(
+            """SELECT e.id,e.peer,e.state,e.body,r.body AS reply FROM events e
+               LEFT JOIN events r ON r.owner=e.owner AND r.peer=e.peer AND r.id=e.response
+               WHERE e.owner=? AND e.parent=? AND json_extract(e.body,'$.kind')='request_task'
+               ORDER BY e.seq""",
+            (owner, parent),
+        ).fetchall()
+
+    def _waiting(self, owner, parent):
+        return (
+            self.db.execute(
+                """SELECT 1 FROM events WHERE owner=? AND parent=? AND response IS NULL
+               AND state IN ('queued','delivered') AND json_extract(body,'$.kind')='request_task'
+               LIMIT 1""",
+                (owner, parent),
+            ).fetchone()
+            is not None
+        )
+
+    def suspend(self, job):
+        """Release the worker without losing the scoped subtask references."""
+        owner = job["request"]["to"]
+        with self.db:
+            if not self._waiting(owner, job["taskId"]):
+                return False
+            return (
+                self.db.execute(
+                    """UPDATE tasks SET status='waiting_children',version=version+1,claim=NULL
+                   WHERE owner=? AND id=? AND version=? AND claim=? AND status='running'""",
+                    (owner, job["taskId"], job["version"], job["claim"]),
+                ).rowcount
+                == 1
+            )
+
+    def _wake_parent(self, owner, parent):
+        if not self._waiting(owner, parent):
+            self.db.execute(
+                """UPDATE tasks SET status='ready',version=version+1
+                   WHERE owner=? AND id=? AND status='waiting_children'""",
+                (owner, parent),
+            )
+
+    def _report(self, req, kind, text):
+        event = Event(
+            threadId=req.threadId,
+            caseId=req.caseId,
+            sender=req.to,
+            to=req.sender,
+            kind=kind,
+            text=text,
+            replyTo=req.eventId,
+        )
+        self._send(event)
+        return event.eventId
+
+    def claim(self, owner, taskId, expectedVersion, takeover=False):
+        return self._claim(owner, taskId, expectedVersion, takeover=takeover)
+
+    def _claim(self, owner, taskId, expectedVersion, *, takeover=False, worker=False):
+        key = secrets.token_urlsafe(24)
+        with self.db:
+            row = self.task(owner, taskId)
+            req = Event.model_validate_json(row["request"])
+            self.authorize(req, True)
+            if takeover is not False and takeover is not True:
+                raise ValueError("invalid takeover")
+            changed = self.db.execute(
+                """UPDATE tasks SET status='running',claim=?,version=version+1,automatic=?
+                   WHERE owner=? AND id=? AND version=? AND
+                     ((?=0 AND status='ready') OR (?=1 AND status='running' AND automatic=0))""",
+                (
+                    key,
+                    row["automatic"] if worker else 0,
+                    owner,
+                    taskId,
+                    expectedVersion,
+                    takeover,
+                    takeover,
+                ),
+            )
+            if not changed.rowcount:
+                raise ValueError("task is already claimed or stale")
+            self._report(req, "started", "Task accepted")
+        return {
+            "taskId": taskId,
+            "version": expectedVersion + 1,
+            "claim": key,
+            "request": req.model_dump(exclude_none=True),
+            "checkpoint": row["checkpoint"],
+            "answerId": row["answer"],
+        }
+
+    def finish(self, owner, taskId, claim, text, status="completed", background=False):
+        if not (0 < len(text) <= 8192 and text.strip()):
+            raise ValueError("empty or oversized result")
+        with self.db:
+            row = self.task(owner, taskId)
+            if row["status"] != "running" or not secrets.compare_digest(row["claim"], claim):
+                raise ValueError("stale or invalid claim")
+            req = Event.model_validate_json(row["request"])
+            if status != "blocked":
+                agent = self.authorize(req, True)
+                if background and not (agent.runner and req.capability in agent.runner.auto):
+                    raise ValueError("no authorized background runner")
+            question = None
+            if status == "waiting":
+                question = self._report(req, "question", text)
+            elif status != "ready":
+                self._report(req, "result" if status == "completed" else "blocked", text)
+            self.db.execute(
+                """UPDATE tasks SET status=?,version=version+1,checkpoint=?,
+                    automatic=?,claim=NULL,question=?,questions=questions+?,
+                    answer=CASE WHEN ? THEN NULL ELSE answer END WHERE id=?""",
+                (
+                    status,
+                    row["checkpoint"] if status == "blocked" else text,
+                    (row["automatic"] or HANDOFF) if background else 0,
+                    question,
+                    int(bool(question)),
+                    bool(question),
+                    taskId,
+                ),
+            )
+        return {"taskId": taskId, "status": status, "version": row["version"] + 1}
+
+    def cancel(self, owner, taskId, expectedVersion):
+        with self.db:
+            row = self.task(owner, taskId)
+            if row["version"] != expectedVersion or row["status"] in {"completed", "canceled"}:
+                raise ValueError("task already finished or stale")
+            self.db.execute(
+                """UPDATE tasks SET status='canceled',version=version+1,claim=NULL
+                                WHERE id=?""",
+                (taskId,),
+            )
+            self.db.execute(
+                """UPDATE events SET state=CASE WHEN attempted THEN 'unknown'
+                               ELSE 'revoked' END
+                               WHERE owner=? AND parent=? AND state='queued'""",
+                (owner, taskId),
+            )
+            self._report(
+                Event.model_validate_json(row["request"]), "canceled", "Task canceled locally"
+            )
+        return {"status": "canceled", "taskId": taskId}
+
+    def context(self, owner, req):
+        rows = self.db.execute(
+            """SELECT body FROM events WHERE owner=? AND peer=? AND thread=?
+              AND json_extract(body,'$.caseId') IS ? AND json_extract(body,'$.room') IS NULL
+              ORDER BY seq DESC LIMIT 8""",
+            (owner, req["sender"], req["threadId"], req.get("caseId")),
+        )
+        history = [
+            Event.model_validate_json(r["body"]).model_dump(exclude_none=True) for r in rows
+        ][::-1]
+        task = self.task(owner, req["eventId"])
+        if task["answer"]:
+            # The event that woke us is required input, even outside the history window.
+            row = self.db.execute(
+                "SELECT body FROM events WHERE owner=? AND peer=? AND id=?",
+                (owner, req["sender"], task["answer"]),
+            ).fetchone()
+            answer = Event.model_validate_json(row["body"]).model_dump(exclude_none=True)
+            history = [e for e in history if e["eventId"] != task["answer"]][-7:] + [answer]
+        return history
+
+    def recover(self, owner, taskId, expectedVersion):
+        # Manual reconciliation only. Never retry a possibly completed run at startup.
+        with self.db:
+            self.authorize(Event.model_validate_json(self.task(owner, taskId)["request"]), True)
+            updated = self.db.execute(
+                """UPDATE tasks SET status='ready',version=version+1,
+                automatic=0,claim=NULL WHERE owner=? AND id=? AND version=? AND status='blocked'""",
+                (owner, taskId, expectedVersion),
+            )
+            if updated.rowcount != 1:
+                raise ValueError("task is not blocked or stale")
+        return {"taskId": taskId, "version": expectedVersion + 1, "status": "ready"}
+
+    def next_auto(self, owner):
+        row = self.db.execute(
+            """SELECT id,version,automatic FROM tasks WHERE automatic!=0 AND status='ready'
+                                 AND owner=? ORDER BY rowid LIMIT 1""",
+            (owner,),
+        ).fetchone()
+        if not row:
+            return None
+        try:
+            req = Event.model_validate_json(self.task(owner, row["id"])["request"])
+            runner = self.cfg.agents[owner.split("/")[1]].runner
+            if (
+                not runner
+                or req.capability not in runner.auto
+                or (row["automatic"] == ON_REQUEST and not runner.onRequest)
+            ):
+                raise ValueError("background policy changed")
+            return self._claim(owner, row["id"], row["version"], worker=True)
+        except ValueError:
+            with self.db:
+                self.db.execute("UPDATE tasks SET automatic=0 WHERE id=?", (row["id"],))

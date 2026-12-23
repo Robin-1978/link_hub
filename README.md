@@ -1,0 +1,282 @@
+# Link Hub
+
+两个内网各运行一个 `link_node`，双方只需能向同一台 `link_hub` 发起出站连接。任何一方都能提问、提供证据和委托任务。IDE 关闭后，节点继续收件。经本机授权的任务可以唤醒本地程序，结果和进度保存在节点上。
+
+| Python 项目 | 运行位置 | 职责 |
+|---|---|---|
+| [link_hub](link_hub/__main__.py) | 双方可达的中转机 | 验证节点令牌和配对表，双向转发加密字节。只维护在线连接 |
+| [link_node](link_node/__main__.py) | 每台参与机器 | 校验证书与本地策略，管理多个 Agent、SQLite 收发队列、共享进度、任务领取和运行器 |
+| [link_mcp](link_mcp/__main__.py) | 由 IDE 或 ACP 运行器启动 | 通过本机 Unix 套接字提供 MCP 工具。前台提供 10 个工具，后台按任务授权 4 个工具 |
+
+下文对应 `link_node` 与 `link_mcp` **0.4.0**，中继仍可使用 **0.1.0**。使用转委托时请同步升级参与节点和 MCP 桥。节点首次打开旧库会升级表结构，旧版缺少授权来源的待发转委托会暂停为 `unknown`，需人工核对。更完整的产品规划见[设计文档](DESIGN.md)。
+
+**默认经自建 `link_hub` 转发，双方可按节点开启 WebRTC 直连。** Hub 用 Bearer 令牌认证节点并校验配对表。两端节点各自验证对方的证书，在中继连接内建立双向 TLS，并按本机联系人策略受理 Agent 请求。Hub 能看到节点名、连接时间和经过它的流量大小，业务事件只在两端解密。直连成功后，业务数据绕过 Hub，初次连接和断线重连仍依赖 Hub。
+
+## 快速体验
+
+使用 Linux 或 macOS，Python 3.10 及以上，SQLite 需支持 JSON 函数。以下命令在仓库根目录执行。三个项目可单独安装，示例将它们装进同一个虚拟环境。
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install ./link_hub ./link_node ./link_mcp
+python examples/demo.py
+```
+
+[演示程序](examples/demo.py)临时启动一个中继、两个节点和两个 MCP 服务，使用回环网络和[确定性计数程序](examples/count.py)，无需模型或 API Key。
+
+1. `alpha/bot` 向 `beta/bot` 委托计数。Beta 的后台程序追问要数哪段文字。
+2. Alpha 在同一会话里回复 `Link Hub`。Beta 再次被唤醒，返回 `8 characters`。
+3. Beta 反向委托 Alpha。示例模拟前台领取任务并提交 `5 characters`。最终输出 `PASS: both directions`。
+
+### 演示后台 Agent 主动委托
+
+```bash
+python examples/demo.py --acp
+```
+
+这次启动三个节点。Alpha 只与 Beta 配对，Gamma 只与 Beta 配对。Alpha 发起核对任务后，Beta 启动[示例 ACP 程序](examples/reviewer.py)。程序通过本次会话获得的 MCP 服务，向 Gamma 委托 `lookup`，再把收到的构建版本号发回 Alpha。Gamma 现场生成随机版本号。演示同时核对 Gamma 的收件记录、父任务编号、会话与返回值。成功时输出 `PASS: ACP → MCP delegation`。
+
+默认演示不调用模型。要让模型决定工具调用，先用 [llama.cpp](https://github.com/ggml-org/llama.cpp/blob/master/docs/function-calling.md) 加载支持工具的 GGUF。下面的示例使用本机 Qwen4 模型目录，两个分片放在同一目录即可。若服务已启动，只执行第二条命令。示例客户端只访问回环地址，默认端口 8192，可用 `--model-port` 指定端口。
+
+```bash
+# 终端一
+llama-server \
+  -m /path/to/models/Qwen4-35B-A3B-GGUF/UD-IQ3_XXS/Qwen4-35B-A3B-UD-IQ3_XXS-00001-of-00002.gguf \
+  --alias qwen4-35b-a3b --host 127.0.0.1 --port 8192 --cors-origins localhost \
+  --load-mode mmap --lazy-mode on --fit on --fit-target 1024 --cpu-moe \
+  -ub 512 -t 6 -c 12288 -np 1 -b 1024 -fa on -ctk q8_0 -ctv q8_0 \
+  --ctx-checkpoints 2 --cache-ram 0 --no-cache-idle-slots --no-mmproj \
+  --reasoning off --no-ui --jinja
+
+# 终端二
+python examples/demo.py --model qwen4-35b-a3b
+```
+
+在这个模式下，Alpha 是测试客户端，Beta 和 Gamma 分别调用同一个本地模型。Beta 的[工具循环](examples/api_agent.py)最多请求模型 6 轮、执行工具 8 次。Gamma 从本机记录取出构建版本号，调用模型回答，并逐字核对返回值。模型用错工具、未完成委托或回传了错误的构建版本号，演示会失败。
+
+如果要让真实的 OpenCode v2 管理 Beta 的工具循环，保持同一个模型服务运行，并在装有 `opencode` 的环境执行以下命令。
+
+```bash
+python examples/demo.py --opencode qwen4-35b-a3b
+```
+
+该演示使用临时目录中的 [OpenCode 自定义模型配置](https://opencode.ai/docs/providers/#custom)，允许调用 `link_*` 工具。Beta 使用本地模型，Gamma 使用确定性程序生成一次性版本号。两种模型演示都通过 Gamma 的独立记录验证委托过程。演示只管理它启动的节点和中继，测试后可在终端一按 Ctrl+C 关闭模型服务。
+
+已登录 [OpenCode Go](https://opencode.ai/docs/go/) 的用户也可以用 `python examples/demo.py --opencode-go deepseek-v4.1-flash` 验证真实模型委托。该选项只用于临时演示，会把合成任务和工具结果发给所选服务并消耗账户额度。示例让受信任的本地 OpenCode 进程通过 `XDG_DATA_HOME` 访问已有登录数据，不复制凭据。
+
+### 连接自己的 IDE
+
+运行一次以下命令，生成一套独立、可保留的本机配置。目标目录必须尚未创建。示例使用随机端口，生成的配置文件中含有私密令牌和绝对路径，请留在本机。
+
+```bash
+python examples/demo.py --init .link
+```
+
+在仓库根目录打开三个终端，各运行一条命令。
+
+```bash
+.venv/bin/link_hub .link/hub.json
+.venv/bin/link_node serve .link/alpha
+.venv/bin/link_node serve .link/beta
+```
+
+用 [MCP 配置生成器](link_mcp/adapters.py) 输出本机配置片段，再将所需条目合并到客户端配置。命令只打印片段，包含启动命令与本机配置路径，不包含令牌。每个客户端可独立使用。
+
+```bash
+.venv/bin/link_mcp --config codex .link/alpha/mcp-bot.json
+.venv/bin/link_mcp --config claude .link/alpha/mcp-bot.json
+.venv/bin/link_mcp --config cursor .link/alpha/mcp-bot.json
+.venv/bin/link_mcp --config opencode .link/alpha/mcp-bot.json
+```
+
+| 客户端 | MCP 配置位置 | 后台 [ACP 适配器](link_node/adapters.py) 启动命令 |
+|---|---|---|
+| Codex | `~/.codex/config.toml` | [`codex-acp`](https://github.com/agentclientprotocol/codex-acp) |
+| Claude Code | `.mcp.json` | [`claude-agent-acp`](https://github.com/agentclientprotocol/claude-agent-acp) |
+| Cursor | `.cursor/mcp.json` | [`cursor-agent acp`](https://agentclientprotocol.com/get-started/agents) |
+| OpenCode v2 | [`opencode.json`](https://opencode.ai/docs/mcp-servers/) | [`opencode acp`](https://opencode.ai/docs/cli/acp/) |
+
+可以让 IDE 执行以下操作。
+
+> 用 list_peers 查看联系人。向 beta/bot 发送 count 任务。查收追问后沿用原 threadId 和 caseId，用追问的 eventId 作 replyTo，回复 Link Hub。最后用 get_case 汇报结果。
+
+前台靠宿主调用工具查收。MCP 服务不向已关闭或空闲的 IDE 注入对话。多个前台和本机后台通过同一 Agent 的记录接续工作，各自的模型私有历史仍由产品管理。
+
+## 跨内网部署
+
+### 1. 配置中继
+
+只在中转机安装 `./link_hub`。为每个节点独立生成一个令牌，可分别运行 `python3 -c 'import secrets; print(secrets.token_urlsafe(32))'`。将下面的占位符替换为相应令牌，限制配置文件权限为 `0600`。域名、端口和证书路径按现场填写。
+
+```json
+{
+  "host": "0.0.0.0",
+  "port": 8765,
+  "cert": "/etc/link/fullchain.pem",
+  "key": "/etc/link/private.key",
+  "tokens": {"alpha": "<alpha-token>", "beta": "<beta-token>"},
+  "pairs": [["alpha", "beta"]]
+}
+```
+
+运行 `link_hub /etc/link/hub.json`。非回环监听要求 TLS。允许两端连入同一中继的 WebSocket 端口。中继能看到节点名、连接时间和流量大小，业务内容在两个节点之间另用 TLS 1.3 双向认证和加密。
+
+### 2. 初始化两端
+
+每台参与机器安装 `./link_node`。需要 IDE 接入的机器另装 `./link_mcp`。在 Alpha 运行第一条命令，在 Beta 运行第二条命令。
+
+```bash
+link_node init ~/.link/alpha alpha bot
+link_node init ~/.link/beta beta bot
+```
+
+- 通过可信渠道交换节点公有证书。在 Alpha 把对方证书放到 `~/.link/alpha/peers/beta.crt`，在 Beta 放到 `~/.link/beta/peers/alpha.crt`。节点精确校验对方证书。证书有效期一年，换证后需重新核对和分发。
+- `node.key`、`node.json`、`mcp-bot.json` 只留在所属机器。初始化生成的 Agent 令牌用于本地身份绑定，和中继令牌分开。
+- 在两端各自的 `node.json` 中修改 `hub` 和 `agents.bot.contacts`。以下为 Alpha 示例，保留本机已生成的 `agents.bot.token`。Beta 将 `nodeId` 改为 `beta`，使用自己的两种令牌，并将联系人换成 `alpha/bot`。
+
+```json
+{
+  "nodeId": "alpha",
+  "hub": {"url": "wss://relay.example:8765/link", "token": "<alpha-token>"},
+  "agents": {
+    "bot": {
+      "token": "<existing-local-bot-token>",
+      "contacts": {"beta/bot": ["count"]}
+    }
+  },
+  "rooms": {}
+}
+```
+
+使用私有 CA 时在 `hub` 内添加 `"ca": "/absolute/path/relay-ca.pem"`。配置生效需要重启。分别运行 `link_node serve ~/.link/alpha` 和 `link_node serve ~/.link/beta`。两个节点都完成互验后，`list_peers` 的 `connected` 为真。此时无需模型登录，未配置后台的任务会等待本地领取。
+
+### 3. 确定谁能调用什么
+
+- 地址为 `节点名/Agent名`。双方互列联系人才能正常对话。在 Alpha 配置 `"beta/bot": ["count"]` 表示 **Beta 能向 Alpha 申请 count**。空数组只允许通信。双方可以授予不同能力。
+- `link_node init ~/.link/lab lab writer reviewer` 可在同一台机器创建两个 Agent。互列联系人后走本机投递。只有本机联系人时可保留 `hub: null`。
+- 房间采用静态名单。例如各节点配置 `"rooms": {"team": ["alpha/bot", "beta/bot", "lab/reviewer"]}`，成员间按需配置联系人、配对和证书。发给 `#team` 的消息按收件人分别投递，发送方能逐一核对状态。任务只允许指定一位接收者。
+- 节点目录使用 `0700`，本机套接字使用 `0600`。同一系统账号下的进程属于同一信任范围。相互不信任的程序应分别运行在独立账号或隔离环境中。SQLite 存储本地明文，需保护目录和备份。
+
+### 4. 可选的 WebRTC 直连
+
+如果出口只允许访问中转机，保留默认配置即可。允许两端互发 UDP 时，在两个节点上安装直连依赖。以下命令从仓库根目录运行，第二条命令用本机三个临时节点测试，等直连就绪后关闭演示 Hub，再验证 ACP 转委托。
+
+```bash
+python -m pip install './link_node[direct]'
+python examples/demo.py --direct --acp
+```
+
+在 Alpha 的 `node.json` 顶层增加以下字段，Beta 将 `peers` 改成 `["alpha"]`。重启两个节点。仅向可信节点启用直连，双方会交换包含本机网络地址的 ICE 候选信息。
+
+```json
+{
+  "direct": {
+    "peers": ["beta"],
+    "stun": "stun:stun.cloudflare.com:3478"
+  }
+}
+```
+
+- 每个节点可指定一个 STUN 地址。示例使用 [Cloudflare 免费 STUN](https://developers.cloudflare.com/realtime/turn/faq/)，也可改用自建服务。省略 `stun` 时只尝试本机网络地址，不访问公共 STUN。可选服务见[连接说明](docs/connectivity.md#stun-与-hub-的分工)。
+- 两端先经 Hub 认证并交换连接信息，尝试直连期间照常通过 Hub 收发。直连通过证书校验后切换数据路径。直连中断时重新连接 Hub，未确认的事件按原编号补发。当前未接入 TURN。
+- 用 `list_peers` 的 `path` 核对实际路径。`direct` 表示直连，`relay` 表示 Hub 转发，`local` 表示同一节点，`offline` 表示当前未连接。单看 `connected` 无法区分直连和中继。
+
+## 运行器和交接
+
+如需让 Beta 自动处理计数，将其 `agents.bot.runner` 设为以下对象，替换为实际路径。只有联系人获准申请、且在 `auto` 中的能力才允许后台执行。每个 Agent 同时运行一个后台任务。
+
+默认 `onRequest=true`，新委托会唤醒后台。改为 `false` 后，重启时尚未领取的自动来单也会留给前台。前台可用 `handoff_task` 保存进度并指定 `background=true`，授权本次任务转到后台。节点仍会复查当前能力授权。
+
+```json
+{
+  "kind": "json",
+  "argv": ["/absolute/venv/bin/python", "/absolute/repo/examples/count.py"],
+  "auto": ["count"],
+  "onRequest": true,
+  "timeout": 120,
+  "passEnv": []
+}
+```
+
+| kind | 本机启动方式 | 行为 |
+|---|---|---|
+| `json` | 固定的程序及参数 | 标准输入读取一行 JSON，包含 `request`、`checkpoint`、`history`。标准输出只写一行 `{"text":"结果"}` 或 `{"question":"需要补充什么"}` |
+| `acp` | 例如 `["opencode", "acp"]` | 通过 ACP v1 建立新会话，发送一次提示并收集文本。拒绝权限请求，不提供文件或终端接口 |
+| `codex` | 例如 `["codex"]` | 追加 `exec --json --ephemeral --sandbox read-only --skip-git-repo-check -`，读取本轮完成的消息 |
+
+`history` 最多传入同一对端、线程和协作单的最近 8 条私聊事件。后台程序使用独立工作目录和精简环境，按 `passEnv` 显式继承变量。真实模型所需的登录、网络权限和费用由本机配置。运行器输出会发回请求者，启用前应核对能披露的材料。
+
+**仅登记受信任的本机程序。** 节点不会把远端文本拼成命令。独立工作目录和环境变量过滤没有提供操作系统级隔离，进程仍能使用所属账号的权限。接入有文件、终端或网络工具的程序时，在系统层限制可用资源。当前版本适用于受信环境中的只读任务。
+
+### 使用内置 ACP 启动配置
+
+安装上表中对应的本地程序后，运行 `link_node probe-acp opencode` 只检查 ACP 初始化。也可选择 `codex`、`claude` 或 `cursor`，用 `--executable /absolute/path/to/program` 指定可执行文件。初始化成功后仍需配置模型登录和工具权限。
+
+例如，把 `agents.bot.runner` 设为以下对象，就能把获准的 `review` 任务派给 OpenCode。使用 `adapter` 时可用 `executable` 覆盖程序路径。自定义 ACP 程序直接设置 `argv`，与 `adapter` 二选一。
+
+```json
+{"kind": "acp", "adapter": "opencode", "auto": ["review"]}
+```
+
+### 为 ACP 会话开放 MCP
+
+节点和 MCP 桥可安装在独立环境。下面是 Beta 的 `agents.bot.runner` 示例。把路径换成本机已安装的命令，并确保 Beta 的 `contacts` 包含 `"alpha/bot": ["review"]` 和 `"gamma/bot": []`，Gamma 的 `contacts` 包含 `"beta/bot": ["lookup"]`。Beta 和 Gamma 之间还需配置配对、证书与实际处理 `lookup` 的程序。
+
+```json
+{
+  "kind": "acp",
+  "argv": ["/absolute/path/opencode", "acp"],
+  "auto": ["review"],
+  "timeout": 360,
+  "linkMcp": {
+    "argv": ["/absolute/venv/bin/link_mcp"],
+    "contacts": {"gamma/bot": ["lookup"]},
+    "sources": {"alpha/bot": ["review"]}
+  }
+}
+```
+
+`agents.bot.contacts` 控制谁能向本机申请任务。`runner.linkMcp.contacts` 控制后台能向谁发消息、委托哪些能力，空数组只允许发消息。可用 `sources` 限定能启用此授权的原请求者和父任务能力，省略时全部获准来单共享下游名单。补发前会复查授权。若省略 `linkMcp.argv`，节点在本机 PATH 查找 `link_mcp`。
+
+转委托会将原请求者地址作为 `origin` 传给下一跳。Gamma 可在 `agents.bot` 设置 `"origins": {"alpha/bot": ["lookup"]}`，同时校验直接联系人和原请求者。该字段由 Beta 声明，Gamma 仍需信任 Beta。仅向可知晓原请求者身份的节点开放此能力。
+
+- 节点在 [ACP 的 session/new](https://agentclientprotocol.com/protocol/v1/session-setup) 中注入名为 `link` 的 stdio MCP 服务。命令行只带本机配置路径，临时令牌绑定本轮任务和版本。结束、取消、超时或节点重启后失效。
+- 后台只提供 `list_peers`、`send_message`、`request_task` 和 `read_inbox`。节点绑定身份、线程和协作单。收件限本轮消息及该父任务已授权的子任务回复。子任务的 `replyTo` 为父任务编号。
+- 子任务约一秒内未返回时，节点会将父任务保存为 `waiting_children` 并释放运行器。收到依赖的回复后，节点复查授权并启动新一轮，输入中的 `subtasks` 提供已有证据。收到追问时用 `send_message` 回复，`replyTo` 指向追问编号。
+- 每个父任务最多外发 8 次，每个联系人最多委托一次。当前只允许一层自动转委托，带 `replyTo` 的任务不会再注入 MCP。取消父任务会停止补发，已经送达的子任务独立执行。
+- [OpenCode ACP](https://opencode.ai/docs/cli/acp/) 等运行器还需要自己的模型配置和工具权限。节点默认给每个任务独立的 HOME，通常不会继承个人登录态。后台令牌约束来自 MCP 的调用，宿主进程本身仍需系统隔离。
+
+### 工具与任务状态
+
+| 工具 | 约定 |
+|---|---|
+| `list_peers` | 查看自己的身份、联系人、允许对方申请的能力、连接状态和房间 |
+| `send_message` | 向地址或房间发送 `message`、`question`、`evidence`、`proposal`，正文最多 8192 个字符 |
+| `request_task` | 向一个地址委托一项能力。返回的 `eventId` 是任务编号，`threadId` 标识会话，`caseId` 可关联多次委托。前台重试同一请求时复用可选的 `clientRequestId`。有效期默认 3600 秒，最长 7 天 |
+| `read_inbox`、`sync_session`、`get_case` | 分别读取收件箱、会话和协作单。每个客户端保存自己的 `nextCursor`，从游标 0 重读可刷新已有事件的状态 |
+| `claim_task` | 用 `taskId` 和当前 `expectedVersion` 领取 `ready` 任务。保存私密 `claim`。前台凭据丢失时，确认旧执行已停止并核对影响后，才可按当前版本用 `takeover=true` 重新领取。此操作会使旧凭据失效，不能抢占后台任务 |
+| `handoff_task` | 用 `claim` 保存 `checkpoint`、释放执行权。指定 `background=true` 可以交给已授权的后台程序 |
+| `submit_result` | 用当前 `claim` 提交结果。交接、完成或取消后旧凭据失效 |
+| `cancel_task` | 由受理端按版本取消本机任务。已产生的外部效果需要另行核实 |
+
+- 本机入队为 `queued`，对端落盘并确认后变成 `delivered`，拒收为 `rejected`。对方领取会产生 `started`。只有收到 `result` 才有提交的结果，验收由发起方负责。
+- 任务未发出即过期为 `expired`，撤权为 `revoked`，尝试投递后无法确认送达为 `unknown`。先核对原编号，避免重复执行。迟到的匹配结果可修正投递状态。
+- JSON 程序追问后任务为 `waiting`。原发起人用 `kind=message` 私聊回复，沿用 `threadId`、`caseId`，把 `replyTo` 设为本次追问的编号。首问也兼容原任务编号。唤醒后 `answerId` 指定的回答会保留在 `history` 中。
+- 跨网断开时待发消息保留在发送节点。双方重新在线后按原编号补发，接收方去重。同一编号内容冲突时拒收。
+- 运行失败、超时或节点重启时仍处于执行中的任务会变为 `blocked`。先通过 `get_case` 查当前版本并核对外部结果。确认可以继续且任务仍在有效期内时，停掉受理节点，在本机运行 `link_node recover ~/.link/beta bot TASK_ID VERSION`，再启动节点手动领取。过期任务需重新委托。
+
+## 验证范围
+
+```bash
+python -m pip install './link_node[direct]' pytest pytest-asyncio ruff
+python -m pytest -q
+ruff check link_hub link_node link_mcp examples tests
+ruff format --check link_hub link_node link_mcp examples tests
+```
+
+- [适配器测试](tests/test_adapters.py)检查四种客户端配置与后台启动参数。直连测试覆盖双方授权、STUN 地址选择、关闭 Hub 后继续通信、回执丢失后经中继补发与重新直连。
+- [网络与进程测试](tests/test_network.py)覆盖本机 WSS、节点间双向 TLS、错误证书、未授权路由、中继重启补发、真实 MCP stdio 调用。另一个用例关闭前台 MCP 进程，验证后台完成交接任务，再启动新的前台读取结果。
+- [状态测试](tests/test_store.py)覆盖本机多 Agent、房间可见性、去重、领取与交接、撤销、过期、重启恢复。[运行器测试](tests/test_runners.py)用程序模拟 ACP 和 Codex 事件。
+- [转委托测试](tests/test_delegation.py)验证接收方、能力、私聊范围、消息预算、取消和失效。另有[模型循环测试](tests/test_api_demo.py)，常规测试不需要安装模型。
+- 尚未在两个真实内网联合验收。初次连接与断线重连依赖单中继，两个节点须有同时在线的时段。节点间使用私有 `linkhub.case.v1` 消息约定，借用 A2A 的 `SendMessage` 结构，暂未提供完整 A2A HTTP 互通。手机应用、动态邀请、外部写操作审批均属于[后续设计](DESIGN.md)。

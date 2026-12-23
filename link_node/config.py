@@ -1,0 +1,187 @@
+"""Local policy and per-node identity. Only public certificates are exchanged."""
+
+import json
+import re
+import secrets
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Annotated, Literal
+from urllib.parse import urlsplit
+
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+from .adapters import ACP_COMMANDS, adapter_command
+
+NAME = r"[a-z][a-z0-9-]{0,62}"
+Name = Annotated[str, Field(pattern=f"^{NAME}$")]
+Address = Annotated[str, Field(pattern=f"^{NAME}/{NAME}$")]
+Secret = Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{32,128}$")]
+Skill = Annotated[str, Field(pattern=r"^[a-zA-Z][a-zA-Z0-9_.-]{0,79}$")]
+
+
+class Model(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True)
+
+
+class LinkMcp(Model):
+    # Outbound access for a background turn. The agent's contacts control inbound tasks.
+    contacts: dict[Address, list[Skill]] = Field(min_length=1)
+    # Optionally narrow the grant to particular initiators and parent capabilities.
+    sources: dict[Address, list[Skill]] | None = None
+    argv: list[str] = Field(default_factory=lambda: ["link_mcp"], min_length=1)
+
+    def allowed(self, request):
+        if request.get("replyTo"):
+            return {}
+        if self.sources is not None:
+            if request["capability"] not in self.sources.get(request["sender"], []):
+                return {}
+        return self.contacts
+
+
+class Runner(Model):
+    kind: Literal["json", "acp", "codex"]
+    argv: list[str] | None = Field(default=None, min_length=1)
+    adapter: str | None = None
+    executable: str | None = Field(default=None, min_length=1)
+    auto: list[Skill] = Field(min_length=1)
+    onRequest: bool = True
+    timeout: int = Field(default=120, ge=1, le=3600)
+    passEnv: list[str] = []
+    linkMcp: LinkMcp | None = None
+
+    @model_validator(mode="after")
+    def check_mcp(self):
+        if self.adapter is not None:
+            if self.kind != "acp" or self.adapter not in ACP_COMMANDS or self.argv is not None:
+                raise ValueError("use a known ACP adapter or an explicit argv")
+        elif not self.argv or self.executable is not None:
+            raise ValueError("runner needs argv or an ACP adapter")
+        if self.linkMcp and self.kind != "acp":
+            raise ValueError("linkMcp requires an ACP runner")
+        return self
+
+    def command(self):
+        if self.adapter:
+            return adapter_command(self.adapter, self.executable)
+        return self.argv.copy()
+
+
+class Agent(Model):
+    token: Secret
+    # Presence allows messages. Values grant incoming task types to this sender.
+    contacts: dict[Address, list[Skill]] = {}
+    # If configured, require a permitted origin for forwarded tasks.
+    origins: dict[Address, list[Skill]] | None = None
+    runner: Runner | None = None
+
+
+class Hub(Model):
+    url: str
+    token: Secret
+    ca: str | None = None
+
+    @model_validator(mode="after")
+    def validate_url(self):
+        u = urlsplit(self.url)
+        if not u.hostname or u.username or u.password or u.query or u.fragment or u.path != "/link":
+            raise ValueError("expected wss://host[:port]/link")
+        if u.scheme != "wss" and not (u.scheme == "ws" and u.hostname in {"127.0.0.1", "::1"}):
+            raise ValueError("plaintext WebSocket allowed only on loopback")
+        return self
+
+
+class Direct(Model):
+    # Opt in per trusted peer. Never use the WebRTC library's default public STUN.
+    peers: list[Name] = Field(min_length=1)
+    stun: str | None = None
+
+    @model_validator(mode="after")
+    def validate_stun(self):
+        if self.stun is not None:
+            match = re.fullmatch(r"stun:[a-zA-Z0-9.-]+:(\d{1,5})", self.stun)
+            if not match or not 1 <= int(match[1]) <= 65535:
+                raise ValueError("expected stun:host:port")
+        return self
+
+
+class Config(Model):
+    nodeId: Name
+    hub: Hub | None = None
+    direct: Direct | None = None
+    agents: dict[Name, Agent] = Field(min_length=1)
+    rooms: dict[Name, list[Address]] = {}
+
+    @property
+    def peers(self):
+        return {p.split("/")[0] for a in self.agents.values() for p in a.contacts} - {self.nodeId}
+
+    @model_validator(mode="after")
+    def validate_policy(self):
+        tokens = [a.token for a in self.agents.values()]
+        if self.hub:
+            tokens.append(self.hub.token)
+        if len(tokens) != len(set(tokens)):
+            raise ValueError("use distinct tokens for the relay and each agent")
+        for name, agent in self.agents.items():
+            access = agent.runner.linkMcp if agent.runner else None
+            if access and not access.contacts.keys() <= agent.contacts.keys():
+                raise ValueError("linkMcp requires registered contacts")
+            if access and access.sources:
+                for source, skills in access.sources.items():
+                    if source not in agent.contacts or not set(skills) <= set(
+                        agent.contacts[source]
+                    ):
+                        raise ValueError("linkMcp sources must be authorized incoming tasks")
+            for peer in agent.contacts:
+                node, remote = peer.split("/")
+                if node == self.nodeId and (remote not in self.agents or name == remote):
+                    raise ValueError(f"invalid local contact {peer}")
+        for room, members in self.rooms.items():
+            if len(members) < 2 or len(set(members)) != len(members):
+                raise ValueError(f"invalid room {room}")
+        if self.peers and not self.hub:
+            raise ValueError("remote contacts require a hub")
+        if self.direct and not set(self.direct.peers) <= self.peers:
+            raise ValueError("direct peers must be registered remote contacts")
+        return self
+
+
+def initialize(home: Path, node_id: str, agents: list[str]):
+    if not re.fullmatch(NAME, node_id) or len(set(agents)) != len(agents):
+        raise ValueError("invalid node name or duplicate agent")
+    config = Config(
+        nodeId=node_id, agents={a: Agent(token=secrets.token_urlsafe(32)) for a in agents}
+    )
+    home.mkdir(mode=0o700, parents=True, exist_ok=False)
+    (home / "peers").mkdir()
+    (home / "node.json").write_text(config.model_dump_json(indent=2) + "\n")
+    key = ec.generate_private_key(ec.SECP256R1())
+    subject = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, node_id)])
+    now = datetime.now(timezone.utc)
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(subject)
+        .issuer_name(subject)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - timedelta(minutes=5))
+        .not_valid_after(now + timedelta(days=365))
+        .add_extension(x509.SubjectAlternativeName([x509.DNSName(node_id)]), critical=False)
+        .sign(key, hashes.SHA256())
+    )
+    pem = serialization.Encoding.PEM
+    (home / "node.key").write_bytes(
+        key.private_bytes(pem, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+    )
+    (home / f"{node_id}.crt").write_bytes(cert.public_bytes(pem))
+    (home / "node.key").chmod(0o600)
+    (home / "node.json").chmod(0o600)
+    for name, agent in config.agents.items():
+        profile = home / f"mcp-{name}.json"
+        profile.write_text(
+            json.dumps({"socket": str(home.resolve() / "node.sock"), "token": agent.token}) + "\n"
+        )
+        profile.chmod(0o600)

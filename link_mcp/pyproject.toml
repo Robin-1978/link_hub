@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "link-mcp"
+version = "0.4.0"
+requires-python = ">=3.10"
+dependencies = ["mcp>=2.0,<3"]
+
+[project.scripts]
+link_mcp = "link_mcp.__main__:main"
+
+[tool.setuptools]
+packages = ["link_mcp"]
+package-dir = {"link_mcp" = "."}
