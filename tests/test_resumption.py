@@ -272,12 +272,19 @@ async def test_simultaneous_reverse_requests_do_not_hold_both_workers(lab, monke
         )
         lab.store.send(A, owner, "inspect", "request_task", capability="check")
     children = []
-    both = asyncio.Event()
+    lookups = set()
+    both_released = asyncio.Event()
 
     async def invoke(runner, work, payload, *, servers):
         req = payload["request"]
         if req["capability"] == "lookup":
             assert not servers
+            # Neither reply may short-circuit the other parent's suspension.
+            # Both workers must be free to run their child before either returns.
+            lookups.add(req["to"])
+            if lookups == {B, other}:
+                both_released.set()
+            await both_released.wait()
             return {"text": "confirmed"}
         if "subtasks" in payload:
             reply = payload["subtasks"][0]["reply"]
@@ -286,9 +293,6 @@ async def test_simultaneous_reverse_requests_do_not_hold_both_workers(lab, monke
         token = json.loads(Path(servers[0]["args"][-1]).read_text())["token"]
         peer = other if req["to"] == B else B
         children.append(lab.call(token, "request_task", SUBTASK | {"to": peer}))
-        if len(children) == 2:
-            both.set()
-        await both.wait()
         await asyncio.Event().wait()
 
     monkeypatch.setattr(runners, "invoke", invoke)
