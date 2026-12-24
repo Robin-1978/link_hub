@@ -1,0 +1,564 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import 'identity.dart';
+import 'session.dart';
+import 'ui.dart';
+import 'wire.dart';
+
+void openConversation(
+  BuildContext context,
+  NodeSession session,
+  String peer, {
+  Json? focus,
+}) {
+  Navigator.of(context).push(
+    MaterialPageRoute(
+      builder: (_) => Conversation(session: session, peer: peer, focus: focus),
+    ),
+  );
+}
+
+class Conversation extends StatefulWidget {
+  const Conversation({
+    super.key,
+    required this.session,
+    required this.peer,
+    this.focus,
+  });
+  final NodeSession session;
+  final String peer;
+  final Json? focus;
+  @override
+  State<Conversation> createState() => _ConversationState();
+}
+
+class _ConversationState extends State<Conversation> {
+  NodeSession get node => widget.session;
+  String get peer => widget.peer;
+  final message = TextEditingController();
+  final skill = TextEditingController();
+  final keyboard = FocusNode();
+  bool task = false, sending = false, loading = false;
+  Json? reply;
+
+  @override
+  void initState() {
+    super.initState();
+    final event = widget.focus;
+    if (event != null && event['kind'] == 'question' && node.canSend) {
+      reply = event;
+    } else if (event?['caseId'] case final String id) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) showCase(id);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    message.dispose();
+    skill.dispose();
+    keyboard.dispose();
+    super.dispose();
+  }
+
+  Future<void> showCase(String id) async {
+    final event = await Navigator.of(
+      context,
+    ).push<Json>(MaterialPageRoute(builder: (_) => CasePage(node, id, peer)));
+    if (mounted && event != null) answer(event);
+  }
+
+  void answer(Json event) {
+    setState(() {
+      reply = event;
+      task = false;
+    });
+    keyboard.requestFocus();
+  }
+
+  Future<void> submit({bool retry = false}) async {
+    if (sending) return;
+    setState(() => sending = true);
+    try {
+      if (retry) {
+        await node.retry(peer);
+      } else {
+        await node.send(
+          peer,
+          message.text.trim(),
+          capability: task ? skill.text.trim() : null,
+          reply: reply,
+        );
+      }
+      if (!mounted) return;
+      message.clear();
+      skill.clear();
+      reply = null;
+      task = false;
+    } catch (e) {
+      if (mounted) notice(context, e);
+    } finally {
+      if (mounted) setState(() => sending = false);
+    }
+  }
+
+  Future<void> more() async {
+    setState(() => loading = true);
+    try {
+      await node.older(peer);
+    } catch (e) {
+      if (mounted) notice(context, e);
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: node,
+    builder: (context, _) {
+      final page = node.history[peer];
+      final events = page?.events ?? const <Json>[];
+      final member = node.conversations.contains(peer);
+      final enabled = node.canSend && member;
+      final pending = node.outstanding(peer);
+      return Scaffold(
+        appBar: AppBar(
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                peer,
+                style: const TextStyle(fontSize: 18),
+                overflow: TextOverflow.ellipsis,
+              ),
+              Text(
+                '以 ${node.address} 的身份',
+                style: const TextStyle(fontSize: 12, color: muted),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
+          actions: [
+            IconButton(
+              onPressed: node.connecting ? null : node.refresh,
+              icon: const Icon(Icons.refresh),
+              tooltip: '刷新',
+            ),
+          ],
+        ),
+        body: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 760),
+              child: Column(
+                children: [
+                  if (!enabled)
+                    Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: Text(
+                        !node.online
+                            ? node.status
+                            : !member
+                            ? '该会话已不可见'
+                            : '只读设备 · 无法发送',
+                        style: const TextStyle(color: amber),
+                      ),
+                    ),
+                  Expanded(
+                    child: events.isEmpty && page?.before == null
+                        ? const Center(
+                            child: Hint(
+                              Icons.chat_bubble_outline,
+                              '暂无会话记录',
+                              '同步后可在这里查看消息和任务。',
+                            ),
+                          )
+                        : ListView.builder(
+                            reverse: true,
+                            keyboardDismissBehavior:
+                                ScrollViewKeyboardDismissBehavior.onDrag,
+                            padding: const EdgeInsets.symmetric(
+                              vertical: 12,
+                              horizontal: 14,
+                            ),
+                            itemCount: events.length + 1,
+                            itemBuilder: (context, i) {
+                              if (i == events.length) {
+                                return page?.before == null || !node.online
+                                    ? const SizedBox.shrink()
+                                    : Center(
+                                        child: TextButton(
+                                          onPressed: loading ? null : more,
+                                          child: Text(
+                                            loading ? '加载中…' : '查看更早的消息',
+                                          ),
+                                        ),
+                                      );
+                              }
+                              final event = events[events.length - 1 - i];
+                              return _Bubble(
+                                event,
+                                own: event['sender'] == node.address,
+                                onReply: enabled && !sending
+                                    ? () => answer(event)
+                                    : null,
+                                onCase: event['caseId'] == null
+                                    ? null
+                                    : () => showCase(event['caseId']),
+                              );
+                            },
+                          ),
+                  ),
+                  if (pending != null)
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          children: [
+                            const Text(
+                              '上次提交结果未知，请先核对会话。重试会沿用原请求编号。',
+                              style: TextStyle(color: amber),
+                            ),
+                            Text(
+                              pending['text'],
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            Wrap(
+                              children: [
+                                TextButton(
+                                  onPressed: sending
+                                      ? null
+                                      : () => node.discard(peer),
+                                  child: const Text('停止重试'),
+                                ),
+                                FilledButton(
+                                  onPressed: enabled && !sending
+                                      ? () => submit(retry: true)
+                                      : null,
+                                  child: const Text('重试原请求'),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  else if (enabled)
+                    _composer(),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    },
+  );
+
+  Widget _composer() => Material(
+    color: Colors.white,
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (reply case final Json event)
+            Row(
+              children: [
+                const Icon(Icons.reply, color: teal),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '回复 ${event['sender']} · ${event['text']}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                IconButton(
+                  onPressed: sending
+                      ? null
+                      : () => setState(() => reply = null),
+                  icon: const Icon(Icons.close),
+                  tooltip: '取消回复',
+                ),
+              ],
+            ),
+          if (task)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: TextField(
+                controller: skill,
+                enabled: !sending,
+                autocorrect: false,
+                decoration: const InputDecoration(
+                  isDense: true,
+                  labelText: '任务能力名',
+                  hintText: '例如 review 或 ops.inspect',
+                ),
+              ),
+            ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              if (!peer.startsWith('#') && reply == null)
+                IconButton(
+                  icon: Icon(
+                    task ? Icons.chat_bubble_outline : Icons.add_task_rounded,
+                    color: teal,
+                  ),
+                  tooltip: task ? '改发消息' : '发起任务',
+                  onPressed: sending
+                      ? null
+                      : () => setState(() => task = !task),
+                ),
+              Expanded(
+                child: TextField(
+                  controller: message,
+                  focusNode: keyboard,
+                  enabled: !sending,
+                  maxLines: 4,
+                  minLines: 1,
+                  maxLength: Wire.textLimit,
+                  decoration: InputDecoration(
+                    counterText: '',
+                    isDense: true,
+                    hintText: task ? '说明任务目标' : '输入消息',
+                    fillColor: mist,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              IconButton.filled(
+                onPressed: sending ? null : () => submit(),
+                tooltip: task ? '提交任务' : '发送',
+                icon: sending
+                    ? const SizedBox.square(
+                        dimension: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Icon(task ? Icons.task_alt : Icons.arrow_upward_rounded),
+              ),
+            ],
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _Bubble extends StatelessWidget {
+  const _Bubble(this.event, {required this.own, this.onReply, this.onCase});
+  final Json event;
+  final bool own;
+  final VoidCallback? onReply, onCase;
+
+  @override
+  Widget build(BuildContext context) {
+    final kind = event['kind'];
+    final task = event['task'] as Json?;
+    final failed = [
+      'rejected',
+      'expired',
+      'revoked',
+      'unknown',
+    ].contains(event['delivery']);
+    return Align(
+      alignment: own ? Alignment.centerRight : Alignment.centerLeft,
+      child: FractionallySizedBox(
+        widthFactor: .88,
+        alignment: own ? Alignment.centerRight : Alignment.centerLeft,
+        child: Align(
+          alignment: own ? Alignment.centerRight : Alignment.centerLeft,
+          child: Container(
+            margin: const EdgeInsets.only(bottom: 14),
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+            decoration: BoxDecoration(
+              color: own ? pale : Colors.white,
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  event['sender'],
+                  style: const TextStyle(
+                    color: teal,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                if (kind != 'message')
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: BadgeText(
+                      [
+                        kinds[kind] ?? kind,
+                        if (event['capability'] != null) event['capability'],
+                      ].join(' · '),
+                      color: kind == 'blocked' ? amber : teal,
+                    ),
+                  ),
+                const SizedBox(height: 6),
+                SelectableText(
+                  event['text'],
+                  style: const TextStyle(
+                    fontSize: 16,
+                    color: ink,
+                    height: 1.45,
+                  ),
+                ),
+                if (task != null)
+                  Text(
+                    '任务状态 · ${task['status']}',
+                    style: const TextStyle(color: muted),
+                  ),
+                const SizedBox(height: 8),
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  children: [
+                    Text(
+                      [
+                        eventTime(event),
+                        if (own) deliveries[event['delivery']] ?? '待核对',
+                      ].join(' · '),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: failed ? amber : muted,
+                      ),
+                    ),
+                    if (onCase != null)
+                      TextButton(onPressed: onCase, child: const Text('协作记录')),
+                    if (onReply != null)
+                      TextButton(onPressed: onReply, child: const Text('回复')),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class CasePage extends StatefulWidget {
+  const CasePage(this.node, this.caseId, this.peer, {super.key});
+  final NodeSession node;
+  final String caseId, peer;
+  @override
+  State<CasePage> createState() => _CasePageState();
+}
+
+class _CasePageState extends State<CasePage> {
+  final events = <Json>[];
+  int cursor = 0, revision = -1;
+  bool loading = false, finished = false;
+  String? error;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.node.addListener(changed);
+    unawaited(load());
+  }
+
+  @override
+  void dispose() {
+    widget.node.removeListener(changed);
+    super.dispose();
+  }
+
+  void changed() {
+    if (!mounted) return;
+    if (widget.node.online && widget.node.revision != revision && !loading) {
+      unawaited(load());
+    } else {
+      setState(() {});
+    }
+  }
+
+  Future<void> load({bool more = false}) async {
+    if (loading) return;
+    final node = widget.node;
+    setState(() {
+      revision = node.revision;
+      loading = true;
+      error = null;
+    });
+    try {
+      final collected = <Json>[];
+      var next = more ? cursor : 0;
+      // Re-read previously visible pages so receipt-only updates are reflected.
+      do {
+        final page = await node.readCase(widget.caseId, next);
+        if (!mounted) return;
+        final after = page['nextCursor'] as int;
+        collected.addAll((page['events'] as List).cast<Json>());
+        finished = after <= next;
+        next = after;
+      } while (!more && !finished && next < cursor);
+      if (!more) events.clear();
+      events.addAll(collected);
+      cursor = next;
+    } catch (e) {
+      error = e is LinkError ? e.message : '无法读取协作记录';
+    } finally {
+      if (mounted) {
+        setState(() => loading = false);
+        if (node.online && node.revision != revision) unawaited(load());
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: const Text('协作记录'),
+      actions: [
+        IconButton(
+          onPressed: loading ? null : () => load(),
+          tooltip: '刷新',
+          icon: const Icon(Icons.refresh),
+        ),
+      ],
+    ),
+    body: SafeArea(
+      child: PageList(
+        children: [
+          Text(
+            '${widget.node.address} · ${widget.caseId}',
+            style: const TextStyle(color: muted),
+          ),
+          if (error case final String msg)
+            Text(msg, style: const TextStyle(color: amber)),
+          for (final e in events)
+            _Bubble(
+              e,
+              own: e['sender'] == widget.node.address,
+              onReply:
+                  widget.node.canSend &&
+                      e['sender'] == widget.peer &&
+                      e['room'] == null
+                  ? () => Navigator.of(context).pop(e)
+                  : null,
+            ),
+          if (loading)
+            const LinearProgressIndicator()
+          else if (!finished && widget.node.online)
+            TextButton(
+              onPressed: () => load(more: true),
+              child: const Text('加载后续记录'),
+            )
+          else if (events.isEmpty && error == null)
+            const Text('暂无可见记录'),
+        ],
+      ),
+    ),
+  );
+}

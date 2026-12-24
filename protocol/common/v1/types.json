@@ -1,0 +1,30 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Link v1 shared types",
+  "definitions": {
+    "Room": {"type": "string", "pattern": "^#[a-z][a-z0-9-]{0,62}$"},
+    "Name": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,62}$"},
+    "Address": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,62}/[a-z][a-z0-9-]{0,62}$"},
+    "Skill": {"type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,79}$"},
+    "ID": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}$"},
+    "Text": {"type": "string", "minLength": 1, "maxLength": 8192, "pattern": "\\S"},
+    "Kind": {
+      "type": "string",
+      "enum": [
+        "message",
+        "question",
+        "evidence",
+        "proposal",
+        "request_task",
+        "started",
+        "result",
+        "blocked",
+        "canceled"
+      ]
+    },
+    "TaskStatus": {
+      "type": "string",
+      "enum": ["ready", "running", "completed", "canceled", "blocked", "waiting", "waiting_children", "expired"]
+    }
+  }
+}

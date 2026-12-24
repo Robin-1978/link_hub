@@ -15,6 +15,10 @@ def open_database(path):
             UNIQUE(owner, id, peer));
         CREATE INDEX IF NOT EXISTS thread ON events(owner,thread,seq);
         CREATE INDEX IF NOT EXISTS pending ON events(state,peer,seq);
+        CREATE TABLE IF NOT EXISTS devices(
+            id TEXT PRIMARY KEY, owner TEXT NOT NULL, owner_pin BLOB NOT NULL,
+            certificate BLOB UNIQUE NOT NULL, slot TEXT UNIQUE NOT NULL,
+            writable INTEGER NOT NULL, created INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS direct_paths(
             peer TEXT PRIMARY KEY, verified INTEGER NOT NULL,
             local_pin BLOB NOT NULL, remote_pin BLOB NOT NULL,
@@ -24,6 +28,21 @@ def open_database(path):
             id TEXT PRIMARY KEY, owner TEXT NOT NULL, request TEXT NOT NULL,
             version INTEGER DEFAULT 1, status TEXT DEFAULT 'ready',
             claim TEXT, checkpoint TEXT DEFAULT '', automatic INTEGER NOT NULL);
+        -- Per-user invalidations live only as long as this process. On reconnect,
+        -- clients fetch a new snapshot, including changes to existing rows.
+        CREATE TEMP TABLE revisions(owner TEXT PRIMARY KEY, revision INTEGER NOT NULL);
+        CREATE TEMP TRIGGER event_added AFTER INSERT ON events BEGIN
+            INSERT INTO revisions VALUES (NEW.owner, 1)
+            ON CONFLICT(owner) DO UPDATE SET revision=revision+1;
+        END;
+        CREATE TEMP TRIGGER receipt_changed AFTER UPDATE OF state ON events BEGIN
+            INSERT INTO revisions VALUES (NEW.owner, 1)
+            ON CONFLICT(owner) DO UPDATE SET revision=revision+1;
+        END;
+        CREATE TEMP TRIGGER task_changed AFTER UPDATE OF status ON tasks BEGIN
+            INSERT INTO revisions VALUES (NEW.owner, 1)
+            ON CONFLICT(owner) DO UPDATE SET revision=revision+1;
+        END;
     """)
     with db:
         db.execute("BEGIN IMMEDIATE")

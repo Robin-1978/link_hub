@@ -12,20 +12,12 @@ from cryptography.fernet import Fernet, InvalidToken
 from cryptography.x509 import ExtensionNotFound
 from websockets.exceptions import WebSocketException
 
-from .config import NAME, Address, Model
+from ._protocol import NAME, PairingProof
 from .contacts import checked_pin, fingerprint, update
 from .transport import connect_hub
 
 LIFETIME = 300
 CODE = re.compile(rf"lh1\.({NAME})\.({NAME})\.([A-Za-z0-9_-]{{43}})")
-
-
-class Identity(Model):
-    address: Address
-    to: Address
-    certificate: str
-    nonce: str
-    response: bool
 
 
 class Pairing:
@@ -115,21 +107,20 @@ class Pairing:
         pem = (self.node.home / f"{local}.crt").read_text()
 
         def seal(to, nonce):
-            me = Identity(address=owner, to=to, certificate=pem, nonce=nonce, response=host)
+            me = PairingProof(address=owner, to=to, certificate=pem, nonce=nonce, response=host)
             return cipher.encrypt(me.model_dump_json().encode())
 
         def verify(frame):
             if not isinstance(frame, bytes):
                 raise ValueError("missing proof")
             sender, proof = frame.split(b" ", 1)
-            other = Identity.model_validate_json(cipher.decrypt(proof, ttl=LIFETIME))
+            other = PairingProof.model_validate_json(cipher.decrypt(proof, ttl=LIFETIME))
             peer = other.address.split("/")[0]
             if (
                 other.to != owner
                 or other.response == host
                 or peer == local
                 or peer.encode() != sender
-                or not re.fullmatch("[a-f0-9]{32}", other.nonce)
             ):
                 raise ValueError("identity mismatch")
             _, cert = checked_pin(self.node, peer, other.certificate)

@@ -1,0 +1,113 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "SendMessage parameters and receipts",
+  "definitions": {
+    "TaskState": {
+      "type": "string",
+      "enum": [
+        "TASK_STATE_SUBMITTED",
+        "TASK_STATE_WORKING",
+        "TASK_STATE_COMPLETED",
+        "TASK_STATE_CANCELED",
+        "TASK_STATE_INPUT_REQUIRED"
+      ],
+      "x-taskStates": {
+        "ready": "TASK_STATE_SUBMITTED",
+        "running": "TASK_STATE_WORKING",
+        "completed": "TASK_STATE_COMPLETED",
+        "canceled": "TASK_STATE_CANCELED",
+        "blocked": "TASK_STATE_INPUT_REQUIRED",
+        "waiting": "TASK_STATE_INPUT_REQUIRED",
+        "waiting_children": "TASK_STATE_WORKING",
+        "expired": "TASK_STATE_CANCELED"
+      }
+    },
+    "Message": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["messageId", "role", "parts"],
+      "properties": {
+        "messageId": {"$ref": "../../../common/v1/types.json#/definitions/ID"},
+        "role": {"const": "ROLE_USER"},
+        "parts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["data"],
+            "properties": {"data": {"$ref": "event.json"}}
+          },
+          "minItems": 1,
+          "maxItems": 1
+        }
+      }
+    },
+    "Configuration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["returnImmediately"],
+      "properties": {"returnImmediately": {"const": true}}
+    },
+    "Receipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "received", "recipient"],
+      "properties": {
+        "schema": {"const": "linkhub.case.v1"},
+        "received": {"$ref": "../../../common/v1/types.json#/definitions/ID"},
+        "recipient": {"$ref": "../../../common/v1/types.json#/definitions/Address"}
+      }
+    },
+    "MessageResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["message"],
+      "properties": {
+        "message": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["role", "messageId", "parts"],
+          "properties": {
+            "role": {"const": "ROLE_AGENT"},
+            "messageId": {"type": "string", "pattern": "^ack-[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}$"},
+            "parts": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["data"],
+                "properties": {"data": {"$ref": "#/definitions/Receipt"}}
+              },
+              "minItems": 1,
+              "maxItems": 1
+            }
+          }
+        }
+      }
+    },
+    "TaskResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["task"],
+      "properties": {
+        "task": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "contextId", "status", "metadata"],
+          "properties": {
+            "id": {"$ref": "../../../common/v1/types.json#/definitions/ID"},
+            "contextId": {"$ref": "../../../common/v1/types.json#/definitions/ID"},
+            "status": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["state"],
+              "properties": {"state": {"$ref": "#/definitions/TaskState"}}
+            },
+            "metadata": {"$ref": "#/definitions/Receipt"}
+          }
+        }
+      }
+    },
+    "Result": {"oneOf": [{"$ref": "#/definitions/MessageResult"}, {"$ref": "#/definitions/TaskResult"}]}
+  }
+}

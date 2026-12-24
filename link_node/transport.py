@@ -10,12 +10,13 @@ from pathlib import Path
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosedOK, WebSocketException
 
+from . import _protocol as rpc
+from ._protocol import LIMIT
+from ._protocol import NODE_PROFILE as PROFILE
 from .events import Event
 from .store import Store
 
 log = logging.getLogger(__name__)
-PROFILE = "linkhub.case.v1"
-LIMIT = 128 * 1024
 
 
 class DirectConnect(connect):
@@ -24,22 +25,13 @@ class DirectConnect(connect):
         return exc
 
 
-class Channel:
-    """Run the same pinned TLS session over WebSocket or WebRTC binary frames."""
+class TLSStream:
+    """Length-bounded JSON lines inside TLS over a binary transport."""
 
-    def __init__(self, ws, home: Path, local: str, peer: str, *, upgrade=None):
+    def __init__(self, ws, ctx, *, server, pin=None, peer=None):
         self.ws = ws
+        self.pin = pin
         self.inbox, self.outbox = ssl.MemoryBIO(), ssl.MemoryBIO()
-        server = local < peer
-        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER if server else ssl.PROTOCOL_TLS_CLIENT)
-        ctx.minimum_version = ssl.TLSVersion.TLSv1_3
-        if upgrade:
-            ctx.set_alpn_protocols([upgrade])
-        ctx.load_cert_chain(home / f"{local}.crt", home / "node.key")
-        trusted = (home / "peers" / f"{peer}.crt").read_text()
-        self.pin = ssl.PEM_cert_to_DER_cert(trusted)
-        ctx.load_verify_locations(cadata=trusted)
-        ctx.verify_mode = ssl.CERT_REQUIRED
         self.tls = ctx.wrap_bio(
             self.inbox, self.outbox, server_side=server, server_hostname=None if server else peer
         )
@@ -64,7 +56,7 @@ class Channel:
                 break
             except ssl.SSLWantReadError:
                 await self.feed()
-        if self.tls.getpeercert(binary_form=True) != self.pin:
+        if self.pin is not None and self.tls.getpeercert(binary_form=True) != self.pin:
             raise ValueError("unexpected peer certificate")
         await self.flush()
 
@@ -94,13 +86,30 @@ class Channel:
         return value
 
 
+class Channel(TLSStream):
+    """Run the same pinned TLS session over WebSocket or WebRTC binary frames."""
+
+    def __init__(self, ws, home: Path, local: str, peer: str, *, upgrade=None):
+        server = local < peer
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER if server else ssl.PROTOCOL_TLS_CLIENT)
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_3
+        if upgrade:
+            ctx.set_alpn_protocols([upgrade])
+        ctx.load_cert_chain(home / f"{local}.crt", home / "node.key")
+        trusted = (home / "peers" / f"{peer}.crt").read_text()
+        pin = ssl.PEM_cert_to_DER_cert(trusted)
+        ctx.load_verify_locations(cadata=trusted)
+        ctx.verify_mode = ssl.CERT_REQUIRED
+        super().__init__(ws, ctx, server=server, pin=pin, peer=peer)
+
+
 def request(e: Event):
     data = e.model_dump(exclude_none=True)
     data["from"] = data.pop("sender")
     data["schema"] = PROFILE
     return {
-        "jsonrpc": "2.0",
-        "method": "SendMessage",
+        "jsonrpc": rpc.RPC_VERSION,
+        "method": rpc.SEND_MESSAGE,
         "id": e.eventId,
         "params": {
             "message": {"messageId": e.eventId, "role": "ROLE_USER", "parts": [{"data": data}]},
@@ -112,7 +121,7 @@ def request(e: Event):
 def accept(store: Store, peer: str, packet):
     """Acknowledge only after the transaction has committed."""
     ident = packet["id"]
-    response = {"jsonrpc": "2.0", "id": ident}
+    response = {"jsonrpc": rpc.RPC_VERSION, "id": ident}
     try:
         body = packet["params"]["message"]
         data = dict(body["parts"][0]["data"])
@@ -128,25 +137,15 @@ def accept(store: Store, peer: str, packet):
             raise ValueError("identity mismatch")
         store.receive(event)
     except (ValueError, KeyError, IndexError, TypeError):
-        return response | {"error": {"code": -32602, "message": "invalid or unauthorized event"}}
+        return response | {"error": rpc.INVALID_EVENT.copy()}
     receipt = {"schema": PROFILE, "received": ident, "recipient": event.to}
     if event.kind == "request_task":
         task = store.task(event.to, event.eventId)
-        state = {
-            "ready": "SUBMITTED",
-            "running": "WORKING",
-            "completed": "COMPLETED",
-            "canceled": "CANCELED",
-            "blocked": "INPUT_REQUIRED",
-            "waiting": "INPUT_REQUIRED",
-            "waiting_children": "WORKING",
-            "expired": "CANCELED",
-        }[task["status"]]
         result = {
             "task": {
                 "id": ident,
                 "contextId": event.threadId,
-                "status": {"state": "TASK_STATE_" + state},
+                "status": {"state": rpc.TASK_STATES[task["status"]]},
                 "metadata": receipt,
             }
         }
@@ -181,12 +180,12 @@ async def exchange(channel: Channel, store: Store, peer: str, signals=None):
             if not done:
                 continue
             msg = incoming.result()
-            if msg.get("jsonrpc") != "2.0" or not isinstance(msg.get("id"), str):
+            if msg.get("jsonrpc") != rpc.RPC_VERSION or not isinstance(msg.get("id"), str):
                 raise ValueError("invalid RPC")
-            if signals is not None and msg.get("method") == "link.direct.v1":
+            if signals is not None and msg.get("method") == rpc.DIRECT_ALPN:
                 if not signals.full():
                     signals.put_nowait(msg)
-            elif msg.get("method") == "SendMessage":
+            elif msg.get("method") == rpc.SEND_MESSAGE:
                 await channel.send(accept(store, peer, msg))
             elif pending and msg["id"] == e.eventId and "method" not in msg:
                 if "error" in msg:
@@ -213,7 +212,7 @@ async def exchange(channel: Channel, store: Store, peer: str, signals=None):
 async def authenticate(stream, home, local, peer, upgrade=None):
     channel = Channel(stream, home, local, peer, upgrade=upgrade)
     await asyncio.wait_for(channel.handshake(), 35)
-    hello = {"version": "1.0", "extension": PROFILE}
+    hello = {"version": rpc.HELLO_VERSION, "extension": PROFILE}
     await channel.send(hello)
     if await asyncio.wait_for(channel.read(), 5) != hello:
         raise ValueError("incompatible profile")

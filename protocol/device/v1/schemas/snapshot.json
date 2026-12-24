@@ -1,0 +1,30 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Bound user's snapshot",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "self", "human", "runner", "automatic", "peers", "rooms", "writable"],
+  "properties": {
+    "name": {"$ref": "../../../common/v1/types.json#/definitions/Name"},
+    "self": {"$ref": "../../../common/v1/types.json#/definitions/Address"},
+    "human": {"const": true},
+    "runner": {"type": "null"},
+    "automatic": {"const": false},
+    "peers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["address", "connected", "path", "allowedIncomingTasks"],
+        "properties": {
+          "address": {"$ref": "../../../common/v1/types.json#/definitions/Address"},
+          "connected": {"type": "boolean"},
+          "path": {"type": "string", "enum": ["local", "direct", "relay", "offline"]},
+          "allowedIncomingTasks": {"type": "array", "items": {"$ref": "../../../common/v1/types.json#/definitions/Skill"}}
+        }
+      }
+    },
+    "rooms": {"type": "array", "items": {"$ref": "../../../common/v1/types.json#/definitions/Name"}},
+    "writable": {"type": "boolean"}
+  }
+}

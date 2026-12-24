@@ -1,0 +1,109 @@
+{
+  "frames": {
+    "pairingProof": {
+      "address": "east/robin",
+      "to": "west/bot",
+      "certificate": "-----BEGIN CERTIFICATE-----\n<example>\n-----END CERTIFICATE-----\n",
+      "nonce": "0123456789abcdef0123456789abcdef",
+      "response": false
+    },
+    "hello": {"version": "1.0", "extension": "linkhub.case.v1"},
+    "signal": {
+      "jsonrpc": "2.0",
+      "method": "link.direct.v1",
+      "id": "0123456789abcdef0123456789abcdef",
+      "params": {"type": "offer", "sdp": "v=0\r\n..."}
+    }
+  },
+  "exchanges": [
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": "m-1",
+        "method": "SendMessage",
+        "params": {
+          "message": {
+            "messageId": "m-1",
+            "role": "ROLE_USER",
+            "parts": [
+              {
+                "data": {
+                  "eventId": "m-1",
+                  "threadId": "thread-1",
+                  "to": "west/bot",
+                  "kind": "message",
+                  "text": "请核对当前构建版本",
+                  "createdAt": 1800000000,
+                  "from": "east/robin",
+                  "schema": "linkhub.case.v1"
+                }
+              }
+            ]
+          },
+          "configuration": {"returnImmediately": true}
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": "m-1",
+        "result": {
+          "message": {
+            "messageId": "ack-m-1",
+            "role": "ROLE_AGENT",
+            "parts": [{"data": {"schema": "linkhub.case.v1", "received": "m-1", "recipient": "west/bot"}}]
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": "t-2",
+        "method": "SendMessage",
+        "params": {
+          "message": {
+            "messageId": "t-2",
+            "role": "ROLE_USER",
+            "parts": [
+              {
+                "data": {
+                  "eventId": "t-2",
+                  "threadId": "thread-2",
+                  "caseId": "case-42",
+                  "to": "west/bot",
+                  "kind": "request_task",
+                  "text": "请复核发布清单",
+                  "capability": "review",
+                  "createdAt": 1800000010,
+                  "expiresAt": 1800003610,
+                  "from": "east/robin",
+                  "schema": "linkhub.case.v1"
+                }
+              }
+            ]
+          },
+          "configuration": {"returnImmediately": true}
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": "t-2",
+        "result": {
+          "task": {
+            "id": "t-2",
+            "contextId": "thread-2",
+            "status": {"state": "TASK_STATE_SUBMITTED"},
+            "metadata": {"schema": "linkhub.case.v1", "received": "t-2", "recipient": "west/bot"}
+          }
+        }
+      }
+    }
+  ],
+  "errors": [
+    {
+      "jsonrpc": "2.0",
+      "id": "x4",
+      "error": {"code": -32602, "message": "invalid or unauthorized event"}
+    }
+  ]
+}

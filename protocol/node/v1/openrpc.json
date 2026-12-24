@@ -1,0 +1,36 @@
+{
+  "openrpc": "1.3.2",
+  "info": {"title": "Link node messaging", "version": "1.0.0"},
+  "x-profile": "linkhub.case.v1",
+  "x-envelopes": {"$ref": "../../common/v1/rpc.json#/definitions"},
+  "x-additionalParams": false,
+  "x-frames": {
+    "pairingProof": {"$ref": "schemas/frames.json#/definitions/PairingProof"},
+    "hello": {"$ref": "schemas/frames.json#/definitions/Hello"},
+    "signal": {"$ref": "schemas/frames.json#/definitions/Signal"}
+  },
+  "x-alpn": {"direct": "link.direct.v1", "resume": "link.resume.v1"},
+  "methods": [
+    {
+      "name": "SendMessage",
+      "summary": "双方均可发送事件。提交事务后按事件类型返回消息或任务回执。",
+      "x-direction": "bidirectional",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "message",
+          "required": true,
+          "schema": {"$ref": "schemas/messages.json#/definitions/Message"}
+        },
+        {
+          "name": "configuration",
+          "required": true,
+          "schema": {"$ref": "schemas/messages.json#/definitions/Configuration"}
+        }
+      ],
+      "result": {"name": "receipt", "schema": {"$ref": "schemas/messages.json#/definitions/Result"}},
+      "errors": [{"$ref": "#/components/errors/InvalidEvent"}]
+    }
+  ],
+  "components": {"errors": {"InvalidEvent": {"code": -32602, "message": "invalid or unauthorized event"}}}
+}

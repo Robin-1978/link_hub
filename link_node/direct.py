@@ -6,8 +6,10 @@ import secrets
 
 from aiortc import RTCConfiguration, RTCIceServer, RTCPeerConnection, RTCSessionDescription
 
+from ._protocol import DIRECT_ALPN as METHOD
+from ._protocol import RPC_VERSION
+
 log = logging.getLogger(__name__)
-METHOD = "link.direct.v1"
 TIMEOUT = 18
 RETRY = 30
 
@@ -79,7 +81,7 @@ class Pipe(DataPipe):
             desc = self.pc.localDescription
             await relay.send(
                 {
-                    "jsonrpc": "2.0",
+                    "jsonrpc": RPC_VERSION,
                     "method": METHOD,
                     "id": ident,
                     "params": {"type": desc.type, "sdp": desc.sdp},

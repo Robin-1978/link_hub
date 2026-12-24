@@ -58,6 +58,8 @@ sequenceDiagram
     end
 ```
 
+当前节点间的 `SendMessage` 报文见[节点协议](../protocol/node/v1/README.md)和[任务示例](../protocol/examples/node-v1.json)。下文展示未来对接外部 A2A 服务的 HTTP 设计。
+
 按 [A2A 规范](https://a2a-protocol.org/latest/specification/)使用 `A2A-Version: 1.0`，参考 [v1.0.1 发布修订](https://github.com/a2aproject/A2A/releases/tag/v1.0.1)。接单方生成 `taskId`，本机保存 `caseId → 对端身份、contextId、taskId` 的一对多映射。S17 和 D9 各自由所在端创建，不能假定两端的 `contextId` 相同。
 
 对同一任务补充输入时沿用接单方给出的标识。需要对方做独立工作时，反向新建任务，携带共同的 `caseId` 和触发它的消息编号。[终态任务](https://a2a-protocol.org/latest/topics/life-of-a-task/)保留历史，后续修订另建任务。请求方定期调用 `GetTask`，支持流式订阅时可减少等待。等待结果不占用本机执行锁，避免双方互等。
@@ -74,7 +76,7 @@ sequenceDiagram
     "parts": [
       {"text": "请检查 B42 启动失败的原因，返回退出码和相关日志片段。"},
       {"data": {
-        "schema": "linkhub.case.v1",
+        "schema": "https://linkhub.example/extensions/case/v1",
         "eventId": "e-701",
         "threadId": "t-17",
         "from": "node-x/build",

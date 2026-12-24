@@ -1,0 +1,267 @@
+"""Validate the published contracts offline, including frames sent by the Python node."""
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+from jsonschema import Draft7Validator, ValidationError
+from referencing import Registry
+from referencing.jsonschema import DRAFT7
+
+import test_devices as client
+from link_node import _protocol as rpc
+from link_node.config import Agent, Config, Hub
+from link_node.device_api import Session
+from link_node.events import Event
+from link_node.store import Store
+from link_node.transport import TLSStream, accept, request
+
+ROOT = Path(__file__).resolve().parents[1]
+PROTOCOL = ROOT / "protocol"
+site = client.site
+
+
+def load(path):
+    return json.loads((PROTOCOL / path).read_text(encoding="utf-8"))
+
+
+FILES = {p.as_uri(): load(p) for p in PROTOCOL.glob("*/v1/**/*.json")}
+REGISTRY = Registry().with_resources((k, DRAFT7.create_resource(v)) for k, v in FILES.items())
+
+
+class Contract:
+    def __init__(self, side):
+        self.uri = (PROTOCOL / side / "v1/openrpc.json").as_uri()
+        self.doc = FILES[self.uri]
+        self.methods = {m["name"]: m for m in self.doc["methods"]}
+        self.envelopes = self.doc["x-envelopes"]["$ref"]
+
+    def validate(self, schema, data):
+        Draft7Validator({"$id": self.uri, "allOf": [schema]}, registry=REGISTRY).validate(data)
+
+    def envelope(self, name, data):
+        self.validate({"$ref": f"{self.envelopes}/{name}"}, data)
+
+    def request(self, req):
+        method = self.methods[req["method"]]
+        notify = "result" not in method
+        self.envelope("Notification" if notify else "Request", req)
+        self.validate(
+            {
+                "type": "object",
+                "properties": {p["name"]: p["schema"] for p in method["params"]},
+                "required": [p["name"] for p in method["params"] if p["required"]],
+                "additionalProperties": self.doc["x-additionalParams"],
+            },
+            req.get("params", {}),
+        )
+        return method
+
+    def exchange(self, req, response=None):
+        method = self.request(req)
+        if "result" not in method:
+            assert response is None
+        else:
+            self.envelope("Success", response)
+            assert response["id"] == req["id"]
+            self.validate(method["result"]["schema"], response["result"])
+
+    def failure(self, response):
+        self.envelope("Failure", response)
+        assert response["error"] in self.doc["components"]["errors"].values()
+        assert (response["id"] is None) == (response["error"]["code"] == -32600)
+
+
+def test_protocol_files_and_generated_bindings():
+    def references(value):
+        if isinstance(value, dict):
+            if "$ref" in value:
+                yield value["$ref"]
+            for child in value.values():
+                yield from references(child)
+        elif isinstance(value, list):
+            for child in value:
+                yield from references(child)
+
+    for uri, doc in FILES.items():
+        if "openrpc" in doc:
+            assert doc["openrpc"] == "1.3.2"
+            assert len({m["name"] for m in doc["methods"]}) == len(doc["methods"])
+            for method in doc["methods"]:
+                assert method["paramStructure"] == "by-name"
+                assert len({p["name"] for p in method["params"]}) == len(method["params"])
+                for field in method["params"] + ([method["result"]] if "result" in method else []):
+                    Draft7Validator.check_schema(field["schema"])
+        else:
+            Draft7Validator.check_schema(doc)
+        for ref in references(doc):
+            REGISTRY.resolver(uri).lookup(ref)  # Even unused fragments must resolve locally.
+
+    fields = load("common/v1/event.json")
+    assert set(fields["properties"]) == set(fields["definitions"]["FieldName"]["enum"])
+    assert set(fields["properties"]) == Event.model_fields.keys() - {"sender"}
+    states = load("node/v1/schemas/messages.json")["definitions"]["TaskState"]
+    assert set(rpc.TASK_STATES.values()) == set(states["enum"])
+    assert set(rpc.TASK_STATES) == set(
+        load("common/v1/types.json")["definitions"]["TaskStatus"]["enum"]
+    )
+    subprocess.run([sys.executable, ROOT / "scripts/generate_protocol.py", "--check"], check=True)
+
+
+@pytest.mark.parametrize("side", ["device", "node"])
+def test_published_exchanges(side):
+    contract = Contract(side)
+    examples = load(f"examples/{side}-v1.json")
+    assert examples["frames"].keys() == contract.doc["x-frames"].keys()
+    for name, frame in examples["frames"].items():
+        contract.validate(contract.doc["x-frames"][name], frame)
+    seen = set()
+    for pair in examples["exchanges"]:
+        contract.exchange(pair["request"], pair["response"])
+        seen.add(pair["request"]["method"])
+    for notification in examples.get("notifications", []):
+        contract.exchange(notification)
+        seen.add(notification["method"])
+    assert seen == contract.methods.keys()
+    for error in examples["errors"]:
+        contract.failure(error)
+    codes = {e["code"] for e in contract.doc["components"]["errors"].values()}
+    assert {e["error"]["code"] for e in examples["errors"]} == codes
+
+
+def test_plaintext_relay_only_on_loopback():
+    contract = Contract("device")
+    ticket = load("examples/device-v1.json")["frames"]["invitation"]
+    schema = contract.doc["x-frames"]["invitation"]
+    for host in ["127.0.0.1:8765", "[::1]"]:
+        contract.validate(schema, ticket | {"hub": f"ws://{host}/link"})
+    with pytest.raises(ValidationError):
+        contract.validate(schema, ticket | {"hub": "ws://relay.example/link"})
+
+
+def test_node_round_trip(tmp_path, monkeypatch):
+    examples = load("examples/node-v1.json")
+    proof = examples["frames"]["pairingProof"]
+    assert rpc.PairingProof.model_validate(proof).model_dump() == proof
+    assert examples["frames"]["hello"] == {
+        "version": rpc.HELLO_VERSION,
+        "extension": rpc.NODE_PROFILE,
+    }
+    assert examples["frames"]["signal"]["method"] == rpc.DIRECT_ALPN
+    cfg = Config(
+        nodeId="west",
+        agents={"bot": Agent(token="b" * 40, contacts={"east/robin": ["review"]})},
+        hub=Hub(url="wss://relay.example/link", token="h" * 40),
+    )
+    store = Store(tmp_path / "store", cfg)
+    monkeypatch.setattr("time.time", lambda: 1800000020)
+    try:
+        for pair in examples["exchanges"]:
+            packet = pair["request"]
+            data = packet["params"]["message"]["parts"][0]["data"].copy()
+            data["sender"] = data.pop("from")
+            del data["schema"]
+            assert request(Event.model_validate(data)) == packet
+            assert accept(store, "east", packet) == pair["response"]
+            denied = accept(store, "other", packet)
+            Contract("node").failure(denied)
+            assert denied["id"] == packet["id"]
+        page = store.read("west/bot", caseId="case-42")
+        assert page["events"][0]["task"]["taskId"] == "t-2"
+        Contract("device").validate({"$ref": "schemas/results.json#/definitions/Case"}, page)
+    finally:
+        store.db.close()
+
+
+async def test_device_wire_contract(site, monkeypatch):
+    frames = []
+    send = TLSStream.send
+
+    async def record(channel, packet):
+        frames.append(packet)
+        await send(channel, packet)
+
+    monkeypatch.setattr(TLSStream, "send", record)
+    contract = Contract("device")
+    async with client.running(site) as (node, owner):
+        await client.post(owner, "local", name="robin", other="bot")
+        await client.post(owner, "contact", name="bot", address="east/robin", allowed=["review"])
+        ticket, token, _ = await client.bind(site, node, owner, write=True)
+        contract.validate(contract.doc["x-frames"]["invitation"], ticket)
+        async with client.attach(site, ticket, token, "phone") as channel:
+            await client.call(channel, "sync.snapshot")
+            await client.call(channel, "events.subscribe")
+            msg = dict(to="east/bot", text="hello", clientRequestId="m1")
+            await client.call(channel, "message.send", **msg)
+            task = msg | {"capability": "review", "clientRequestId": "t1"}
+            reply = await client.call(channel, "task.create", **task)
+            await client.call(channel, "message.list", peer="east/bot")
+            await client.call(channel, "case.get", caseId=reply["result"]["caseId"])
+
+        session = Session(node, {"owner": "robin", "writable": False})
+        denied = {
+            "InvalidRequest": {},
+            "MethodNotFound": client.rpc("unknown"),
+            "InvalidParams": client.rpc("sync.snapshot", sender="admin"),
+            "ReadOnly": client.rpc("message.send", **msg),
+        }
+        for reason, packet in denied.items():
+            failure = session.reply(packet)
+            contract.failure(failure)
+            assert failure["id"] == packet.get("id")
+            assert failure["error"] == contract.doc["components"]["errors"][reason]
+
+    responses = {p["id"]: p for p in frames if "result" in p}
+    requests = [p for p in frames if "method" in p]
+    assert {p["method"] for p in requests} == contract.methods.keys()
+    for packet in requests:
+        contract.exchange(packet, responses.get(packet.get("id")))
+
+
+@pytest.mark.parametrize(
+    "method,model,params",
+    [
+        ("message.list", rpc.MessageList, {"peer": "#review", "limit": 51}),
+        ("message.list", rpc.MessageList, {"peer": "west/bot", "before": 2**63}),
+        ("case.get", rpc.CaseGet, {"caseId": "c", "cursor": -1}),
+        (
+            "task.create",
+            rpc.TaskCreate,
+            {"to": "#room", "text": "x", "clientRequestId": "t", "capability": "review"},
+        ),
+        (
+            "message.send",
+            rpc.MessageSend,
+            {"to": "west/bot", "text": "x", "clientRequestId": "m", "sender": "west/root"},
+        ),
+    ],
+)
+def test_invalid_parameters_rejected_by_both(method, model, params):
+    with pytest.raises(ValidationError):
+        Contract("device").request(client.rpc(method, **params))
+    with pytest.raises(ValueError):
+        model.model_validate(params)
+
+
+def test_event_variants_do_not_leak_local_fields():
+    examples = load("examples/node-v1.json")
+    task = examples["exchanges"][1]["request"]["params"]["message"]["parts"][0]["data"]
+    node = Contract("node")
+    schema = {"$ref": "schemas/event.json"}
+    for invalid in (
+        task | {"delivery": "received"},
+        task | {"room": "team"},
+        task | {"origin": "east/other"},
+        task | {"kind": "message"},
+        {k: v for k, v in task.items() if k != "expiresAt"},
+    ):
+        with pytest.raises(ValidationError):
+            node.validate(schema, invalid)
+    with pytest.raises(ValidationError):
+        Contract("device").validate(schema, task)
+    with pytest.raises(ValidationError):
+        Contract("device").exchange(
+            {"jsonrpc": "2.0", "method": "sync.changed", "params": {}, "id": "x"}
+        )

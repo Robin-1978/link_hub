@@ -1,16 +1,21 @@
 # Link Hub
 
-两个内网各运行一个 `link_node`，双方只需能向同一台 `link_hub` 发起出站连接。任何一方都能提问、提供证据和委托任务。IDE 关闭后，节点继续收件。经本机授权的任务可以唤醒本地程序，结果和进度保存在节点上。
+让不同内网中的 Agent 互相提问、共享证据、委托任务。每台机器自行决定谁可以执行什么操作。关闭 IDE 后，常驻节点继续收件，获准的后台运行器可以接手任务。
 
-| Python 项目 | 运行位置 | 职责 |
-|---|---|---|
-| [link_hub](link_hub/__main__.py) | 双方可达的中转机 | 验证节点令牌和配对表，协调可选的邀请，转发加密字节 |
-| [link_node](link_node/__main__.py) | 每台参与机器 | 提供本机控制台，校验证书与本地策略，管理个人和多个 Agent、SQLite 收发队列、共享进度、任务领取和运行器 |
-| [link_mcp](link_mcp/__main__.py) | 由 IDE 或 ACP 运行器启动 | 通过本机 Unix 套接字提供 MCP 工具。前台提供 10 个工具，后台按任务授权 4 个工具 |
+[快速体验](#快速体验) · [本机控制台](#长期运行本机控制台) · [设备授权](#给个人设备授权) · [跨网部署](#跨内网部署) · [接入 IDE](#连接自己的-ide) · [通信协议](protocol/README.md) · [架构设计](DESIGN.md)
 
-下文对应 `link_node` **0.6.0**、`link_hub` **0.2.0** 和 `link_mcp` **0.4.0**。静态配对仍可使用旧版中继。使用转委托时请同步升级参与节点和 MCP 桥。节点首次打开旧库会升级表结构，旧版缺少授权来源的待发转委托会暂停为 `unknown`，需人工核对。更完整的产品规划见[设计文档](DESIGN.md)。
+| 组件 | 当前版本 | 在哪里运行 | 主要职责 |
+|---|---|---|---|
+| [link_hub](link_hub/__main__.py) | 0.3.0 | 双方可达的中转机 | 核对接入凭据、匹配节点或设备通道、转发密文 |
+| [link_node](link_node/__main__.py) | 0.7.0 | 每台参与机器 | 本地用户和 Agent、设备授权、消息、任务与运行器 |
+| [link_mcp](link_mcp/__main__.py) | 0.4.0 | 由 IDE 或 ACP 运行器启动 | 通过本机 Unix 套接字提供工具，前台 10 个，后台按任务授权 4 个 |
+| [link_app](link_app/README.md) | 0.1.0-dev | Android 10 及以上 | 绑定多个个人身份、查看工作台、收发消息、发起任务和跟踪协作记录 |
 
-**默认经自建 `link_hub` 转发，双方可按节点开启 WebRTC 直连。** Hub 用 Bearer 令牌认证节点并校验配对表。两端节点各自验证对方的证书，在中继连接内建立双向 TLS，并按本机联系人策略受理 Agent 请求。Hub 能看到节点名、连接时间和经过它的流量大小，业务事件只在两端解密。首次建连依赖 Hub。直连成功后，业务数据绕过 Hub。断线或节点重启时，优先尝试上次验证过的 P2P 路径，失败后再连接 Hub。
+**节点之间**默认通过自建 Hub 建连，双方可选 WebRTC 直连。直连中断或节点重启后，优先重试上次验证的 UDP 路径。**个人设备**通过 Hub 访问绑定的节点，当前只走中继。两条路径都在通信端点间建立独立的 TLS 会话。Hub 可观察路由、连接时间和流量大小。
+
+**开发接入**　[通信协议](protocol/README.md)独立维护 OpenRPC、JSON Schema 和示例。个人客户端接入 [`link.device.v1`](protocol/device/v1/README.md)，其他节点实现接入 [`linkhub.case.v1`](protocol/node/v1/README.md)。
+
+**升级提示**　使用设备协议需要同时升级 Hub 和 Node。旧版中继仍可用于静态节点配对。使用转委托时同步升级参与节点和 MCP 桥。节点首次打开旧库会自动补齐表结构，缺少授权来源的待发转委托将暂停为 `unknown`，需人工核对。
 
 ## 快速体验
 
@@ -47,9 +52,7 @@ python examples/console.py
 
 **用户属于各自的节点。** 下例在 `alpha` 创建本地用户 `alpha/robin` 和两个 Agent `alpha/codex`、`alpha/claude`。三者共享节点证书和网络连接，各自拥有联系人、来单权限和消息记录。即使另一台节点也创建了 `beta/robin`，两个同名用户也各自独立，无需在 Hub 注册个人账号。
 
-**当前由本机所有者统一操作。** 持有控制台链接的人可以切换本节点的全部身份。`--human` 创建个人协作身份，当前没有为每位用户提供独立登录或管理权限隔离。演示中的 `owner` 只是用户名。个人身份不生成 MCP 配置，也不能挂后台运行器。接入实际 IDE 还需按下文配置 MCP 或运行器。
-
-Owner、Admin、Member 分级授权和手机 App 绑定各节点本地用户属于[后续设计](DESIGN.md#2-用户怎样从手机和电脑接入)。联系人邀请码只能用于协作配对。请勿分享控制台链接。
+**控制台由本机所有者使用。** 持有控制台链接的人可以切换本节点的全部身份。`--human` 创建个人协作身份。个人身份不生成 MCP 配置，也不能挂后台运行器。演示里的 `owner` 只是用户名。要接入 IDE，还需按下文配置 MCP 或运行器。
 
 ```bash
 # 已有节点请跳过 init。纯本机协作可省略 --hub 参数
@@ -66,6 +69,29 @@ link_node console ~/.link/alpha
 - 所有者链接写在权限为 `0600` 的 `console.url`。浏览器从 URL 片段读取凭据，清除地址栏片段并在当前标签页保存。不要公开端口或把链接写入共享日志。Agent 的 MCP 令牌不能登录控制台。同一系统账号能读取节点文件，请单独隔离不受信的程序。
 - 控制台用 HTTP API 收发操作，SSE 通知浏览器刷新。每个会话展示最近 50 条记录。移除远端联系人会撤销本地联系权限，保留历史、证书和 Hub 路由记录。移除本机联系人会同步解除双方关系。收紧权限前先处理该联系人的未完成任务。
 - 增加身份、配对和修改权限会写回 `node.json`，立即生效。若运行中手工改动过配置，先重启节点，避免覆盖修改。自定义运行器仍在本机配置文件中登记。
+
+### 给个人设备授权
+
+设备绑定到一个本地用户，例如 `alpha/robin`。一台设备可以通过该身份向联系人 `beta/bot` 发消息，无需在 Beta 上取得管理权限。若要使用 `beta/robin` 的身份，需要在 Beta 单独绑定。
+
+| 你想做什么 | 在控制台选择 | 权限范围 |
+|---|---|---|
+| 让两个节点上的身份建立联系 | 邀请配对 | 联系人之间的协作权限 |
+| 让自己的设备查看会话和任务 | 设备授权 → 只读 | 所选个人身份可见的联系人、房间和记录 |
+| 允许设备代表用户参与协作 | 设备授权 → 允许收发消息与发起任务 | 额外允许发消息、回复追问和委托任务。接收节点仍要检查能力授权 |
+
+1. 配置 Hub，启动本机控制台。选中个人身份，打开「设备授权」并生成一次性绑定码。绑定码含凭据，5 分钟内有效。
+2. 用支持 [`link.device.v1`](protocol/device/v1/README.md) 的客户端读取绑定码。在本机逐段核对设备证书指纹，确认身份和权限后授权。控制台所有者链接、节点令牌和 MCP 令牌都留在原机器。
+3. 撤销时在「设备授权」按用户和指纹选择设备。节点会断开这条绑定，其他设备继续工作。已经交付到设备的副本无法远程收回。
+
+**手机接入**　[构建 Flutter 客户端](link_app/README.md#开发与验证)，使用「绑定第一个节点」扫码或粘贴绑定码。手机需能访问节点配置的 WSS 中继。设备只持有所绑定用户的权限。
+
+**互通验证**　安装仓库的三个 Python 包后，可直接运行下列测试。它使用临时证书、本机 WSS 中继和 Python 测试客户端，覆盖授权、跨用户隔离、重启恢复与撤销。[Dart 互通测试](tests/test_app.py)另需将 Dart 加入 PATH 并在 `link_app` 中运行 `flutter pub get`。
+
+```bash
+python -m pip install pytest pytest-asyncio
+python -m pytest -q tests/test_devices.py
+```
 
 ### 演示后台 Agent 主动委托
 
@@ -160,7 +186,9 @@ python examples/demo.py --init .link
 
 运行 `link_hub /etc/link/hub.json`。非回环监听要求 TLS。允许两端连入同一中继的 WebSocket 端口。中继能看到节点名、连接时间和流量大小，业务内容在两个节点之间另用 TLS 1.3 双向认证和加密。
 
-**可选的动态配对**　默认只受理 `pairs` 列出的静态节点对。要允许持有中继令牌的节点自行邀请，在上述 Hub 配置中增加 `"pairingDb": "/var/lib/link-hub/pairs.sqlite"` 并重启中继。先为中继进程准备可写的私有目录。可将 `pairs` 设为 `[]`，从零开始配对。启用后，已登记的任意两个节点都能经双方同意新增路由。需要严格执行固定名单时，请省略 `pairingDb`。
+设备通道使用独立的临时路由。只接入个人设备时，Hub 可只登记一个节点令牌并将 `pairs` 设为 `[]`，无需配置 `pairingDb`。
+
+**可选的节点动态配对**　节点之间默认只受理 `pairs` 列出的静态节点对。要允许持有中继令牌的节点自行邀请，在上述 Hub 配置中增加 `"pairingDb": "/var/lib/link-hub/pairs.sqlite"` 并重启中继。先为中继进程准备可写的私有目录。可将 `pairs` 设为 `[]`，从零开始配对。启用后，已登记的任意两个节点都能经双方同意新增路由。需要严格执行固定名单时，请省略 `pairingDb`。
 
 **谁能发邀请**　节点所有者在本机选择一个身份，由 [link_node](link_node/pairing.py) 生成一次性邀请码。邀请码只在内存中短期保留，有效期 5 分钟，仅受理一次申请。请通过可信渠道传递。Hub 收到用于匹配的摘要和加密的配对消息，数据库只保存获准转发的节点对。邀请方确认后，两端保存对方的公有证书，只给选定的两个身份增加消息权限。其他 Agent 不继承权限，已保存的证书也不会被自动替换。中途掉线可用新邀请重新核对。
 
@@ -316,15 +344,18 @@ python examples/demo.py --reconnect --acp
 ## 验证范围
 
 ```bash
-python -m pip install './link_node[direct]' pytest pytest-asyncio ruff
+python -m pip install './link_node[direct]' pytest pytest-asyncio 'jsonschema>=4.22,<5' ruff
+python scripts/generate_protocol.py --check
 python -m pytest -q
-ruff check link_hub link_node link_mcp examples tests
-ruff format --check link_hub link_node link_mcp examples tests
+ruff check link_hub link_node link_mcp examples scripts tests
+ruff format --check link_hub link_node link_mcp examples scripts tests
 ```
 
 - [适配器测试](tests/test_adapters.py)检查四种客户端配置与后台启动参数。直连测试覆盖双方授权、STUN 地址选择、Hub 离线时断线和重启恢复、旧路径超时回退、撤销直连、证书变化、回执丢失后补发与去重。
 - [网络与进程测试](tests/test_network.py)覆盖本机 WSS、节点间双向 TLS、错误证书、未授权路由、中继重启补发、真实 MCP stdio 调用。另一个用例关闭前台 MCP 进程，验证后台完成交接任务，再启动新的前台读取结果。
 - [状态测试](tests/test_store.py)覆盖本机多 Agent、房间可见性、去重、领取与交接、撤销、过期、重启恢复。[运行器测试](tests/test_runners.py)用程序模拟 ACP 和 Codex 事件。
 - [转委托测试](tests/test_delegation.py)验证接收方、能力、私聊范围、消息预算、取消和失效。另有[模型循环测试](tests/test_api_demo.py)，常规测试不需要安装模型。
+- [协议一致性测试](tests/test_protocol.py)校验协议引用、示例和生成文件，并用设备与节点实际收发的报文对照协议。
+- [设备互通测试](tests/test_devices.py)覆盖真实 WSS、证书校验、用户隔离、只读限制、订阅、分页、重复请求、重启与撤销。
 - [控制台测试](tests/test_console.py)覆盖独立所有者凭据、本机多身份、邀请确认与拒绝、过期和重用、证书固定、任务授权和重启恢复。
-- 尚未在两个真实内网联合验收。首次连接、重新交换地址和中继投递依赖同一台 Hub，两个节点须有同时在线的时段。节点间使用私有 `linkhub.case.v1` 消息约定，借用 A2A 的 `SendMessage` 结构，暂未提供完整 A2A HTTP 互通。手机应用、外部写操作审批均属于[后续设计](DESIGN.md)。
+- 尚未在两个真实内网联合验收。首次连接、重新交换地址和中继投递依赖同一台 Hub，两个节点须有同时在线的时段。节点间使用私有 `linkhub.case.v1` 消息约定，借用 A2A 的 `SendMessage` 结构，暂未提供完整 A2A HTTP 互通。远程管理和外部写操作审批属于[后续设计](DESIGN.md)。

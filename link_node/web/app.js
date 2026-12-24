@@ -9,6 +9,7 @@ let snapshot,
   toastTimer,
   dialogKind,
   lastInvite,
+  lastDevices,
   lastMessages,
   serial = 0;
 const active = () => snapshot.identities.find((i) => i.name === name);
@@ -127,6 +128,14 @@ async function refresh() {
   renderActors();
   renderContacts();
   renderChat();
+  const devices = JSON.stringify(result.devices);
+  if (lastDevices !== devices) {
+    lastDevices = devices;
+    const status = result.devices.pending.status;
+    if (dialogKind === "devices" ||
+        (dialogKind === "device-code" && status !== "waiting")) renderDevices();
+    else if (status === "confirm") notify("请在设备授权中核对新设备的证书指纹");
+  }
   const p = snapshot.pairing;
   $("notice").hidden = !pending(p);
   const changed = lastInvite !== JSON.stringify(p);
@@ -487,6 +496,81 @@ function localChat() {
     await select(name, target);
   });
 }
+const deviceAccess = (item) => item.writable ? "收发消息与发起任务" : "只读";
+function renderDevices() {
+  openDialog("devices", "设备授权");
+  const { bindings, pending: p } = snapshot.devices;
+  const content = $("content");
+  if (p.status === "confirm" || p.status === "waiting") {
+    info("绑定身份", snapshot.nodeId + "/" + p.owner + " · " + deviceAccess(p));
+    const decideDevice = (decision) => modify("device-decision", { id: p.id, action: decision });
+    if (p.status === "waiting") {
+      explain("等待设备连接。绑定码仅在生成时显示，关闭后可取消并重新生成。");
+      action("取消绑定", () => decideDevice("cancel"), "danger");
+    } else {
+      content.append(el("label", "设备证书 SHA-256 指纹"), el("code", p.fingerprint));
+      explain("请对照设备上显示的完整指纹。仅在身份和指纹均相符时授权。");
+      action("拒绝", () => decideDevice("reject"), "danger");
+      action("确认授权", () => decideDevice("approve"));
+    }
+    return;
+  }
+  const feedback = { failed: "绑定未完成，请检查 Hub 版本、网络和证书。", expired: "绑定码已过期。", rejected: "已拒绝绑定。" };
+  if (feedback[p.status]) explain(feedback[p.status]);
+  if (!bindings.length) explain("暂无授权设备。每台设备只访问为它选定的个人身份。");
+  for (const row of bindings) {
+    const card = el("div", undefined, "binding");
+    const title = el("div", snapshot.nodeId + "/" + row.owner + " · " + (row.online ? "在线" : "离线"));
+    title.append(el("small", deviceAccess(row) + " · " + row.id.slice(0, 12)));
+    card.append(title, button("撤销", () => {
+      openDialog("revoke", "撤销设备授权");
+      info("绑定身份", snapshot.nodeId + "/" + row.owner);
+      $("content").append(el("code", row.id));
+      explain("这台设备将立即断开。已交付的记录仍可能保存在设备上。");
+      action("返回", renderDevices, "");
+      action("确认撤销", async () => {
+        await modify("device-revoke", { id: row.id });
+        renderDevices();
+      }, "danger");
+    }, "danger"));
+    content.append(card);
+  }
+  if (!snapshot.hub) return explain("添加设备前，请为节点配置 Hub。");
+  if (!active().human) return explain("请先在侧栏选中个人身份，再为其添加设备。");
+  info("为此身份添加设备", active().self);
+  const grant = el("select");
+  grant.setAttribute("aria-label", "设备权限");
+  grant.add(new Option("只读会话和任务", "read"));
+  grant.add(new Option("允许收发消息与发起任务", "write"));
+  content.append(grant);
+  explain("设备只能使用已有的联系人和房间。发起任务可能唤醒后台 Agent。");
+  action("生成绑定码", async () => {
+    const writable = grant.value === "write";
+    const issue = await (await request("device-invite", {name, writable})).json();
+    if (dialogKind !== "devices") return;
+    openDialog("device-code", "绑定个人设备");
+    info("绑定身份", active().self + " · " + deviceAccess({writable}));
+    const canvas = el("canvas");
+    canvas.width = canvas.height = issue.qr.length * 4;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "white";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "black";
+    issue.qr.forEach((line, y) => line.forEach((on, x) => {
+      if (on) ctx.fillRect(x * 4, y * 4, 4, 4);
+    }));
+    content.append(canvas);
+    explain("仅在受信设备上使用。绑定码 5 分钟内有效，请勿转发或截图。");
+    action("取消绑定", async () => {
+      await modify("device-decision", {id: issue.id, action: "cancel"});
+      if (dialogKind === "device-code") renderDevices();
+    }, "");
+    action("复制绑定码", async () => {
+      await navigator.clipboard.writeText(issue.invitation);
+      notify("绑定码已复制");
+    });
+  });
+}
 function network() {
   openDialog("network", "网络与证书");
   info("节点", snapshot.nodeId);
@@ -559,6 +643,7 @@ $("dialog").oncancel = closeDialog;
 $("mode").onchange = () => setReply(null);
 $("clear").onclick = () => setReply(null);
 $("network-info").onclick = network;
+$("device-info").onclick = renderDevices;
 $("permissions").onclick = permissions;
 $("query").oninput = renderContacts;
 $("add").onclick = addIdentity;

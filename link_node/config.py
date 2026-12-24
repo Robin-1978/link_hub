@@ -11,18 +11,13 @@ from urllib.parse import urlsplit
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import Field, model_validator
+
+from ._protocol import NAME, Address, Name, Skill
 from .adapters import ACP_COMMANDS, adapter_command
+from .model import Model
 
-NAME = r"[a-z][a-z0-9-]{0,62}"
-Name = Annotated[str, Field(pattern=f"^{NAME}$")]
-Address = Annotated[str, Field(pattern=f"^{NAME}/{NAME}$")]
 Secret = Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{32,128}$")]
-Skill = Annotated[str, Field(pattern=r"^[a-zA-Z][a-zA-Z0-9_.-]{0,79}$")]
-
-
-class Model(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True)
 
 
 class LinkMcp(Model):

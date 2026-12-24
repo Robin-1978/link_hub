@@ -1,0 +1,14 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Node event",
+  "allOf": [{"$ref": "../../../common/v1/event.json"}],
+  "type": "object",
+  "propertyNames": {
+    "anyOf": [{"$ref": "../../../common/v1/event.json#/definitions/FieldName"}, {"enum": ["schema", "from"]}]
+  },
+  "required": ["schema", "from"],
+  "properties": {
+    "schema": {"const": "linkhub.case.v1"},
+    "from": {"$ref": "../../../common/v1/types.json#/definitions/Address"}
+  }
+}

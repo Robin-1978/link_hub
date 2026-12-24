@@ -1,0 +1,203 @@
+{
+  "frames": {
+    "invitation": {
+      "protocol": "link.device.v1",
+      "hub": "wss://relay.example/link",
+      "node": "east",
+      "fingerprint": "ab:ab:ab:ab:ab:ab:ab:ab:ab:ab:ab:ab:ab:ab:ab:ab:ab:ab:ab:ab:ab:ab:ab:ab:ab:ab:ab:ab:ab:ab:ab:ab",
+      "ticket": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "code": "EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE",
+      "owner": "robin",
+      "writable": true,
+      "expires": 1800000300
+    }
+  },
+  "exchanges": [
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": "b1",
+        "method": "device.bind",
+        "params": {
+          "code": "EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE",
+          "routeToken": "IIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIII",
+          "certificate": "-----BEGIN CERTIFICATE-----\n<example>\n-----END CERTIFICATE-----\n"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": "b1",
+        "result": {"approved": true, "id": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"}
+      }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": "s1",
+        "method": "sync.snapshot",
+        "params": {}
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": "s1",
+        "result": {
+          "name": "robin",
+          "self": "east/robin",
+          "human": true,
+          "runner": null,
+          "automatic": false,
+          "peers": [{"address": "west/bot", "connected": true, "path": "relay", "allowedIncomingTasks": []}],
+          "rooms": [],
+          "writable": true
+        }
+      }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": "s2",
+        "method": "events.subscribe",
+        "params": {}
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": "s2",
+        "result": {
+          "name": "robin",
+          "self": "east/robin",
+          "human": true,
+          "runner": null,
+          "automatic": false,
+          "peers": [{"address": "west/bot", "connected": true, "path": "relay", "allowedIncomingTasks": []}],
+          "rooms": [],
+          "writable": true
+        }
+      }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": "m1",
+        "method": "message.send",
+        "params": {"to": "west/bot", "text": "请核对当前构建版本", "clientRequestId": "mobile-1"}
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": "m1",
+        "result": {"eventId": "m-1", "threadId": "thread-1", "caseId": null, "recipients": ["west/bot"]}
+      }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": "t1",
+        "method": "task.create",
+        "params": {"to": "west/bot", "text": "请复核发布清单", "capability": "review", "clientRequestId": "mobile-2"}
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": "t1",
+        "result": {"eventId": "t-2", "threadId": "thread-2", "caseId": "case-42", "recipients": ["west/bot"]}
+      }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": "p1",
+        "method": "message.list",
+        "params": {"peer": "west/bot", "limit": 2}
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": "p1",
+        "result": {
+          "events": [
+            {
+              "eventId": "m-1",
+              "threadId": "thread-1",
+              "to": "west/bot",
+              "kind": "message",
+              "text": "请核对当前构建版本",
+              "createdAt": 1800000000,
+              "sender": "east/robin",
+              "delivery": "delivered"
+            },
+            {
+              "eventId": "t-2",
+              "threadId": "thread-2",
+              "caseId": "case-42",
+              "to": "west/bot",
+              "kind": "request_task",
+              "text": "请复核发布清单",
+              "capability": "review",
+              "createdAt": 1800000010,
+              "expiresAt": 1800003610,
+              "sender": "east/robin",
+              "delivery": "delivered"
+            }
+          ],
+          "nextBefore": 1
+        }
+      }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": "c1",
+        "method": "case.get",
+        "params": {"caseId": "case-42", "cursor": 0}
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": "c1",
+        "result": {
+          "events": [
+            {
+              "eventId": "t-2",
+              "threadId": "thread-2",
+              "caseId": "case-42",
+              "to": "west/bot",
+              "kind": "request_task",
+              "text": "请复核发布清单",
+              "capability": "review",
+              "createdAt": 1800000010,
+              "expiresAt": 1800003610,
+              "sender": "east/robin",
+              "delivery": "delivered"
+            }
+          ],
+          "nextCursor": 2
+        }
+      }
+    }
+  ],
+  "notifications": [
+    {
+      "jsonrpc": "2.0",
+      "method": "sync.changed",
+      "params": {}
+    }
+  ],
+  "errors": [
+    {
+      "jsonrpc": "2.0",
+      "id": null,
+      "error": {"code": -32600, "message": "invalid request"}
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": "x1",
+      "error": {"code": -32601, "message": "method not found"}
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": "x2",
+      "error": {"code": -32602, "message": "invalid parameters or policy"}
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": "x3",
+      "error": {"code": -32003, "message": "read-only device"}
+    }
+  ]
+}

@@ -182,42 +182,45 @@ class Store:
             if sender not in members:
                 raise ValueError("unknown room")
             targets = [m for m in members if m != sender]
+        if clientRequestId is not None:
+            if not isinstance(clientRequestId, str) or not 1 <= len(clientRequestId) <= 96:
+                raise ValueError("invalid client request id")
+            prior = self.db.execute(
+                "SELECT body FROM events WHERE owner=? AND client_key=?",
+                (sender, clientRequestId),
+            ).fetchone()
+            if prior:
+                prev = Event.model_validate_json(prior["body"])
+                if (
+                    to != ("#" + prev.room if prev.room else prev.to)
+                    or kind != prev.kind
+                    or text != prev.text
+                    or capability != prev.capability
+                    or replyTo != prev.replyTo
+                    or threadId not in (None, prev.threadId)
+                    or caseId not in (None, prev.caseId)
+                    or (prev.expiresAt is not None and ttl != prev.expiresAt - prev.createdAt)
+                ):
+                    raise ValueError("conflicting client request id")
+                recipients = self.db.execute(
+                    "SELECT peer FROM events WHERE owner=? AND id=? AND state!='received' ORDER BY seq",
+                    (sender, prev.eventId),
+                )
+                return {
+                    "eventId": prev.eventId,
+                    "threadId": prev.threadId,
+                    "caseId": prev.caseId,
+                    "recipients": [row["peer"] for row in recipients],
+                }
         if kind == "request_task":
-            if clientRequestId is not None:
-                if not isinstance(clientRequestId, str) or not 1 <= len(clientRequestId) <= 96:
-                    raise ValueError("invalid client request id")
-                prior = self.db.execute(
-                    "SELECT body FROM events WHERE owner=? AND client_key=?",
-                    (sender, clientRequestId),
-                ).fetchone()
-                if prior:
-                    prev = Event.model_validate_json(prior["body"])
-                    if (
-                        to != prev.to
-                        or text != prev.text
-                        or capability != prev.capability
-                        or replyTo != prev.replyTo
-                        or threadId not in (None, prev.threadId)
-                        or caseId not in (None, prev.caseId)
-                        or ttl != prev.expiresAt - prev.createdAt
-                    ):
-                        raise ValueError("conflicting client request id")
-                    return {
-                        "eventId": prev.eventId,
-                        "threadId": prev.threadId,
-                        "caseId": prev.caseId,
-                        "recipients": [to],
-                    }
             caseId = caseId or new_id()
-        elif clientRequestId is not None:
-            raise ValueError("client request ids require tasks")
         ident, thread = new_id(), threadId or new_id()
         created = int(time.time())
         expires = created + ttl if capability else None
         if expires and deadline is not None:
             expires = min(deadline, expires)
         with self.db:
-            for target in targets:
+            for index, target in enumerate(targets):
                 e = Event(
                     eventId=ident,
                     threadId=thread,
@@ -233,7 +236,8 @@ class Store:
                     room=room,
                     expiresAt=expires,
                 )
-                self._send(e, parent, clientRequestId)
+                # A room fan-out has one logical request and one row per recipient.
+                self._send(e, parent, clientRequestId if index == 0 else None)
         return {"eventId": ident, "threadId": thread, "caseId": caseId, "recipients": targets}
 
     def _eligible(self, row):
@@ -321,9 +325,13 @@ class Store:
 
     def recent(self, owner, conversation, limit=50):
         """The console requests the latest window including sent messages and receipts."""
-        return self._events(owner, 0, None, None, limit, conversation)["events"][::-1]
+        return self.history(owner, conversation, limit)["events"]
 
-    def _events(self, owner, cursor, threadId, caseId, limit, conversation=None):
+    def history(self, owner, conversation, limit, before=None):
+        page = self._events(owner, 0, None, None, limit, conversation, before)
+        return {"events": page["events"][::-1], "nextBefore": page["nextCursor"] or None}
+
+    def _events(self, owner, cursor, threadId, caseId, limit, conversation=None, before=None):
         sql = """SELECT seq,body,state,t.status,t.version,t.checkpoint FROM events e
                  LEFT JOIN tasks t ON e.owner=t.owner AND e.id=t.id AND e.body=t.request
                  WHERE e.owner=? AND seq>?"""
@@ -335,6 +343,9 @@ class Store:
             sql += " AND json_extract(body,'$.caseId')=?"
             params.append(caseId)
         if conversation is not None:
+            if before is not None:
+                sql += " AND seq<?"
+                params.append(before)
             if conversation.startswith("#"):
                 # Room sends have one copy per recipient. Show one outgoing bubble.
                 sql += """ AND json_extract(body,'$.room')=?

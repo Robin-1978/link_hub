@@ -18,6 +18,8 @@ from pydantic import ValidationError
 
 from .adapters import ACP_COMMANDS, adapter_command
 from .config import Config, Hub, Runner, initialize
+from .devices import Devices
+from .management import Management
 from .runners import invoke, worker
 from .store import Store
 from .transport import link
@@ -33,6 +35,8 @@ class Node:
         self.running = {}
         self.turns = {}
         self.links = {}
+        self.management = Management(self)
+        self.devices = Devices(self)
 
     def call(self, token, method, params):
         if not isinstance(token, str) or not token.isascii() or not isinstance(params, dict):
@@ -138,6 +142,7 @@ class Node:
         )
         path.chmod(0o600)
         jobs = [asyncio.create_task(self.maintain())]
+        self.devices.start()
         if web_port is not None:
             from .console import Console
 
@@ -153,6 +158,7 @@ class Node:
             for job in jobs:
                 job.cancel()
             await asyncio.gather(*jobs, return_exceptions=True)
+            await self.devices.close()
             self.store.db.close()
             path.unlink(missing_ok=True)
 

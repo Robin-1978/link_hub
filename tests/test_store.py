@@ -71,6 +71,18 @@ def test_private_thread_and_room(local):
         local.send("lab/three", "#team", "no", "message")
 
 
+def test_room_message_retry_does_not_repeat_fanout(local):
+    def send():
+        return local.send("lab/one", "#team", "shared", "message", clientRequestId="room-1")
+
+    first = send()
+    assert send() == first
+    for user in ("lab/two", "lab/three"):
+        assert len(local.read(user)["events"]) == 1
+    with pytest.raises(ValueError, match="conflicting"):
+        local.send("lab/one", "#team", "edited", "message", clientRequestId="room-1")
+
+
 def test_denied_task_rolls_back_outbox(local):
     with pytest.raises(ValueError, match="capability"):
         local.send("lab/one", "lab/two", "no", "request_task", capability="deploy")

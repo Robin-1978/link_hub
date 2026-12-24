@@ -1,0 +1,212 @@
+import 'package:flutter/material.dart';
+
+import 'identity.dart';
+
+const ink = Color(0xff16283a);
+const teal = Color(0xff006c65);
+const muted = Color(0xff526577);
+const amber = Color(0xff9b500a);
+const mist = Color(0xfff3f6f8);
+const pale = Color(0xffdbf4eb);
+
+ThemeData linkTheme() {
+  final colors = ColorScheme.fromSeed(
+    seedColor: teal,
+  ).copyWith(primary: teal, surface: Colors.white, onSurface: ink);
+  return ThemeData(
+    useMaterial3: true,
+    colorScheme: colors,
+    scaffoldBackgroundColor: mist,
+    appBarTheme: const AppBarTheme(
+      backgroundColor: mist,
+      surfaceTintColor: Colors.transparent,
+      titleTextStyle: TextStyle(
+        color: ink,
+        fontSize: 21,
+        fontWeight: FontWeight.w700,
+      ),
+    ),
+    cardTheme: CardThemeData(
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      color: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: const BorderSide(color: Color(0xffe3eaee)),
+      ),
+    ),
+    navigationBarTheme: const NavigationBarThemeData(
+      backgroundColor: Colors.white,
+      indicatorColor: pale,
+      height: 72,
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: Colors.white,
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
+    ),
+  );
+}
+
+String stamp(DateTime? date) {
+  if (date == null) return '尚未同步';
+  String two(int n) => '$n'.padLeft(2, '0');
+  final clock = '${two(date.hour)}:${two(date.minute)}';
+  return DateUtils.isSameDay(date, DateTime.now())
+      ? clock
+      : '${date.month}/${date.day} $clock';
+}
+
+String eventTime(Json event) =>
+    stamp(DateTime.fromMillisecondsSinceEpoch(event['createdAt'] * 1000));
+
+const kinds = {
+  'message': '消息',
+  'question': '追问',
+  'evidence': '证据',
+  'proposal': '方案',
+  'request_task': '任务',
+  'started': '已接手',
+  'blocked': '受阻',
+  'result': '结果',
+  'canceled': '已取消',
+};
+const deliveries = {
+  'received': '已收到',
+  'queued': '排队中',
+  'delivered': '已送达',
+  'rejected': '被拒收',
+  'revoked': '已撤回',
+  'expired': '已过期',
+  'unknown': '待核对',
+};
+const paths = {'relay': '中继', 'direct': '直连', 'offline': '离线', 'local': '本机'};
+
+void notice(BuildContext context, Object error) {
+  final message = error is LinkError
+      ? error.message
+      : error is String
+      ? error
+      : '操作未完成，请稍后重试';
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(message)));
+}
+
+class PageList extends StatelessWidget {
+  const PageList({super.key, required this.children});
+  final List<Widget> children;
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: Alignment.topCenter,
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 760),
+      child: ListView.separated(
+        physics: const AlwaysScrollableScrollPhysics(),
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        padding: const EdgeInsets.fromLTRB(18, 10, 18, 32),
+        itemCount: children.length,
+        itemBuilder: (_, i) => children[i],
+        separatorBuilder: (_, _) => const SizedBox(height: 12),
+      ),
+    ),
+  );
+}
+
+class BadgeText extends StatelessWidget {
+  const BadgeText(this.label, {super.key, this.color = teal});
+  final String label;
+  final Color color;
+  @override
+  Widget build(BuildContext context) => Container(
+    decoration: BoxDecoration(
+      color: color.withValues(alpha: .1),
+      borderRadius: BorderRadius.circular(8),
+    ),
+    padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
+    child: Text(
+      label,
+      style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w600),
+    ),
+  );
+}
+
+class Section extends StatelessWidget {
+  const Section(this.title, {super.key});
+  final String title;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 8),
+    child: Text(
+      title,
+      style: const TextStyle(
+        color: ink,
+        fontSize: 16,
+        fontWeight: FontWeight.w700,
+      ),
+    ),
+  );
+}
+
+class Hint extends StatelessWidget {
+  const Hint(this.icon, this.title, this.description, {super.key});
+  final IconData icon;
+  final String title, description;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 38, horizontal: 18),
+    child: Column(
+      children: [
+        Icon(icon, color: teal, size: 42),
+        const SizedBox(height: 16),
+        Text(
+          title,
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          description,
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: muted, height: 1.55),
+        ),
+      ],
+    ),
+  );
+}
+
+class Fingerprint extends StatelessWidget {
+  const Fingerprint(this.title, this.value, {super.key});
+  final String title, value;
+  @override
+  Widget build(BuildContext context) => Card(
+    child: Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: const TextStyle(color: muted, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 8),
+          SelectableText(
+            [
+              for (var i = 0; i < value.length; i += 24)
+                value.substring(i, (i + 23).clamp(0, value.length)),
+            ].join('\n'),
+            style: const TextStyle(
+              fontFamily: 'monospace',
+              fontSize: 16,
+              color: ink,
+              height: 1.6,
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}

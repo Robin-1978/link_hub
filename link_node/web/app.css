@@ -99,6 +99,11 @@ dialog .actions {justify-content:flex-end;margin-top:22px}
 dialog input,dialog textarea,dialog select {display:block;margin-top:7px;width:100%}
 dialog .code {resize:none}
 dialog strong {display:block;overflow-wrap:anywhere}
+dialog canvas {display:block;max-width:100%;height:auto;margin:14px auto;image-rendering:pixelated}
+.binding {display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.binding small {display:block}
+.binding button {flex:none}
+dialog .actions {flex-wrap:wrap}
 .error:not(:empty) {margin-top:14px;font-size:13px}
 #toast {position:fixed;bottom:25px;left:50%;transform:translateX(-50%);padding:10px 20px;color:white;background:#244144;border-radius:12px;box-shadow:0 6px 20px #12403a26}
 @media(max-width:970px){
@@ -112,7 +117,7 @@ dialog strong {display:block;overflow-wrap:anywhere}
   .brand {font-size:17px;gap:7px}
   .mark {width:27px;height:27px}
   .section-label {margin:0;font-size:0}
-  .section-label:has(+ .nav),#local,.actor small,#network-info svg,#invitations svg,#local-chat svg {display:none}
+  .section-label:has(+ .nav),#local,.actor small,.nav svg {display:none}
   #actors {order:3;display:flex;width:100%;overflow:auto;gap:4px}
   .nav,.actor {width:auto;padding:6px 8px;white-space:nowrap;font-size:13px;gap:6px}
   .actor {max-width:160px;flex:none}

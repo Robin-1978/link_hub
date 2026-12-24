@@ -1,26 +1,12 @@
 """Application events. Neither the hub nor the tool bridge sees the transport protocol."""
 
 import time
-from typing import Annotated, Literal
 from uuid import uuid4
 
 from pydantic import Field, model_validator
 
-from .config import Address, Model, Name, Skill
-
-ID = Annotated[str, Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}$")]
-Text = Annotated[str, Field(min_length=1, max_length=8192)]
-Kind = Literal[
-    "message",
-    "question",
-    "evidence",
-    "proposal",
-    "request_task",
-    "started",
-    "result",
-    "blocked",
-    "canceled",
-]
+from ._protocol import ID, Address, Kind, Name, Skill, Text
+from .model import Model
 
 
 def new_id():

@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+import hashlib
 import hmac
 import json
 import re
@@ -28,13 +29,52 @@ class Relay:
             raise ValueError("use unique node tokens of at least 32 URL-safe characters")
         self.tokens = tokens
         self.allowed = {frozenset((a, b)) for a, b in pairs}
-        if (not self.allowed and not pairing_db) or any(
-            len(p) != 2 or not p <= tokens.keys() for p in self.allowed
-        ):
+        if any(len(p) != 2 or not p <= tokens.keys() for p in self.allowed):
             raise ValueError("each pair must contain two registered nodes")
         self.invites = Invitations(pairing_db) if pairing_db else None
         self.sockets: dict[tuple[str, str], ServerConnection] = {}
         self.waiters: dict[tuple[str, str], asyncio.Future] = {}
+        self.devices = {}
+
+    async def device(self, ws, key, listen):
+        """A node registers an ephemeral route. Only a paired stream carries data."""
+        if not listen:
+            pending = self.devices.get(key)
+            if not pending or pending[1].done():
+                return await ws.close(1013, "route unavailable")
+            peer, joined = pending
+            joined.set_result(ws)
+            try:
+                await peer.send(b"connected")
+            except ConnectionClosed:
+                return
+            return await self.forward(ws, peer)
+
+        if key in self.devices:
+            return await ws.close(1008, "route in use")
+        joined = asyncio.get_running_loop().create_future()
+        self.devices[key] = ws, joined
+        closed = asyncio.create_task(ws.wait_closed())
+        try:
+            await asyncio.wait([joined, closed], return_when=asyncio.FIRST_COMPLETED)
+            if joined.done():
+                await self.forward(ws, joined.result())
+        finally:
+            self.devices.pop(key, None)
+            closed.cancel()
+
+    @staticmethod
+    async def forward(ws, peer):
+        try:
+            async for data in ws:
+                if not isinstance(data, bytes):
+                    await ws.close(1003, "binary only")
+                    break
+                await asyncio.wait_for(peer.send(data), timeout=15)
+        except (ConnectionClosed, asyncio.TimeoutError):
+            pass
+        finally:
+            await peer.close(1001, "peer disconnected")
 
     async def handle(self, ws: ServerConnection):
         req = ws.request
@@ -43,6 +83,13 @@ class Relay:
             return await ws.close(1008, "invalid endpoint")
         src, dst, slot = match.groups()
         auth = req.headers.get_all("Authorization")
+        if slot and dst == "attach":
+            if len(auth) != 1 or not re.fullmatch(r"Bearer [a-zA-Z0-9_-]{43}", auth[0]):
+                return await ws.close(1008, "not authorized")
+            digest = hashlib.sha256(auth[0][7:].encode()).hexdigest()
+            if not hmac.compare_digest(digest, slot):
+                return await ws.close(1008, "not authorized")
+            return await self.device(ws, (src, slot), False)
         if (
             src not in self.tokens
             or len(auth) != 1
@@ -52,6 +99,8 @@ class Relay:
             return await ws.close(1008, "not authorized")
 
         if slot:
+            if dst == "listen":
+                return await self.device(ws, (src, slot), True)
             if self.invites and dst in {"invite", "join"}:
                 return await self.invites.handle(ws, src, dst, slot)
             return await ws.close(1008, "invitations disabled")
@@ -88,18 +137,12 @@ class Relay:
                 finally:
                     closed.cancel()
 
-            async for data in ws:
-                if not isinstance(data, bytes):
-                    await ws.close(1003, "binary only")
-                    break
-                await asyncio.wait_for(partner.send(data), timeout=15)
+            await self.forward(ws, partner)
         except (ConnectionClosed, asyncio.TimeoutError):
             pass
         finally:
             self.waiters.pop(key, None)
             self.sockets.pop(key)
-            if partner:
-                await partner.close(1001, "peer disconnected")
 
 
 async def run(config):

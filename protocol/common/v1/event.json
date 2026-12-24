@@ -1,0 +1,53 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Shared fields of a serialized event",
+  "definitions": {
+    "FieldName": {
+      "enum": [
+        "eventId",
+        "threadId",
+        "caseId",
+        "to",
+        "kind",
+        "text",
+        "replyTo",
+        "origin",
+        "capability",
+        "room",
+        "createdAt",
+        "expiresAt"
+      ]
+    }
+  },
+  "type": "object",
+  "required": ["eventId", "threadId", "to", "kind", "text", "createdAt"],
+  "properties": {
+    "eventId": {"$ref": "types.json#/definitions/ID"},
+    "threadId": {"$ref": "types.json#/definitions/ID"},
+    "caseId": {"$ref": "types.json#/definitions/ID"},
+    "to": {"$ref": "types.json#/definitions/Address"},
+    "kind": {"$ref": "types.json#/definitions/Kind"},
+    "text": {"$ref": "types.json#/definitions/Text"},
+    "replyTo": {"$ref": "types.json#/definitions/ID"},
+    "origin": {"$ref": "types.json#/definitions/Address"},
+    "capability": {"$ref": "types.json#/definitions/Skill"},
+    "room": {"$ref": "types.json#/definitions/Name"},
+    "createdAt": {"type": "integer", "minimum": 0},
+    "expiresAt": {"type": "integer", "minimum": 1}
+  },
+  "dependencies": {"origin": ["replyTo"]},
+  "allOf": [
+    {
+      "if": {"properties": {"kind": {"const": "request_task"}}},
+      "then": {
+        "properties": {"caseId": true, "capability": true, "expiresAt": true, "room": false},
+        "required": ["caseId", "capability", "expiresAt"]
+      },
+      "else": {"properties": {"origin": false, "capability": false, "expiresAt": false}}
+    },
+    {
+      "if": {"properties": {"kind": {"type": "string", "enum": ["started", "result", "blocked", "canceled"]}}},
+      "then": {"properties": {"replyTo": true}, "required": ["replyTo"]}
+    }
+  ]
+}

@@ -1,0 +1,366 @@
+"""Exercise the public device wire format against a real WSS relay and node."""
+
+import asyncio
+import hashlib
+import json
+import secrets
+import ssl
+import sys
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import pytest
+from websockets.asyncio.client import connect
+from websockets.asyncio.server import serve
+from websockets.exceptions import ConnectionClosed
+
+from link_hub.__main__ import Relay
+from link_node.__main__ import Node
+from link_node.config import Hub, initialize
+from link_node.transport import TLSStream
+from test_console import client, post, state, wait
+
+
+@pytest.fixture
+async def site(tmp_path):
+    for name in ["localhost", "phone", "tablet"]:
+        initialize(tmp_path / name, name, ["unused"])
+    secure = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    cert = tmp_path / "localhost/localhost.crt"
+    secure.load_cert_chain(cert, tmp_path / "localhost/node.key")
+    relay = Relay({"east": "e" * 40}, [])
+    async with serve(relay.handle, "127.0.0.1", 0, ssl=secure) as server:
+        port = server.sockets[0].getsockname()[1]
+        hub = Hub(url=f"wss://localhost:{port}/link", token="e" * 40, ca=str(cert))
+        initialize(tmp_path / "east", "east", ["bot"], human="robin", hub=hub)
+        yield relay, tmp_path
+    assert not relay.devices
+
+
+@asynccontextmanager
+async def running(site, name="east"):
+    _, root = site
+    node = Node(root / name)
+    job = asyncio.create_task(node.run(0))
+    try:
+        await wait(lambda: (node.home / "console.url").exists())
+        async with client(node) as owner:
+            yield node, owner
+    finally:
+        job.cancel()
+        await asyncio.gather(job, return_exceptions=True)
+
+
+def digest(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+@asynccontextmanager
+async def attach(site, ticket, token, device=None, protocol="link.device.v1"):
+    relay, root = site
+    route = digest(token)
+    await wait(
+        lambda: ("east", route) in relay.devices and not relay.devices["east", route][1].done()
+    )
+    outer = ssl.create_default_context(cafile=root / "localhost/localhost.crt")
+    url = ticket["hub"] + "/east/attach/" + route
+    async with connect(
+        url, ssl=outer, proxy=None, additional_headers={"Authorization": "Bearer " + token}
+    ) as ws:
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        # The invitation contains only a SHA-256 pin, no node private credentials.
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+        context.minimum_version = ssl.TLSVersion.TLSv1_3
+        context.set_alpn_protocols([protocol])
+        if device:
+            context.load_cert_chain(root / device / f"{device}.crt", root / device / "node.key")
+        channel = TLSStream(ws, context, server=False, peer=ticket["node"])
+        await asyncio.wait_for(channel.handshake(), 4)
+        assert channel.tls.selected_alpn_protocol() == "link.device.v1"
+        assert (
+            hashlib.sha256(channel.tls.getpeercert(True)).digest().hex(":") == ticket["fingerprint"]
+        )
+        yield channel
+
+
+def rpc(method, **params):
+    return {"jsonrpc": "2.0", "id": secrets.token_hex(8), "method": method, "params": params}
+
+
+async def call(channel, method, **params):
+    request = rpc(method, **params)
+    await channel.send(request)
+    while True:
+        packet = await asyncio.wait_for(channel.read(), 4)
+        if packet.get("method") == "sync.changed":
+            continue
+        assert packet["id"] == request["id"]
+        return packet
+
+
+async def bind(site, node, owner, device="phone", user="robin", write=False, approve=True):
+    issued = await post(owner, "device-invite", name=user, writable=write)
+    ticket = json.loads(issued["invitation"])
+    assert issued["qr"] and ticket["owner"] == user
+    root = site[1]
+    token = secrets.token_urlsafe(32)
+    pem = (root / device / f"{device}.crt").read_text()
+    ident = hashlib.sha256(ssl.PEM_cert_to_DER_cert(pem)).hexdigest()
+    async with attach(site, ticket, ticket["ticket"]) as channel:
+        req = rpc("device.bind", code=ticket["code"], routeToken=token, certificate=pem)
+        await channel.send(req)
+        await wait(lambda: node.devices.pending.get("status") == "confirm")
+        snapshot = await state(owner)
+        for value in [ticket["code"], ticket["ticket"], token, node.cfg.hub.token]:
+            assert value not in json.dumps(snapshot)
+        pending = snapshot["devices"]["pending"]
+        assert pending["fingerprint"].replace(":", "") == ident
+        await post(
+            owner, "device-decision", id=pending["id"], action="approve" if approve else "reject"
+        )
+        assert (await asyncio.wait_for(channel.read(), 4))["result"] == {
+            "id": ident,
+            "approved": approve,
+        }
+    await wait(lambda: node.devices.invitation.done())
+    assert ("east", digest(ticket["ticket"])) not in site[0].devices
+    return ticket, token, ident
+
+
+async def test_bound_device_survives_restart_and_revocation_is_immediate(site):
+    async with running(site) as (node, owner):
+        await post(owner, "local", name="robin", other="bot")
+        await post(owner, "device-invite", name="bot", status=400)
+        ticket, token, ident = await bind(site, node, owner)
+        async with attach(site, ticket, token, "phone") as channel:
+            view = (await call(channel, "sync.snapshot"))["result"]
+            assert view["self"] == "east/robin" and not view["writable"]
+            assert "identities" not in view and "devices" not in view
+            assert (
+                await call(channel, "message.send", to="east/bot", text="no", clientRequestId="a")
+            )["error"]["code"] == -32003
+            assert (await call(channel, "sync.snapshot", name="bot"))["error"]["code"] == -32602
+            for method in (
+                "device.revoke",
+                "device.bind",
+                "identity",
+                "claim_task",
+                "node.operate",
+            ):
+                assert (await call(channel, method))["error"]["code"] == -32601
+    async with running(site) as (node, owner):
+        async with attach(site, ticket, token, "phone") as channel:
+            assert (await call(channel, "events.subscribe"))["result"]["self"] == "east/robin"
+            await post(owner, "device-revoke", id=ident)
+            with pytest.raises((ConnectionClosed, EOFError)):
+                await asyncio.wait_for(channel.read(), 3)
+        assert not node.devices.state()["bindings"]
+        await wait(lambda: not site[0].devices)
+    async with running(site) as (node, _):
+        assert not node.devices.listeners
+
+
+async def test_messaging_scoped_refresh_and_idempotent_replay(site):
+    async with running(site) as (node, owner):
+        await post(owner, "identity", name="other", human=True)
+        for name in ("robin", "other"):
+            await post(owner, "local", name=name, other="bot")
+        await post(owner, "contact", name="bot", address="east/robin", allowed=["review"])
+        ticket, token, _ = await bind(site, node, owner, write=True)
+        msg = dict(to="east/bot", text="hello", clientRequestId="mobile-1")
+        async with attach(site, ticket, token, "phone") as channel:
+            assert (await call(channel, "events.subscribe"))["result"]["writable"]
+            await post(owner, "send", name="other", to="east/bot", text="private")
+            with pytest.raises(asyncio.TimeoutError):
+                await asyncio.wait_for(channel.read(), 0.65)
+            await post(owner, "send", name="bot", to="east/robin", text="welcome")
+            assert (await asyncio.wait_for(channel.read(), 2))["method"] == "sync.changed"
+            assert (await call(channel, "message.send", **msg, name="other"))["error"][
+                "code"
+            ] == -32602
+            first = (await call(channel, "message.send", **msg))["result"]
+        async with attach(site, ticket, token, "phone") as channel:
+            assert (await call(channel, "message.send", **msg))["result"] == first
+            assert "error" in await call(channel, "message.send", **(msg | {"text": "changed"}))
+            assert "error" in await call(channel, "message.list", peer="east/other")
+            page = (await call(channel, "message.list", peer="east/bot", limit=1))["result"]
+            assert [e["text"] for e in page["events"]] == ["hello"]
+            older = (
+                await call(channel, "message.list", peer="east/bot", before=page["nextBefore"])
+            )["result"]
+            assert [e["text"] for e in older["events"]] == ["welcome"]
+            task = msg | {"capability": "review", "clientRequestId": "mobile-2"}
+            result = (await call(channel, "task.create", **task))["result"]
+            assert (await call(channel, "task.create", **task))["result"] == result
+            events = (await call(channel, "case.get", caseId=result["caseId"]))["result"]["events"]
+            assert len(events) == 1 and events[0]["eventId"] == result["eventId"]
+            assert node.store.db.execute("SELECT count(*) FROM tasks").fetchone()[0] == 1
+
+
+async def test_approval_and_certificate_are_both_required(site):
+    async with running(site) as (node, owner):
+        await bind(site, node, owner, approve=False)
+        assert not node.devices.listeners
+        ticket, token, _ = await bind(site, node, owner)
+        for device in ("tablet", None):
+            with pytest.raises((ConnectionClosed, EOFError, ssl.SSLError)):
+                async with attach(site, ticket, token, device) as channel:
+                    await call(channel, "sync.snapshot")
+        async with attach(site, ticket, token, "phone") as channel:
+            assert "result" in await call(channel, "sync.snapshot")
+        assert not site[0].sockets and not site[0].allowed
+
+
+async def test_separate_bindings_keep_their_user_scope(site):
+    async with running(site) as (node, owner):
+        await post(owner, "identity", name="alice", human=True)
+        await post(owner, "local", name="robin", other="bot")
+        first, key1, one = await bind(site, node, owner, write=True)
+        second, key2, _ = await bind(site, node, owner, device="tablet", user="alice")
+        async with (
+            attach(site, first, key1, "phone") as phone,
+            attach(site, second, key2, "tablet") as tablet,
+        ):
+            assert (await call(phone, "sync.snapshot"))["result"]["writable"]
+            assert not (await call(tablet, "sync.snapshot"))["result"]["peers"]
+            await post(owner, "device-revoke", id=one)
+            assert (await call(tablet, "sync.snapshot"))["result"]["self"] == "east/alice"
+        path = node.home / "node.json"
+        cfg = json.loads(path.read_text())
+        cfg["agents"]["alice"]["token"] = secrets.token_urlsafe(32)
+        path.write_text(json.dumps(cfg))
+    async with running(site) as (node, _):
+        assert not node.devices.state()["bindings"]
+
+
+async def test_route_does_not_replace_binding_secret_or_owner_consent(site, monkeypatch):
+    async with running(site) as (node, owner):
+        invite = await post(owner, "device-invite", name="robin")
+        ticket = json.loads(invite["invitation"])
+        await post(owner, "device-decision", id=invite["id"], action="approve", status=400)
+        async with attach(site, ticket, ticket["ticket"]) as channel:
+            await channel.send(
+                rpc(
+                    "device.bind",
+                    code=secrets.token_urlsafe(32),
+                    routeToken=secrets.token_urlsafe(32),
+                    certificate=(site[1] / "phone/phone.crt").read_text(),
+                )
+            )
+            with pytest.raises(ConnectionClosed):
+                await asyncio.wait_for(channel.read(), 2)
+        await wait(lambda: node.devices.invitation.done())
+        assert node.devices.pending["status"] == "failed"
+        monkeypatch.setattr("link_node.devices.LIFETIME", 0.5)
+        await post(owner, "device-invite", name="robin")
+        await wait(lambda: node.devices.pending.get("status") == "expired")
+        await wait(lambda: not site[0].devices)
+        assert not node.devices.listeners
+
+
+async def test_device_receives_receipt_only_changes(site):
+    from link_node.contacts import update
+
+    async with running(site) as (node, owner):
+        update(
+            node, "robin", "tablet/bot", [], certificate=(site[1] / "tablet/tablet.crt").read_text()
+        )
+        ticket, token, _ = await bind(site, node, owner, write=True)
+        async with attach(site, ticket, token, "phone") as channel:
+            peer = "tablet/bot"
+            assert "result" in await call(
+                channel, "message.send", to=peer, text="ping", clientRequestId="ack"
+            )
+            await call(channel, "events.subscribe")
+            seq, _ = node.store.pending("tablet")
+            node.store.ack(seq, True)
+            assert (await asyncio.wait_for(channel.read(), 2))["method"] == "sync.changed"
+            page = (await call(channel, "message.list", peer=peer))["result"]
+            assert page["events"][0]["delivery"] == "delivered"
+
+
+async def test_only_one_device_binding_needed_to_delegate_to_another_node(site):
+    """A device bound to East can ask West and reconnect to answer its question."""
+    from link_node.contacts import update
+
+    relay, root = site
+    relay.tokens["west"] = "w" * 40
+    relay.allowed.add(frozenset(("west", "east")))
+    async with running(site) as (east, owner):
+        hub = east.cfg.hub.model_copy(update={"token": relay.tokens["west"]})
+        initialize(root / "west", "west", ["bot"], hub=hub)
+        profile = root / "west/node.json"
+        cfg = json.loads(profile.read_text())
+        cfg["agents"]["bot"]["runner"] = {
+            "kind": "json",
+            "auto": ["count"],
+            "argv": [
+                sys.executable,
+                str(Path(__file__).resolve().parents[1] / "examples/count.py"),
+            ],
+        }
+        profile.write_text(json.dumps(cfg))
+        async with running(site, "west") as (west, _):
+            update(east, "robin", "west/bot", [], certificate=(root / "west/west.crt").read_text())
+            update(
+                west,
+                "bot",
+                "east/robin",
+                [],
+                certificate=(root / "east/east.crt").read_text(),
+            )
+            ticket, token, _ = await bind(site, east, owner, write=True)
+            async with attach(site, ticket, token, "phone") as channel:
+                # Contact pairing alone does not grant incoming task capabilities.
+                denied = await call(
+                    channel,
+                    "task.create",
+                    to="west/bot",
+                    text="count",
+                    clientRequestId="before-grant",
+                    capability="count",
+                )
+                await wait(
+                    lambda: (
+                        east.store.read("east/robin", caseId=denied["result"]["caseId"])["events"][
+                            0
+                        ]["delivery"]
+                        == "rejected"
+                    )
+                )
+                assert not west.store.read("west/bot")["events"]
+                update(west, "bot", "east/robin", ["count"])
+                sent = (
+                    await call(
+                        channel,
+                        "task.create",
+                        to="west/bot",
+                        text="count",
+                        clientRequestId="task-1",
+                        capability="count",
+                    )
+                )["result"]
+
+            def received(kind):
+                rows = east.store.read("east/robin", caseId=sent["caseId"])["events"]
+                return next((e for e in rows if e["kind"] == kind), None)
+
+            question = await wait(lambda: received("question"))
+            async with attach(site, ticket, token, "phone") as channel:
+                page = await call(channel, "case.get", caseId=sent["caseId"])
+                assert page["result"]["events"][-1] == question
+                assert "result" in await call(
+                    channel,
+                    "message.send",
+                    to="west/bot",
+                    clientRequestId="answer-1",
+                    text="Link Hub",
+                    replyTo=question["eventId"],
+                    caseId=sent["caseId"],
+                    threadId=sent["threadId"],
+                )
+                await wait(lambda: received("result"))
+                page = await call(channel, "case.get", caseId=sent["caseId"])
+                assert page["result"]["events"][-1]["text"] == "8 characters"
+                assert not west.devices.listeners

@@ -20,10 +20,10 @@ from aiortc import (
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 
+from ._protocol import RESUME_ALPN as METHOD
 from .direct import DataPipe
 
 log = logging.getLogger(__name__)
-METHOD = "link.resume.v1"
 MAX_AGE = 24 * 3600
 TIMEOUT = 2.5
 HEARTBEAT = 5

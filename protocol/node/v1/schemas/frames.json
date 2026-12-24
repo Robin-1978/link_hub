@@ -1,0 +1,43 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Node handshake and direct path signaling",
+  "definitions": {
+    "PairingProof": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["address", "to", "certificate", "nonce", "response"],
+      "properties": {
+        "address": {"$ref": "../../../common/v1/types.json#/definitions/Address"},
+        "to": {"$ref": "../../../common/v1/types.json#/definitions/Address"},
+        "certificate": {"type": "string"},
+        "nonce": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
+        "response": {"type": "boolean"}
+      }
+    },
+    "Hello": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "extension"],
+      "properties": {"version": {"const": "1.0"}, "extension": {"const": "linkhub.case.v1"}}
+    },
+    "Signal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["jsonrpc", "method", "id", "params"],
+      "properties": {
+        "jsonrpc": {"const": "2.0"},
+        "method": {"const": "link.direct.v1"},
+        "id": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
+        "params": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "sdp"],
+          "properties": {
+            "type": {"type": "string", "enum": ["offer", "answer"]},
+            "sdp": {"type": "string", "minLength": 1}
+          }
+        }
+      }
+    }
+  }
+}
