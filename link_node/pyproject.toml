@@ -4,20 +4,23 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "link-node"
-version = "0.10.0"
+version = "0.11.0"
 requires-python = ">=3.10"
 dependencies = [
     "websockets>=15,<16",
     "pydantic>=2.10,<3",
-    "cryptography>=43",
+    # aiortc 1.15 completes ICE but stalls during DTLS with cryptography 51.0.1.
+    "cryptography>=43,<51",
+    "aiortc>=1.15,<2",
+    "pyOpenSSL>=26",
     "aiohttp>=3.13.3,<4",
     "qrcode>=8,<9",
     "pywin32>=306; sys_platform == 'win32'",
 ]
 
 [project.optional-dependencies]
-# aiortc 1.15 completes ICE but stalls during DTLS with cryptography 51.0.1.
-direct = ["aiortc>=1.15,<2", "pyOpenSSL>=26", "cryptography<51"]
+# Keep existing installation commands valid.
+direct = []
 
 [project.scripts]
 link_node = "link_node.__main__:main"

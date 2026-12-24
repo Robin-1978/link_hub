@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 
 import 'channel.dart';
+import 'direct.dart';
 import 'identity.dart';
 import 'wire.dart';
 
@@ -35,7 +36,7 @@ class History {
 }
 
 class NodeSession extends ChangeNotifier {
-  NodeSession(this.device, {this.connect = connectDevice, this.onApproved});
+  NodeSession(this.device, {this.connect = connectAuto, this.onApproved});
   Device device;
   final Future<Channel> Function(Device) connect;
   final Future<void> Function(Device)? onApproved;
@@ -55,6 +56,11 @@ class NodeSession extends ChangeNotifier {
   bool writable = false;
   bool supportsThreads = false;
   bool get canSend => online && writable;
+  String get connectionPath => !online
+      ? '离线'
+      : _channel is AutoChannel && (_channel as AutoChannel).direct
+      ? 'P2P 直连'
+      : 'Hub 中继';
   List<Json> peers = [];
   List<String> rooms = [];
   List<String> get conversations => [

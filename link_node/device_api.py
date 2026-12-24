@@ -1,10 +1,10 @@
 """Device sessions. Only locally issued admin bindings may act across identities."""
 
-import asyncio
 import hashlib
 import json
 
 from . import _protocol as rpc
+from .config import DEFAULT_STUN
 from .model import Model
 
 
@@ -67,7 +67,11 @@ class Session:
             if method == rpc.EVENTS_SUBSCRIBE:
                 self.subscribed = True
                 self.previous = version
-            return version[1] | {"writable": bool(self.binding["writable"]), "threads": True}
+            snapshot = version[1] | {"writable": bool(self.binding["writable"]), "threads": True}
+            policy = self.node.cfg.routing
+            if policy.devices:
+                snapshot["p2p"] = "cloudflare" if policy.stun == DEFAULT_STUN else "host"
+            return snapshot
         if method == rpc.THREAD_LIST:
             query = rpc.ThreadList.model_validate(args)
             return management.threads(
@@ -117,23 +121,23 @@ class Session:
         except (ValueError, TypeError, KeyError):
             return error(req.id, rpc.INVALID_PARAMS)
 
-    async def run(self, channel):
-        incoming = asyncio.create_task(channel.read())
-        try:
-            while True:
-                done, _ = await asyncio.wait([incoming], timeout=0.5 if self.subscribed else None)
-                if not self.node.devices.authorized(self.binding):
-                    return
-                if done:
-                    await channel.send(await self.reply(incoming.result()))
-                    incoming = asyncio.create_task(channel.read())
-                if self.subscribed:
-                    version = self.version()
-                    if version != self.previous:
-                        self.previous = version
-                        await channel.send(
-                            {"jsonrpc": rpc.RPC_VERSION, "method": rpc.SYNC_CHANGED, "params": {}}
-                        )
-        finally:
-            incoming.cancel()
-            await asyncio.gather(incoming, return_exceptions=True)
+    async def run(self, routes):
+        # Both paths share one serialized dispatcher and one revocable binding.
+        while True:
+            incoming = await routes.poll(0.5 if self.subscribed else None)
+            if not self.node.devices.authorized(self.binding):
+                return
+            if incoming:
+                channel, packet = incoming
+                if packet.get("method") == rpc.DEVICE_OFFER:
+                    await routes.offer(channel, packet)
+                else:
+                    await routes.send(channel, await self.reply(packet))
+            if self.subscribed:
+                version = self.version()
+                if version != self.previous:
+                    self.previous = version
+                    await routes.send(
+                        routes.active,
+                        {"jsonrpc": rpc.RPC_VERSION, "method": rpc.SYNC_CHANGED, "params": {}},
+                    )

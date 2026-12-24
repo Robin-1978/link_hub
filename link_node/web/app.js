@@ -628,7 +628,7 @@ function renderDevices() {
   if (!bindings.length) explain("暂无已绑定的手机。");
   for (const row of bindings) {
     const card = el("div", undefined, "binding");
-    const title = el("div", snapshot.nodeId + "/" + row.owner + " · " + (row.online ? "在线" : "离线"));
+    const title = el("div", snapshot.nodeId + "/" + row.owner + " · " + (route[row.path] || (row.online ? "在线" : "离线")));
     title.append(el("small", deviceAccess(row) + " · " + row.id.slice(0, 12)));
     card.append(title, button("撤销", () => {
       openDialog("revoke", "撤销设备授权");

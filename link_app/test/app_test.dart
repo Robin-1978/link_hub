@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:link_app/admin.dart';
 import 'package:link_app/channel.dart';
 import 'package:link_app/conversation.dart';
+import 'package:link_app/direct.dart';
 import 'package:link_app/identity.dart';
 import 'package:link_app/main.dart';
 import 'package:link_app/session.dart';
@@ -44,6 +45,7 @@ class FakeNode implements Channel {
   Completer<void>? pause;
   Json? admin;
   bool threads = false;
+  String? p2p;
   final reads = <Json>[];
   bool writable = true, dropReceipt = false;
   String self = 'east/robin';
@@ -70,6 +72,7 @@ class FakeNode implements Channel {
           'human': true,
           'writable': writable,
           'threads': threads,
+          'p2p': ?p2p,
           'admin': ?admin,
           'rooms': ['team'],
           'peers': [
@@ -164,6 +167,66 @@ NodeSession createSession(FakeNode fake, {bool admin = false}) {
 }
 
 void main() {
+  test('a lost direct write is never replayed on the fallback', () async {
+    final relay = FakeNode()..p2p = 'cloudflare';
+    final direct = FakeNode();
+    final channel = AutoChannel(relay, (source, mode) async {
+      expect(source, relay);
+      expect(mode, 'cloudflare');
+      return direct;
+    });
+    addTearDown(channel.close);
+    final switched = channel.changes.first;
+    await channel.call(Wire.eventsSubscribe);
+    await switched.timeout(const Duration(seconds: 1));
+    expect(channel.direct, isTrue);
+    direct.pause = Completer();
+    direct.dropReceipt = true;
+    final pending = channel.call(Wire.messageSend);
+    final fallback = channel.changes.first;
+    direct.close();
+    await fallback.timeout(const Duration(seconds: 1));
+    direct.pause!.complete();
+    await expectLater(pending, throwsA(isA<LinkError>()));
+    expect(channel.direct, isFalse);
+    expect(relay.writes, isEmpty);
+    await channel.call(Wire.syncSnapshot);
+    expect(relay.methods, [Wire.eventsSubscribe, Wire.syncSnapshot]);
+  });
+
+  test('direct stays usable when the Hub goes offline', () async {
+    final relay = FakeNode()..p2p = 'host';
+    final direct = FakeNode();
+    final channel = AutoChannel(relay, (_, _) async => direct);
+    addTearDown(channel.close);
+    final switched = channel.changes.first;
+    await channel.call(Wire.eventsSubscribe);
+    await switched.timeout(const Duration(seconds: 1));
+    relay.close();
+    await Future<void>.delayed(Duration.zero);
+    await channel.call(Wire.messageSend);
+    expect(direct.writes, hasLength(1));
+    direct.close();
+    await channel.closed.timeout(const Duration(seconds: 1));
+  });
+
+  test('legacy Node or failed ICE keeps the authenticated relay', () async {
+    for (final mode in [null, 'host']) {
+      final relay = FakeNode()..p2p = mode;
+      int attempts = 0;
+      final channel = AutoChannel(relay, (_, _) async {
+        attempts++;
+        throw const LinkError('offline');
+      });
+      addTearDown(channel.close);
+      await channel.call(Wire.eventsSubscribe);
+      await channel.call(Wire.messageSend);
+      expect(attempts, mode == null ? 0 : 1);
+      expect(channel.direct, isFalse);
+      expect(relay.writes, hasLength(1));
+    }
+  });
+
   test('each scanned node supplies its own Hub, without a shared default', () {
     for (final url in [
       'wss://first.example/link',

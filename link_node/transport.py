@@ -227,7 +227,7 @@ async def prefer_direct(relay, store, home, peer, paths, direct, resume):
         direct.probe(
             relay,
             signals,
-            store.cfg.direct,
+            store.cfg.routing,
             local < peer,
             peer,
             lambda pipe: authenticate(pipe, home, local, peer, resume.METHOD),
@@ -274,7 +274,7 @@ async def link(store: Store, home: Path, peer: str, online: set[str], paths=None
     if paths is None:
         paths = {}
     direct = None
-    if cfg.direct and peer in cfg.direct.peers:
+    if peer in cfg.direct_peers:
         try:
             from . import direct, resume
         except (ImportError, AttributeError, OSError) as exc:

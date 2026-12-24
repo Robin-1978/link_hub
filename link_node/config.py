@@ -19,6 +19,7 @@ from .local import create_home, save
 from .model import Model
 
 Secret = Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{32,128}$")]
+DEFAULT_STUN = "stun:stun.cloudflare.com:3478"
 
 
 class LinkMcp(Model):
@@ -91,8 +92,9 @@ class Hub(Model):
 
 
 class Direct(Model):
-    # Opt in per trusted peer. Never use the WebRTC library's default public STUN.
-    peers: list[Name] = Field(min_length=1)
+    # None follows paired nodes. An explicit list (including []) is restrictive.
+    peers: list[Name] | None = None
+    devices: bool = True
     stun: str | None = None
 
     @model_validator(mode="after")
@@ -114,6 +116,20 @@ class Config(Model):
     @property
     def peers(self):
         return {p.split("/")[0] for a in self.agents.values() for p in a.contacts} - {self.nodeId}
+
+    @property
+    def routing(self):
+        if self.direct is not None:
+            return self.direct
+        # Loopback demos and local-only installations never contact public STUN.
+        host = urlsplit(self.hub.url).hostname if self.hub else None
+        local = host in {None, "localhost", "127.0.0.1", "::1"}
+        return Direct(stun=None if local else DEFAULT_STUN)
+
+    @property
+    def direct_peers(self):
+        selected = self.routing.peers
+        return self.peers if selected is None else self.peers.intersection(selected)
 
     @model_validator(mode="after")
     def validate_policy(self):
@@ -143,7 +159,7 @@ class Config(Model):
                 raise ValueError(f"invalid room {room}")
         if self.peers and not self.hub:
             raise ValueError("remote contacts require a hub")
-        if self.direct and not set(self.direct.peers) <= self.peers:
+        if self.direct and not set(self.direct.peers or []) <= self.peers:
             raise ValueError("direct peers must be registered remote contacts")
         return self
 

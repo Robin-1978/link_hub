@@ -101,12 +101,9 @@ def update(node, name, address, allowed, *, certificate=None):
             reverse = f"{peer}/{name}"
             ensure_idle(node, other, reverse)
             change.agents[other].contacts.pop(reverse, None)
-        if change.direct and peer not in change.peers:
-            remaining = [p for p in change.direct.peers if p != peer]
-            if remaining:
-                change.direct.peers = remaining
-            else:
-                change.direct = None
+        if change.direct and change.direct.peers is not None and peer not in change.peers:
+            # An empty allowlist must stay empty when the last peer is removed.
+            change.direct.peers = [p for p in change.direct.peers if p != peer]
     else:
         edited[address] = allowed
     # Revalidate runner dependencies, addresses, and capability names before writing.

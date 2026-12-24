@@ -19,6 +19,7 @@ INVALID_EVENT = {'code': -32602, 'message': 'invalid or unauthorized event'}
 DEVICE_BIND = 'device.bind'
 SYNC_SNAPSHOT = 'sync.snapshot'
 EVENTS_SUBSCRIBE = 'events.subscribe'
+DEVICE_OFFER = 'device.offer'
 THREAD_LIST = 'thread.list'
 MESSAGE_LIST = 'message.list'
 CASE_GET = 'case.get'
@@ -72,6 +73,10 @@ class DeviceBind(Model):
     code: Token
     routeToken: Token
     certificate: Annotated[str, Field(max_length=8192)]
+
+
+class DeviceOffer(Model):
+    sdp: Annotated[str, Field(min_length=1, max_length=32768)]
 
 
 class ThreadList(Model):

@@ -7,11 +7,11 @@
 | 组件 | 当前版本 | 在哪里运行 | 主要职责 |
 |---|---|---|---|
 | [link_hub](link_hub/__main__.py) | 0.4.0 | 双方可达的中转机 | 核对接入凭据、匹配节点或设备通道、转发密文 |
-| [link_node](link_node/__main__.py) | 0.10.0 | 每台参与机器 | 本地用户和 Agent、设备授权、会话、任务与运行器 |
+| [link_node](link_node/__main__.py) | 0.11.0 | 每台参与机器 | 本地用户和 Agent、设备授权、会话、任务与运行器 |
 | [link_mcp](link_mcp/__main__.py) | 0.6.0 | 由 IDE 或 ACP 运行器启动 | 通过本机通道提供工具，前台 11 个，后台按任务授权 5 个 |
 | [link_app](link_app/README.md) | [0.0.2](https://github.com/Robin-1978/link_hub/releases/tag/link-app-v0.0.2) | Android 10 及以上 | 扫码绑定、管理节点、切换身份与会话、处理任务 |
 
-**节点之间**默认通过自建 Hub 建连，双方可选 WebRTC 直连。直连中断或节点重启后，优先重试上次验证的 UDP 路径。**个人设备**通过 Hub 访问绑定的节点，当前只走中继。两条路径都在通信端点间建立独立的 TLS 会话。Hub 可观察路由、连接时间和流量大小。
+**已配对节点和已绑定手机默认自动尝试直连。** 首次经 Hub 双向认证，后台协商 WebRTC。直连就绪前或网络不允许打洞时继续走 Hub。两条路径分别执行端到端 TLS 认证。Hub 可观察路由、连接时间和流量大小。默认使用 Cloudflare STUN，网络地址的可见范围和关闭方式见[自动选路](#4-webrtc-自动选路)。
 
 **受信用户内测**　运行 `scripts/package-hub.sh` 生成 Linux 服务器离线包。[GitHub Actions](.github/workflows/android.yml) 自动测试和编译 ARM64 手机包。分发时在本机签名，按[应用更新](link_app/README.md#应用更新)创建 GitHub Release 草稿。服务安装和跨网验收见[内测部署与回滚](docs/internal-release.md)。
 
@@ -290,32 +290,32 @@ link_node init ~/.link/beta beta bot
 - 房间采用静态名单。例如各节点配置 `"rooms": {"team": ["alpha/bot", "beta/bot", "lab/reviewer"]}`，成员间按需配置联系人、配对和证书。发给 `#team` 的消息按收件人分别投递，发送方能逐一核对状态。任务只允许指定一位接收者。
 - Linux 和 macOS 节点目录使用 `0700`，本机套接字使用 `0600`。Windows 使用[私有目录 ACL 和本机 TLS](#windows-节点)。同一系统账号下的进程属于同一信任范围。相互不信任的程序应分别运行在独立账号或隔离环境中。SQLite 存储本地明文，需保护目录和备份。
 
-### 4. 可选的 WebRTC 直连
+### 4. WebRTC 自动选路
 
-如果出口只允许访问中转机，保留默认配置即可。允许两端互发 UDP 时，在两个节点上安装直连依赖。以下命令从仓库根目录运行，第二条命令会建立三个临时节点，等直连就绪后关闭演示 Hub，再验证 ACP 转委托。第三条命令还会在 Hub 离线时重启三个节点，验证它们能否重新直连并完成同一任务。
+从 Node 0.11.0 起，安装节点时会一并安装直连依赖。升级后原有的 `"direct": null` 和省略该字段都会启用自动选路。节点只和已登记的远端联系人所在节点、已批准的设备协商。旧设备没有直连能力时继续中继。
+
+**网络隐私**　直连双方会经认证通道交换本机地址和 ICE 候选地址。默认向 [Cloudflare STUN](https://developers.cloudflare.com/realtime/turn/) 查询 UDP 映射，服务商会看到公网来源地址。Hub 在回环地址时默认只用本机候选地址。对地址有保密要求或只允许 WSS 出站的环境，请在升级前设置中继策略。
+
+| 需求 | 在 `node.json` 顶层设置，修改后重启该节点 |
+|---|---|
+| 已配对节点和已绑定 App 自动尝试直连 | 省略 `direct` 或设置 `"direct": null` |
+| 只用 Hub，不交换候选地址 | `"direct": {"peers": [], "devices": false}` |
+| 只用局域网或 VPN 地址，不访问公共 STUN | `"direct": {}` |
+| 仅向 Beta 尝试直连，手机保持中继 | `"direct": {"peers": ["beta"], "devices": false, "stun": "stun:stun.cloudflare.com:3478"}` |
+
+显式对象中的 `peers` 是节点白名单，省略时跟随联系人。`devices` 默认开启。显式对象未指定 `stun` 时使用本机候选地址。节点可指定[其他 STUN 服务](docs/connectivity.md#stun-与-hub-的分工)，App 只使用内置 Cloudflare 地址或本机候选地址。
+
+**验证节点直连**　以下演示使用本机三个临时节点。第一条在直连后关闭测试 Hub 并验证 ACP 转委托，第二条还会重启节点验证离线重连。
 
 ```bash
-python -m pip install './link_node[direct]'
 python examples/demo.py --direct --acp
 python examples/demo.py --reconnect --acp
 ```
 
-在 Alpha 的 `node.json` 顶层增加以下字段，Beta 将 `peers` 改成 `["alpha"]`。重启两个节点。仅向可信节点启用直连，双方会交换包含本机网络地址的 ICE 候选信息。
-
-```json
-{
-  "direct": {
-    "peers": ["beta"],
-    "stun": "stun:stun.cloudflare.com:3478"
-  }
-}
-```
-
-- 每个节点可指定一个 STUN 地址。示例使用 [Cloudflare 免费 STUN](https://developers.cloudflare.com/realtime/turn/faq/)，也可改用自建服务。省略 `stun` 时只尝试本机网络地址，不访问公共 STUN。可选服务见[连接说明](docs/connectivity.md#stun-与-hub-的分工)。
 - **首次连接**时，双方经 Hub 认证并交换连接信息，尝试直连期间照常经 Hub 收发。直连通过证书校验后切换数据路径。
 - **断线或重启**时，若双方均支持 0.6.0 引入的重连协议，且距上次直连握手不到 24 小时，节点优先用上次的 UDP 地址和端口重新握手，最多尝试 2.5 秒。成功时无需访问 Hub 或 STUN。
 - **旧路径不可用**时，经 Hub 恢复收发，在后台重新协商 WebRTC。业务事件按原编号补发和去重。地址变化或 NAT 映射失效都可能触发回退。当前未接入 TURN。详见[选路与断线恢复](docs/connectivity.md#选路与断线恢复)。
-- 用 `list_peers` 的 `path` 核对实际路径。`direct` 表示直连，`relay` 表示 Hub 转发，`local` 表示同一节点，`offline` 表示当前未连接。单看 `connected` 无法区分直连和中继。
+- App 的「节点」页显示手机到节点的路径。App 首次连接或两条路径均断开后仍需 Hub，直连断开时优先复用现有中继。用 `list_peers` 的 `path` 核对节点间路径。`direct` 表示直连，`relay` 表示 Hub 转发，`local` 表示同一节点，`offline` 表示当前未连接。单看 `connected` 无法区分直连和中继。
 
 ## 选择会话和接续上下文
 
@@ -420,7 +420,7 @@ python examples/demo.py --reconnect --acp
 ## 验证范围
 
 ```bash
-python -m pip install './link_node[direct]' pytest pytest-asyncio 'jsonschema>=4.22,<5' ruff
+python -m pip install ./link_node pytest pytest-asyncio 'jsonschema>=4.22,<5' ruff
 python scripts/generate_protocol.py --check
 python -m pytest -q
 ruff check link_hub link_node link_mcp examples scripts tests

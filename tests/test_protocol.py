@@ -176,6 +176,7 @@ def test_node_round_trip(tmp_path, monkeypatch):
 
 
 async def test_device_wire_contract(site, monkeypatch):
+    monkeypatch.setattr("aioice.ice.get_host_addresses", lambda **_: ["127.0.0.1"])
     frames = []
     send = TLSStream.send
 
@@ -205,6 +206,10 @@ async def test_device_wire_contract(site, monkeypatch):
             assert thread["count"] == 2 and thread["threadId"] == reply["result"]["threadId"]
             await client.call(channel, "message.list", peer="east/bot", threadId=thread["threadId"])
             await client.call(channel, "case.get", caseId=reply["result"]["caseId"])
+            async with client.direct_device(site, ticket, channel) as direct:
+                await client.call(direct, "events.subscribe")
+                assert node.devices.direct
+            await client.wait(lambda: not node.devices.direct)
 
         session = Session(node, {"owner": "robin", "writable": False})
         denied = {

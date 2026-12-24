@@ -108,6 +108,10 @@
       }
     },
     {
+      "request": {"jsonrpc": "2.0", "id": "ice1", "method": "device.offer", "params": {"sdp": "v=0\r\n...offer...\r\n"}},
+      "response": {"jsonrpc": "2.0", "id": "ice1", "result": {"sdp": "v=0\r\n...answer...\r\n"}}
+    },
+    {
       "request": {"jsonrpc": "2.0", "id": "l1", "method": "thread.list", "params": {"peer": "west/bot"}},
       "response": {
         "jsonrpc": "2.0",

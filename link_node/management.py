@@ -137,7 +137,7 @@ class Management:
             "fingerprint": self.fingerprint,
             "hub": cfg.hub.url if cfg.hub else None,
             "membership": node.membership.state,
-            "stun": cfg.direct.stun if cfg.direct else None,
+            "stun": cfg.routing.stun,
             "identities": identities,
             "pairing": self.pairing.state,
             "devices": node.devices.state(),

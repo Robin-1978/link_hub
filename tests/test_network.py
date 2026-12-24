@@ -39,6 +39,21 @@ def homes(tmp_path):
     return tmp_path
 
 
+def test_direct_defaults_follow_contacts_and_respect_explicit_policy(homes):
+    cfg = Config.model_validate_json((homes / "east/node.json").read_text())
+    assert cfg.routing.stun is None and not cfg.direct_peers
+    cfg.hub = Hub(url="wss://relay.example.org/link", token="z" * 40)
+    cfg.agents["user"].contacts = {"west/user": [], "east/user": []}
+    assert cfg.direct_peers == {"west"} and cfg.routing.devices
+    assert cfg.routing.stun == "stun:stun.cloudflare.com:3478"
+    cfg.direct = Direct(peers=[], devices=False)
+    assert not cfg.direct_peers and not cfg.routing.devices and cfg.routing.stun is None
+    cfg.direct = Direct(peers=["west"])
+    assert cfg.direct_peers == {"west"} and cfg.routing.stun is None
+    cfg.agents["user"].contacts.clear()
+    assert not cfg.direct_peers
+
+
 @asynccontextmanager
 async def pair(root, port, paths=None, direct_nodes=()):
     sessions = []
@@ -52,8 +67,8 @@ async def pair(root, port, paths=None, direct_nodes=()):
             ca=str(root / "localhost" / "localhost.crt"),
         )
         cfg.agents["user"].contacts = {b + "/user": ["review"]}
-        if a in direct_nodes:
-            cfg.direct = Direct(peers=[b])
+        if a not in direct_nodes:
+            cfg.direct = Direct(peers=[])
         db = Store(home / "db", cfg)
         online = set()
         nodes[a] = (db, online)
@@ -137,10 +152,8 @@ async def test_wrong_peer_certificate_cannot_receive(homes, caplog):
 
 @pytest.fixture
 def direct(monkeypatch):
-    try:
-        from link_node import direct
-    except (ImportError, AttributeError):
-        pytest.skip("install link-node[direct] to exercise WebRTC")
+    from link_node import direct
+
     monkeypatch.setattr("aioice.ice.get_host_addresses", lambda **_: ["127.0.0.1"])
     return direct
 
@@ -457,7 +470,7 @@ async def test_unusable_path_does_not_send_udp(homes, direct, monkeypatch, chang
                     east.db.execute("UPDATE direct_paths SET verified=0")
             cfg = east.cfg
     if change == "policy":
-        cfg.direct = None
+        cfg.direct = Direct(peers=[])
     elif change in {"local_pin", "remote_pin"}:
         path = "east.crt" if change == "local_pin" else "peers/west.crt"
         shutil.copyfile(homes / "localhost/localhost.crt", homes / "east" / path)

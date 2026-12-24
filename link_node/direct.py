@@ -75,9 +75,17 @@ class Pipe(DataPipe):
         pair = ice._connection._nominated[1]
         return pair.local_addr, pair.remote_addr
 
+    async def answer(self, sdp):
+        # This transport has exactly one application data channel and no media.
+        media = [line for line in sdp.splitlines() if line.startswith("m=")]
+        if len(media) != 1 or not media[0].startswith("m=application "):
+            raise ValueError("expected a data-only offer")
+        await self.pc.setRemoteDescription(RTCSessionDescription(sdp=sdp, type="offer"))
+        await self.pc.setLocalDescription(await self.pc.createAnswer())
+        return self.pc.localDescription.sdp
+
     async def negotiate(self, relay, signals, offer):
-        async def send(description, ident):
-            await self.pc.setLocalDescription(description)
+        async def send(ident):
             desc = self.pc.localDescription
             await relay.send(
                 {
@@ -90,7 +98,8 @@ class Pipe(DataPipe):
 
         if offer is None:
             ident = secrets.token_hex(16)
-            await send(await self.pc.createOffer(), ident)
+            await self.pc.setLocalDescription(await self.pc.createOffer())
+            await send(ident)
             while True:
                 answer = await signals.get()
                 if answer["id"] == ident:
@@ -99,10 +108,8 @@ class Pipe(DataPipe):
                 RTCSessionDescription(sdp=answer["params"]["sdp"], type="answer")
             )
         else:
-            await self.pc.setRemoteDescription(
-                RTCSessionDescription(sdp=offer["params"]["sdp"], type="offer")
-            )
-            await send(await self.pc.createAnswer(), offer["id"])
+            await self.answer(offer["params"]["sdp"])
+            await send(offer["id"])
         await self.wait_open()
 
 

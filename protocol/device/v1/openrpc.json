@@ -1,6 +1,6 @@
 {
   "openrpc": "1.3.2",
-  "info": {"title": "Link device API", "version": "1.2.0"},
+  "info": {"title": "Link device API", "version": "1.3.0"},
   "x-profile": "link.device.v1",
   "x-envelopes": {"$ref": "../../common/v1/rpc.json#/definitions"},
   "x-additionalParams": false,
@@ -44,6 +44,24 @@
       "paramStructure": "by-name",
       "params": [],
       "result": {"name": "snapshot", "schema": {"$ref": "schemas/snapshot.json"}},
+      "errors": [{"$ref": "#/components/errors/InvalidParams"}]
+    },
+    {
+      "name": "device.offer",
+      "summary": "已绑定设备在双向 TLS 中发起 WebRTC 直连。仅接受数据通道，直连后再次校验绑定证书。",
+      "paramStructure": "by-name",
+      "params": [
+        {"name": "sdp", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 32768}}
+      ],
+      "result": {
+        "name": "answer",
+        "schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["sdp"],
+          "properties": {"sdp": {"type": "string", "minLength": 1, "maxLength": 32768}}
+        }
+      },
       "errors": [{"$ref": "#/components/errors/InvalidParams"}]
     },
     {

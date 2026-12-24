@@ -16,7 +16,7 @@ from websockets.exceptions import ConnectionClosed
 
 from link_hub.__main__ import Relay
 from link_node.__main__ import Node
-from link_node.config import Hub, initialize
+from link_node.config import Direct, Hub, initialize
 from link_node.transport import TLSStream
 from test_console import client, post, state, wait
 
@@ -75,21 +75,41 @@ async def attach(site, ticket, token, device=None, protocol="link.device.v1"):
         happy_eyeballs_delay=0.25,
         additional_headers={"Authorization": "Bearer " + token},
     ) as ws:
-        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-        # The invitation contains only a SHA-256 pin, no node private credentials.
-        context.check_hostname = False
-        context.verify_mode = ssl.CERT_NONE
-        context.minimum_version = ssl.TLSVersion.TLSv1_3
-        context.set_alpn_protocols([protocol])
-        if device:
-            context.load_cert_chain(root / device / f"{device}.crt", root / device / "node.key")
-        channel = TLSStream(ws, context, server=False, peer=ticket["node"])
-        await asyncio.wait_for(channel.handshake(), 4)
-        assert channel.tls.selected_alpn_protocol() == "link.device.v1"
-        assert (
-            hashlib.sha256(channel.tls.getpeercert(True)).digest().hex(":") == ticket["fingerprint"]
-        )
-        yield channel
+        yield await authenticated(ws, root, ticket, device, protocol)
+
+
+async def authenticated(stream, root, ticket, device, protocol="link.device.v1"):
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    # The invitation contains only a SHA-256 pin, no node private credentials.
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    context.minimum_version = ssl.TLSVersion.TLSv1_3
+    context.set_alpn_protocols([protocol])
+    if device:
+        context.load_cert_chain(root / device / f"{device}.crt", root / device / "node.key")
+    channel = TLSStream(stream, context, server=False, peer=ticket["node"])
+    await asyncio.wait_for(channel.handshake(), 4)
+    assert channel.tls.selected_alpn_protocol() == "link.device.v1"
+    assert hashlib.sha256(channel.tls.getpeercert(True)).digest().hex(":") == ticket["fingerprint"]
+    return channel
+
+
+@asynccontextmanager
+async def direct_device(site, ticket, channel, device="phone"):
+    from aiortc import RTCSessionDescription
+
+    from link_node.direct import Pipe
+
+    pipe = Pipe(None)
+    try:
+        await pipe.pc.setLocalDescription(await pipe.pc.createOffer())
+        reply = await call(channel, "device.offer", sdp=pipe.pc.localDescription.sdp)
+        answer = RTCSessionDescription(sdp=reply["result"]["sdp"], type="answer")
+        await pipe.pc.setRemoteDescription(answer)
+        await asyncio.wait_for(pipe.wait_open(), 5)
+        yield await authenticated(pipe, site[1], ticket, device)
+    finally:
+        await pipe.pc.close()
 
 
 def rpc(method, **params):
@@ -141,6 +161,63 @@ async def bind(
     # The relay finishes its own WebSocket close after the node drops its end.
     await wait(lambda: ("east", digest(ticket["ticket"])) not in site[0].devices)
     return ticket, token, ident
+
+
+async def test_direct_device_survives_relay_loss_and_honors_revocation(site, monkeypatch):
+    monkeypatch.setattr("aioice.ice.get_host_addresses", lambda **_: ["127.0.0.1"])
+    async with running(site) as (node, owner):
+        await post(owner, "local", name="robin", other="bot")
+        ticket, token, ident = await bind(site, node, owner, write=True)
+        async with attach(site, ticket, token, "phone") as relay:
+            assert (await call(relay, "events.subscribe"))["result"]["p2p"] == "host"
+            async with direct_device(site, ticket, relay) as direct:
+                await call(direct, "events.subscribe")
+                assert node.devices.direct == {ident}
+                await relay.ws.close()
+                await wait(lambda: not site[0].devices)
+                result = await call(
+                    direct, "message.send", to="east/bot", text="ok", clientRequestId="test"
+                )
+                assert result["result"]["eventId"]
+                assert node.devices.state()["bindings"][0]["path"] == "direct"
+                await post(owner, "device-revoke", id=ident)
+                await wait(lambda: not node.devices.online)
+                assert not node.devices.direct
+                await wait(lambda: direct.ws.done)
+
+
+async def test_device_direct_fallback_and_certificate_scope(site, monkeypatch):
+    monkeypatch.setattr("aioice.ice.get_host_addresses", lambda **_: ["127.0.0.1"])
+    async with running(site) as (node, owner):
+        ticket, token, ident = await bind(site, node, owner)
+        async with attach(site, ticket, token, "phone") as relay:
+            bad = await call(relay, "device.offer", sdp="m=video 5004 RTP/AVP 96")
+            assert bad["error"]["code"] == -32602
+            with pytest.raises((ssl.SSLError, EOFError, ConnectionError)):
+                async with direct_device(site, ticket, relay, "tablet") as wrong:
+                    await call(wrong, "events.subscribe")
+            assert not node.devices.direct
+            assert (await call(relay, "sync.snapshot"))["result"]["self"] == "east/robin"
+            async with direct_device(site, ticket, relay) as direct:
+                assert not (await call(direct, "events.subscribe"))["result"]["writable"]
+                assert node.devices.direct == {ident}
+                denied = await call(
+                    direct, "message.send", to="east/bot", text="no", clientRequestId="test"
+                )
+                assert denied["error"]["code"] == -32003
+            await wait(lambda: not node.devices.direct)
+            assert node.devices.state()["bindings"][0]["path"] == "relay"
+            assert (await call(relay, "sync.snapshot"))["result"]["self"] == "east/robin"
+
+
+async def test_device_can_disable_direct(site):
+    async with running(site) as (node, owner):
+        node.cfg.direct = Direct(devices=False)
+        ticket, token, _ = await bind(site, node, owner)
+        async with attach(site, ticket, token, "phone") as relay:
+            assert "p2p" not in (await call(relay, "events.subscribe"))["result"]
+            assert (await call(relay, "device.offer", sdp="no"))["error"]["code"] == -32602
+            assert not node.devices.direct
 
 
 async def test_bound_device_survives_restart_and_revocation_is_immediate(site):

@@ -42,8 +42,11 @@ class _RelayClient implements HttpClient {
 }
 
 class LinkChannel implements Channel {
-  LinkChannel._(this._ws);
-  final WebSocket _ws;
+  LinkChannel._(this._frames, this._write, this._close, [this._ws]);
+  final Stream<dynamic> _frames;
+  final void Function(Uint8List) _write;
+  final Future<void> Function() _close;
+  final WebSocket? _ws;
   Socket? _bridge;
   SecureSocket? _tls;
   final _changes = StreamController<void>.broadcast();
@@ -73,7 +76,9 @@ class LinkChannel implements Channel {
         headers: {HttpHeaders.authorizationHeader: 'Bearer $token'},
         compression: CompressionOptions.compressionOff,
       ).timeout(const Duration(seconds: 10));
-      channel = LinkChannel._(ws);
+      channel = LinkChannel._(ws, ws.add, () async {
+        await ws.close();
+      }, ws);
       ws.pingInterval = const Duration(seconds: 25);
       await channel._secure(endpoint, device);
       return channel;
@@ -86,6 +91,24 @@ class LinkChannel implements Channel {
       throw _offline;
     } finally {
       client.close(force: true);
+    }
+  }
+
+  // A WebRTC connection is only a transport. Authenticate the exact same
+  // device and pinned node again before allowing any application traffic.
+  static Future<LinkChannel> direct(
+    Device device,
+    Stream<Uint8List> frames,
+    void Function(Uint8List) write,
+    Future<void> Function() close,
+  ) async {
+    final channel = LinkChannel._(frames, write, close);
+    try {
+      await channel._secure(device.endpoint, device);
+      return channel;
+    } catch (_) {
+      channel.close();
+      rethrow;
     }
   }
 
@@ -121,12 +144,12 @@ class LinkChannel implements Channel {
       socket.setOption(SocketOption.tcpNoDelay, true);
       bridge.done.catchError((Object _) => _end(_offline));
       bridge.listen(
-        (bytes) => _ws.add(bytes),
+        _write,
         onError: (_) => _end(_offline),
-        onDone: () => _ws.close(),
+        onDone: () => _close().ignore(),
         cancelOnError: true,
       );
-      _ws.listen(
+      _frames.listen(
         (chunk) {
           if (chunk is! List<int> || chunk.length > Wire.limit) {
             _end(_invalid);
@@ -136,9 +159,9 @@ class LinkChannel implements Channel {
         },
         onError: (_) => _end(_offline),
         onDone: () {
-          if (_ws.closeCode == 1008) {
+          if (_ws?.closeCode == 1008) {
             _end(const LinkError('中继拒绝连接，请核对设备授权'));
-          } else if (_ws.closeCode == 1013) {
+          } else if (_ws?.closeCode == 1013) {
             _end(const LinkError('节点离线、通道占用或授权已撤销', retry: true));
           } else {
             bridge.close().ignore();
@@ -272,7 +295,7 @@ class LinkChannel implements Channel {
     _changes.close();
     _tls?.destroy();
     _bridge?.destroy();
-    _ws.close().ignore();
+    _close().ignore();
   }
 }
 

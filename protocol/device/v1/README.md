@@ -94,12 +94,21 @@ sequenceDiagram
 
 节点每次启动都会核对用户身份。删除用户、将其改成 Agent 或替换其令牌后重启，旧绑定会被清理。所有者可随时在「绑定 App」或 CLI 单独撤销一条绑定，节点会终止连接并停止重新登记该路由。如果节点证书变化，应线下重新核对并绑定。
 
+### 5. 自动尝试直连
+
+长期绑定的 `events.subscribe` 返回 `p2p` 时，设备可通过当前中继会话调用 `device.offer`。未声明时继续中继。`host` 只收集本机地址，`cloudflare` 另向 `stun:stun.cloudflare.com:3478` 查询公网映射。App 不接受远端指定的任意 STUN 地址。双方只在已认证通道内交换候选地址，不记录 SDP。
+
+使用完整 ICE 候选的 SDP，每侧最多 32768 字符。只允许一条 `m=application`，使用有序、协商模式的 `link` DataChannel，编号 0。通道打开后在其上重做双向 TLS 1.3，ALPN 为 `link.device.v1`，固定原节点与同一绑定的设备证书。再次订阅成功后切换业务。中继保留作为备用。两路共用一个权限检查和串行派发器，撤销绑定同时断开两路。
+
+协商失败或直连断开时，在中继上继续收发并于 30 秒后重试。切换时重新同步快照，自动重试仅限安全读取。结果未知的写操作不可换路盲目重放。两路均失效后从第 4 步恢复。
+
 ## 接口与同步
 
 方法、参数、返回值和错误码见 [OpenRPC](openrpc.json)。读取[快照](schemas/snapshot.json)后，按需查询[历史记录](schemas/results.json)。消息和任务共用[设备事件](schemas/event.json)，发件人字段为 `sender`。每个事件带有 `delivery`，本机受理的任务还可带有 `task` 状态和进度。
 
 | 方法 | 参数 | 返回值或说明 |
 |---|---|---|
+| `device.offer` | `sdp` | 在绑定后的中继会话提交直连提议，返回应答 `sdp` |
 | `sync.snapshot` | `{}` | 当前身份、联系人、路径、房间和 `writable`。`threads=true` 表示支持单聊会话列表与筛选 |
 | `events.subscribe` | `{}` | 返回同样的快照，并在当前连接订阅刷新通知 |
 | `thread.list` | `peer`，可选 `limit`、`before` | 单聊会话按本机最近活动排序。每项包含 `threadId`、首条记录前 80 字、最近事件时间和记录数。用 `nextBefore` 翻页 |

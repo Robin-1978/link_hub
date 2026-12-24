@@ -262,7 +262,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              s.online ? '最近同步 · ${stamp(s.synced)}' : s.status,
+              s.online
+                  ? '${s.connectionPath} · 最近同步 ${stamp(s.synced)}'
+                  : s.status,
               style: const TextStyle(color: muted),
             ),
           ),
@@ -536,7 +538,7 @@ class _NodeCard extends StatelessWidget {
                   d.pending
                       ? '待核对'
                       : session.online
-                      ? '在线'
+                      ? session.connectionPath
                       : '离线',
                   color: session.online ? teal : amber,
                 ),

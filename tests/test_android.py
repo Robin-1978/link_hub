@@ -101,9 +101,21 @@ def camera_image(matrix):
 @pytest.mark.skipif(
     not SERIAL or not CAMERA, reason="requires dedicated emulator with imagefile camera"
 )
-async def test_agent_to_android_and_back(tmp_path):
+async def test_agent_to_android_and_back(tmp_path, monkeypatch):
     assert re.fullmatch(r"emulator-\d+", SERIAL)
     assert (await adb("shell", "getprop", "ro.kernel.qemu")).strip() == "1"
+    p2p = os.getenv("LINK_ANDROID_P2P") == "1"
+    if p2p:
+        from link_node import direct
+
+        connections = []
+
+        class ObservedPipe(direct.Pipe):
+            def __init__(self, stun):
+                super().__init__(stun)
+                connections.append(self.pc)
+
+        monkeypatch.setattr(direct, "Pipe", ObservedPipe)
     await launch()
     await tap("绑定第一个节点")
     token = secrets.token_urlsafe(32)
@@ -131,7 +143,13 @@ async def test_agent_to_android_and_back(tmp_path):
                 await devices.post(owner, "device-decision", id=invite["id"], action="approve")
                 await devices.wait(lambda: node.devices.online, 20)
                 await visible("east/bot")
+                if p2p:
+                    await devices.wait(lambda: node.devices.direct, 25)
+                    await connections[-1].close()
+                    await devices.wait(lambda: not node.devices.direct)
                 await tap("节点\n")
+                if p2p:
+                    await visible("Hub 中继")
                 await tap("管理节点")
                 await tap("添加 Agent")
                 await type_text("reviewer")
@@ -139,6 +157,12 @@ async def test_agent_to_android_and_back(tmp_path):
                 await devices.wait(lambda: "reviewer" in node.cfg.agents)
                 assert not node.cfg.agents["reviewer"].human
                 await adb("shell", "input", "keyevent", "BACK")
+                if p2p:
+                    await devices.wait(lambda: node.devices.direct, 45)
+                    await visible("P2P 直连")
+                    (socket,) = [ws for ws, joined in relay.devices.values() if joined.done()]
+                    await socket.close()
+                    await devices.wait(lambda: not relay.devices)
                 await tap("工作台")
                 async with client(tmp_path, "east") as agent:
                     question = await call(
@@ -164,8 +188,10 @@ async def test_agent_to_android_and_back(tmp_path):
                     await tap("切换会话")
                     await tap("Check logs?")
                     await visible("read-only")
+                    if p2p:
+                        assert node.devices.direct and not relay.devices
                     await adb("shell", "am", "force-stop", PACKAGE)
-                    await devices.wait(lambda: not node.devices.online, 10)
+                    await devices.wait(lambda: not node.devices.online, 50 if p2p else 10)
                     await call(
                         agent,
                         "send_message",

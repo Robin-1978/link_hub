@@ -21,6 +21,7 @@ from ._protocol import DEVICE_BIND, DeviceBind, Request
 from ._protocol import DEVICE_PROFILE as PROFILE
 from .contacts import fingerprint
 from .device_api import Session, response
+from .device_routes import DeviceRoutes
 from .transport import TLSStream, connect_hub
 
 log = logging.getLogger(__name__)
@@ -63,6 +64,7 @@ class Devices:
         self.invitation = self.decision = None
         self.listeners = {}
         self.online = set()
+        self.direct = set()
 
     def start(self):
         for row in self.db.execute("SELECT * FROM devices").fetchall():
@@ -89,6 +91,11 @@ class Devices:
                     "writable": bool(row["writable"]),
                     "admin": bool(row["admin"]),
                     "online": row["id"] in self.online,
+                    "path": "direct"
+                    if row["id"] in self.direct
+                    else "relay"
+                    if row["id"] in self.online
+                    else "offline",
                 }
                 for row in self.db.execute(
                     "SELECT id, owner, writable, admin, created FROM devices"
@@ -259,7 +266,16 @@ class Devices:
                     self.revision += 1
                     delay = 0.25
                     try:
-                        await Session(self.node, row).run(channel)
+                        routes = DeviceRoutes(
+                            self.node,
+                            ident,
+                            channel,
+                            lambda pipe: handshake(pipe, self.node, row["certificate"]),
+                        )
+                        try:
+                            await Session(self.node, row).run(routes)
+                        finally:
+                            await routes.close()
                     finally:
                         self.online.discard(ident)
                         self.revision += 1

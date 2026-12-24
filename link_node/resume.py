@@ -58,7 +58,7 @@ def remember(store, home, peer, pipe, channel):
 
 
 def save_pair(store, peer, local_pin, remote_pin, src, dst):
-    if not store.cfg.direct or peer not in store.cfg.direct.peers:
+    if peer not in store.cfg.direct_peers:
         return
     with store.db:
         store.db.execute(
@@ -168,7 +168,7 @@ class ReconnectedPipe(DataPipe):
 async def reconnect(store, home, peer, authenticate):
     """Return an authenticated pipe or let the caller fall back to the relay."""
     cfg = store.cfg
-    if not cfg.direct or peer not in cfg.direct.peers or peer not in cfg.peers:
+    if peer not in cfg.direct_peers:
         return None
     pipe = None
     try:

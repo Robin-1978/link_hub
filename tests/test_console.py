@@ -97,7 +97,8 @@ async def offer(a, b):
     return code, invite["id"]
 
 
-async def test_live_invitation_permissions_and_restart(tmp_path):
+async def test_live_invitation_permissions_and_restart(tmp_path, monkeypatch):
+    monkeypatch.setattr("aioice.ice.get_host_addresses", lambda **_: ["127.0.0.1"])
     async with lab(tmp_path) as (relay, east, west), client(east) as a, client(west) as b:
         code, ident = await offer(a, b)
         assert not relay.invites.paired("east", "west")
@@ -106,8 +107,7 @@ async def test_live_invitation_permissions_and_restart(tmp_path):
         await post(a, "decision", id=ident, action="approve")
         await phase(a, "paired")
         await phase(b, "paired")
-        await wait(lambda: east.online and west.online)
-        assert east.paths == {"west": "relay"}
+        await wait(lambda: east.paths.get("west") == west.paths.get("east") == "direct")
         assert east.cfg.agents["owner"].contacts == {"west/bot": []}
         assert west.cfg.agents["bot"].contacts == {"east/owner": []}
         assert not west.cfg.agents["agent"].contacts

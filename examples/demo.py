@@ -98,8 +98,8 @@ def setup(directory, acp=False, model=None, model_port=8192, opencode=None, dire
             peer = next(member for member in pair if member != n)
             agent["contacts"][f"{peer}/bot"] = ["count"] if not acp else []
             shutil.copyfile(directory / peer / f"{peer}.crt", home / "peers" / f"{peer}.crt")
-        if direct:
-            cfg["direct"] = {"peers": [addr.split("/")[0] for addr in agent["contacts"]]}
+        if not direct:
+            cfg["direct"] = {"peers": [], "devices": False}
         if n == "beta" and acp:
             # Source checkout or separately installed wheel. Only the demo uses this bootstrap.
             bridge = Path(__file__).resolve().parents[1] / "link_mcp" / "__main__.py"
@@ -254,9 +254,7 @@ async def wait_direct(path):
             if peers and all(p["path"] == "direct" for p in peers):
                 return
             await asyncio.sleep(0.2)
-        raise TimeoutError(
-            "No direct path. Check the link-node[direct] extra and UDP connectivity."
-        )
+        raise TimeoutError("No direct path. Check the link-node installation and UDP connectivity.")
 
 
 def main():

@@ -34,7 +34,7 @@ class Store:
         self.expire()
 
     def prune_paths(self):
-        allowed = self.cfg.direct.peers if self.cfg.direct else []
+        allowed = sorted(self.cfg.direct_peers)
         with self.db:
             self.db.execute(
                 "DELETE FROM direct_paths WHERE peer NOT IN (SELECT value FROM json_each(?))",

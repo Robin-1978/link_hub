@@ -27,6 +27,7 @@
     "rooms": {"type": "array", "items": {"$ref": "../../../common/v1/types.json#/definitions/Name"}},
     "writable": {"type": "boolean"},
     "threads": {"type": "boolean"},
+    "p2p": {"enum": ["cloudflare", "host"]},
     "admin": {
       "type": "object",
       "required": ["identities", "membership", "pairing", "devices"],
@@ -55,7 +56,8 @@
           "required": ["id", "owner", "writable", "admin", "created", "online"],
           "properties": {
             "id": {"type": "string"}, "owner": {"$ref": "#/properties/name"}, "writable": {"type": "boolean"},
-            "admin": {"type": "boolean"}, "created": {"type": "integer"}, "online": {"type": "boolean"}
+            "admin": {"type": "boolean"}, "created": {"type": "integer"}, "online": {"type": "boolean"},
+            "path": {"enum": ["direct", "relay", "offline"]}
           }
         }}
       }
