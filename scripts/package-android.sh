@@ -27,14 +27,21 @@ esac
 export LINK_ANDROID_KEY_PROPERTIES=${LINK_ANDROID_KEY_PROPERTIES:-"$HOME/.config/link-app/key.properties"}
 cert=${LINK_ANDROID_CERT:-"$HOME/.config/link-app/link-internal.pem"}
 sdk=${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Set ANDROID_HOME or ANDROID_SDK_ROOT}}
-tools=$(find "$sdk/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
-expected=$(openssl x509 -in "$cert" -noout -fingerprint -sha256 | cut -d= -f2 | tr -d ':' | tr A-F a-f)
-[[ ${#expected} == 64 ]]
+tools=$(find -L "$sdk/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+[[ -n "$tools" ]] || { echo "Android SDK Build Tools are required" >&2; exit 1; }
+expected=$(openssl x509 -in "$cert" -noout -fingerprint -sha256)
 (cd link_app && flutter build apk --release --split-per-abi --target-platform "$target" --no-pub)
 apk="link_app/build/app/outputs/flutter-apk/app-$abi-release.apk"
 "$tools/zipalign" -c -P 16 4 "$apk"
-report=$("$tools/apksigner" verify --verbose --print-certs "$apk")
-if ! grep -Fxq "Signer #1 certificate SHA-256 digest: $expected" <<<"$report"; then
+# Build Tools 37 changed signer labels. Verify the APK and read the certificate
+# itself so a label change cannot affect the single-signer identity check.
+report=$("$tools/apksigner" verify --print-certs-pem "$apk")
+if [[ $(grep -c '^-----BEGIN CERTIFICATE-----$' <<<"$report") != 1 ]]; then
+    echo "Expected exactly one signing certificate for $abi" >&2
+    exit 1
+fi
+actual=$(openssl x509 -noout -fingerprint -sha256 <<<"$report")
+if [[ "$actual" != "$expected" ]]; then
     echo "Unexpected signing certificate for $abi" >&2
     exit 1
 fi
