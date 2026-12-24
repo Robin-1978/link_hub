@@ -9,7 +9,7 @@
 | [link_hub](link_hub/__main__.py) | 0.4.0 | 双方可达的中转机 | 核对接入凭据、匹配节点或设备通道、转发密文 |
 | [link_node](link_node/__main__.py) | 0.12.0 | 每台参与机器 | 本地用户和 Agent、设备授权、会话、任务与运行器 |
 | [link_mcp](link_mcp/__main__.py) | 0.6.0 | 由 IDE 或 ACP 运行器启动 | 通过本机通道提供工具，前台 11 个，后台按任务授权 5 个 |
-| [link_app](link_app/README.md) | 0.0.4 本地构建 · [已发布 0.0.3](https://github.com/Robin-1978/link_hub/releases/tag/link-app-v0.0.3) | Android 10 及以上 | 扫码绑定、管理节点、切换身份与会话、处理任务 |
+| [link_app](link_app/README.md) | [0.0.4](https://github.com/Robin-1978/link_hub/releases/tag/link-app-v0.0.4) | Android 10 及以上 | 扫码绑定、管理节点、切换身份与会话、处理任务 |
 
 **已配对节点和已绑定手机默认自动尝试直连。** 首次经 Hub 双向认证，后台协商 WebRTC。直连就绪前或网络不允许打洞时继续走 Hub。两条路径分别执行端到端 TLS 认证。Hub 可观察路由、连接时间和流量大小。默认使用 Cloudflare STUN，网络地址的可见范围和关闭方式见[自动选路](#4-webrtc-自动选路)。
 
