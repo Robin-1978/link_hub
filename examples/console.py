@@ -6,15 +6,17 @@ import signal
 import socket
 import subprocess
 import sys
-import tempfile
 import time
 from contextlib import ExitStack
-from pathlib import Path
+
+if __package__:
+    from ._workspace import demo_workspace
+else:
+    from _workspace import demo_workspace
 
 
 def main():
-    with tempfile.TemporaryDirectory(prefix="link-console-") as tmp, ExitStack() as stack:
-        home = Path(tmp)
+    with demo_workspace() as home, ExitStack() as stack:
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]

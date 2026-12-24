@@ -10,11 +10,15 @@ import site
 import socket
 import subprocess
 import sys
-import tempfile
 from contextlib import ExitStack
 from pathlib import Path
 
 from mcp import Client, StdioServerParameters, stdio_client
+
+if __package__:
+    from ._workspace import demo_workspace
+else:
+    from _workspace import demo_workspace
 
 
 def command(module, *args):
@@ -301,8 +305,8 @@ def main():
     if args.init:
         setup(args.init.resolve(), acp, args.model, args.model_port, args.opencode, args.direct)
         return
-    with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
-        path = Path(tmp) / "lab"
+    with demo_workspace() as tmp, ExitStack() as stack:
+        path = tmp / "lab"
         nodes = setup(path, acp, args.model, args.model_port, args.opencode, args.direct)
 
         def start(*args):
