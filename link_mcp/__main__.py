@@ -117,6 +117,10 @@ def build_server(profile: dict) -> MCPServer:
         finally:
             writer.close()
 
+    if profile.get("scope") == "chat":
+        capability_tools(server, call)
+        return server
+
     @server.tool()
     async def list_peers() -> dict[str, Any]:
         """List your local identity and available peers, with their permitted capabilities."""
@@ -126,8 +130,6 @@ def build_server(profile: dict) -> MCPServer:
         task_tools(server, call)
         return server
     capability_tools(server, call)
-    if profile.get("scope") == "chat":
-        return server
 
     @server.tool()
     async def list_threads(peer: str, limit: int = 25, before: int | None = None) -> dict[str, Any]:
