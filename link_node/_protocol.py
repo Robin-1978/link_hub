@@ -21,6 +21,7 @@ SYNC_SNAPSHOT = 'sync.snapshot'
 EVENTS_SUBSCRIBE = 'events.subscribe'
 DEVICE_OFFER = 'device.offer'
 THREAD_LIST = 'thread.list'
+MESSAGE_SYNC = 'message.sync'
 MESSAGE_LIST = 'message.list'
 CASE_GET = 'case.get'
 MESSAGE_SEND = 'message.send'
@@ -84,6 +85,13 @@ class ThreadList(Model):
     peer: Address
     limit: Annotated[int, Field(ge=1, le=50)] = 25
     before: Annotated[int, Field(ge=1, le=9223372036854775807)] | None = None
+
+
+class MessageSync(Model):
+    asIdentity: Name = None
+    peer: Address | Room
+    after: Annotated[int, Field(ge=0, le=9223372036854775807)] = None
+    limit: Annotated[int, Field(ge=1, le=50)] = 25
 
 
 class MessageList(Model):

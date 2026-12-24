@@ -26,6 +26,14 @@
     },
     "rooms": {"type": "array", "items": {"$ref": "../../../common/v1/types.json#/definitions/Name"}},
     "writable": {"type": "boolean"},
+    "sync": {
+      "type": "object", "additionalProperties": false,
+      "required": ["revision", "scope"],
+      "properties": {
+        "revision": {"type": "integer", "minimum": 0},
+        "scope": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      }
+    },
     "threads": {"type": "boolean"},
     "p2p": {"enum": ["cloudflare", "host"]},
     "admin": {
@@ -40,6 +48,7 @@
             "name": {"$ref": "#/properties/name"},
             "self": {"$ref": "#/properties/self"},
             "human": {"type": "boolean"},
+            "sync": {"$ref": "#/properties/sync"},
             "runner": {"enum": [null, "acp", "json", "codex"]},
             "automatic": {"type": "boolean"},
             "peers": {"$ref": "#/properties/peers"},

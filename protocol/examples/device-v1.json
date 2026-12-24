@@ -108,6 +108,10 @@
       }
     },
     {
+      "request": {"jsonrpc": "2.0", "id": "delta", "method": "message.sync", "params": {"peer": "west/bot", "after": 43}},
+      "response": {"jsonrpc": "2.0", "id": "delta", "result": {"entries": [], "cursor": 43, "more": false, "nextBefore": null}}
+    },
+    {
       "request": {"jsonrpc": "2.0", "id": "ice1", "method": "device.offer", "params": {"sdp": "v=0\r\n...offer...\r\n"}},
       "response": {"jsonrpc": "2.0", "id": "ice1", "result": {"sdp": "v=0\r\n...answer...\r\n"}}
     },

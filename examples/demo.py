@@ -10,6 +10,7 @@ import site
 import socket
 import subprocess
 import sys
+import time
 from contextlib import ExitStack
 from pathlib import Path
 
@@ -314,7 +315,14 @@ def main():
             return p
 
         def start_nodes():
-            return [start("link_node", "serve", path / name) for name in nodes]
+            processes = [start("link_node", "serve", path / name) for name in nodes]
+            # On Windows creating the private TCP endpoint can outlast MCP startup.
+            deadline = time.monotonic() + 20
+            while not all((path / name / "node.sock").exists() for name in nodes):
+                if any(p.poll() is not None for p in processes) or time.monotonic() >= deadline:
+                    raise RuntimeError("Node endpoint failed to start")
+                time.sleep(0.05)
+            return processes
 
         hub = start("link_hub", path / "hub.json")
         processes = start_nodes()

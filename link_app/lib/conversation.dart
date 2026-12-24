@@ -257,6 +257,21 @@ class _ConversationState extends State<Conversation> {
           ? thread
           : node.history[peer];
       final events = page?.events ?? const <Json>[];
+      if (events.isNotEmpty &&
+          node.cache != null &&
+          events.any((e) => !node.seen(peer, e))) {
+        final visibleThread = threadId;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted &&
+              member &&
+              visibleThread == threadId &&
+              ModalRoute.of(context)?.isCurrent == true &&
+              WidgetsBinding.instance.lifecycleState ==
+                  AppLifecycleState.resumed) {
+            node.markRead(peer, events);
+          }
+        });
+      }
       final latestId = node.history[peer]?.events.lastOrNull?['threadId'];
       final subject = threadId == null || events.isEmpty
           ? '新会话'

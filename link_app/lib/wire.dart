@@ -10,6 +10,7 @@ abstract final class Wire {
   static const eventsSubscribe = 'events.subscribe';
   static const deviceOffer = 'device.offer';
   static const threadList = 'thread.list';
+  static const messageSync = 'message.sync';
   static const messageList = 'message.list';
   static const caseGet = 'case.get';
   static const messageSend = 'message.send';

@@ -28,12 +28,30 @@ class Session:
         self.subscribed = False
         self.previous = None
 
+    def identity(self, name):
+        view = self.node.management.identity(name)
+        cfg = self.node.cfg
+        store = self.node.store
+        source = store.db.execute("SELECT id FROM sync_source").fetchone()[0]
+        # Discard stale device cursors after database replacement or ACL changes.
+        scope = [
+            source,
+            view["self"],
+            sorted(cfg.agents[name].contacts),
+            {room: sorted(cfg.rooms[room]) for room in view["rooms"]},
+        ]
+        view["sync"] = {
+            "scope": hashlib.sha256(json.dumps(scope, sort_keys=True).encode()).hexdigest(),
+            "revision": store.device_revision(view["self"]),
+        }
+        return view
+
     def version(self):
         if self.admin:
             management = self.node.management
-            view = management.identity(self.name)
+            view = self.identity(self.name)
             view["admin"] = {
-                "identities": [management.identity(name) for name in self.node.cfg.agents],
+                "identities": [self.identity(name) for name in self.node.cfg.agents],
                 "membership": self.node.membership.state,
                 "pairing": {k: v for k, v in management.pairing.state.items() if k != "code"},
                 "devices": self.node.devices.state()["bindings"],
@@ -42,7 +60,7 @@ class Session:
         row = self.node.store.db.execute(
             "SELECT revision FROM revisions WHERE owner=?", (self.address,)
         ).fetchone()
-        return (row[0] if row else 0, self.node.management.identity(self.name))
+        return (row[0] if row else 0, self.identity(self.name))
 
     def actor(self, name):
         if name is None:
@@ -77,12 +95,20 @@ class Session:
             return management.threads(
                 self.actor(query.asIdentity), query.peer, query.limit, query.before
             )
-        if method in {rpc.MESSAGE_LIST, rpc.CASE_GET}:
-            model = rpc.MessageList if method == rpc.MESSAGE_LIST else rpc.CaseGet
-            query = model.model_validate(args)
+        pages = {
+            rpc.MESSAGE_LIST: rpc.MessageList,
+            rpc.CASE_GET: rpc.CaseGet,
+            rpc.MESSAGE_SYNC: rpc.MessageSync,
+        }
+        if method in pages:
+            query = pages[method].model_validate(args)
             name = self.actor(query.asIdentity)
             while True:
-                if isinstance(query, rpc.MessageList):
+                if isinstance(query, rpc.MessageSync):
+                    page = management.history(
+                        name, query.peer, query.limit, sync=True, after=query.after
+                    )
+                elif isinstance(query, rpc.MessageList):
                     page = management.history(
                         name, query.peer, query.limit, query.before, query.threadId
                     )

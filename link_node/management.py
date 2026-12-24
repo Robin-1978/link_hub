@@ -112,13 +112,15 @@ class Management:
     def threads(self, name, peer, limit=25, before=None):
         return self.node.store.threads(f"{self.node.cfg.nodeId}/{name}", peer, limit, before)
 
-    def history(self, name, peer, limit, before=None, thread_id=None):
+    def history(self, name, peer, limit, before=None, thread_id=None, *, sync=False, after=None):
         cfg = self.node.cfg
         owner = f"{cfg.nodeId}/{name}"
         if peer not in cfg.agents[name].contacts and not (
             peer.startswith("#") and owner in cfg.rooms.get(peer[1:], [])
         ):
             raise ValueError("未知联系人")
+        if sync:
+            return self.node.store.device_changes(owner, peer, limit, after)
         return self.node.store.history(owner, peer, limit, before, thread_id)
 
     def send(self, name, data, client_key=None):

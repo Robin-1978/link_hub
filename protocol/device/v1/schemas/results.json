@@ -25,6 +25,24 @@
         "nextBefore": {"anyOf": [{"type": "integer", "minimum": 1}, {"type": "null"}]}
       }
     },
+    "Changes": {
+      "type": "object", "additionalProperties": false,
+      "required": ["entries", "cursor", "more", "nextBefore"],
+      "properties": {
+        "cursor": {"type": "integer", "minimum": 0},
+        "more": {"type": "boolean"},
+        "nextBefore": {"anyOf": [{"type": "integer", "minimum": 1}, {"type": "null"}]},
+        "entries": {"type": "array", "maxItems": 50, "items": {
+          "type": "object", "additionalProperties": false,
+          "required": ["seq", "changedAt", "event"],
+          "properties": {
+            "seq": {"type": "integer", "minimum": 1},
+            "changedAt": {"type": "integer", "minimum": 0},
+            "event": {"$ref": "event.json"}
+          }
+        }}
+      }
+    },
     "History": {
       "type": "object",
       "additionalProperties": false,

@@ -205,6 +205,7 @@ async def test_device_wire_contract(site, monkeypatch):
             (thread,) = page["result"]["threads"]
             assert thread["count"] == 2 and thread["threadId"] == reply["result"]["threadId"]
             await client.call(channel, "message.list", peer="east/bot", threadId=thread["threadId"])
+            await client.call(channel, "message.sync", peer="east/bot")
             await client.call(channel, "case.get", caseId=reply["result"]["caseId"])
             async with client.direct_device(site, ticket, channel) as direct:
                 await client.call(direct, "events.subscribe")

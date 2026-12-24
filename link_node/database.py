@@ -92,6 +92,30 @@ def open_database(path):
                   AND json_extract(e.body,'$.replyTo')=t.id ORDER BY e.seq DESC LIMIT 1
                 ),questions=1 WHERE status='waiting'""")
             db.execute("PRAGMA user_version=1")
+        # Each event has one current revision. An updated receipt or task gets a
+        # fresh cursor without changing the original order in the conversation.
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE name='device_changes'").fetchone():
+            db.execute("""CREATE TABLE device_changes(
+                revision INTEGER PRIMARY KEY AUTOINCREMENT,
+                event_seq INTEGER UNIQUE NOT NULL, owner TEXT NOT NULL, changed INTEGER NOT NULL)""")
+            db.execute("CREATE INDEX device_updates ON device_changes(owner, revision)")
+            db.execute("CREATE TABLE sync_source(id TEXT NOT NULL)")
+            db.execute("INSERT INTO sync_source VALUES (lower(hex(randomblob(16))))")
+            db.execute("""INSERT INTO device_changes(event_seq,owner,changed)
+                SELECT seq,owner,json_extract(body,'$.createdAt') FROM events ORDER BY seq""")
+            for name, when in (
+                ("add", "INSERT ON events"),
+                ("receipt", "UPDATE OF state ON events WHEN NEW.state!=OLD.state"),
+            ):
+                db.execute(f"""CREATE TRIGGER device_{name} AFTER {when} BEGIN
+                    INSERT OR REPLACE INTO device_changes(event_seq,owner,changed)
+                    VALUES(NEW.seq,NEW.owner,CAST(strftime('%s','now') AS INTEGER));
+                END""")
+            db.execute("""CREATE TRIGGER device_task AFTER UPDATE OF version ON tasks BEGIN
+                INSERT OR REPLACE INTO device_changes(event_seq,owner,changed)
+                SELECT seq,owner,CAST(strftime('%s','now') AS INTEGER) FROM events
+                WHERE owner=NEW.owner AND id=NEW.id AND body=NEW.request;
+            END""")
         db.execute("""CREATE INDEX IF NOT EXISTS ready ON tasks(owner)
                       WHERE automatic!=0 AND status='ready'""")
         db.execute("""CREATE INDEX IF NOT EXISTS children ON events(owner,parent)

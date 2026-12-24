@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 
 import 'admin.dart';
 import 'binding_page.dart';
+import 'cache.dart';
+import 'inbox.dart';
 import 'conversation.dart';
 import 'identity.dart';
 import 'session.dart';
@@ -80,6 +82,51 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> cacheSettings() async {
+    final selection = await showModalBottomSheet<int>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const ListTile(
+                title: Text('本地缓存'),
+                subtitle: Text(
+                  '按消息最后变化时间保留，最多每个联系人或房间 100 条。只清理手机副本，保留节点历史、已读标记和绑定。',
+                ),
+              ),
+              for (final days in retentionOptions)
+                ListTile(
+                  title: Text(days == 0 ? '不保存消息到手机' : '保留 $days 天'),
+                  trailing: workspace.retention == days
+                      ? const Icon(Icons.check, color: teal)
+                      : null,
+                  onTap: () => Navigator.pop(context, days),
+                ),
+              ListTile(
+                leading: const Icon(Icons.delete_outline),
+                title: const Text('立即清理本地缓存'),
+                onTap: () => Navigator.pop(context, -1),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!mounted || selection == null) return;
+    try {
+      await workspace.cachePolicy(
+        selection < 0 ? workspace.retention : selection,
+        clear: selection < 0,
+      );
+      if (mounted) notice(context, selection < 0 ? '已清理手机缓存' : '已更新缓存期限');
+    } catch (_) {
+      if (mounted) notice(context, '无法更新本地缓存，请重试');
+    }
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: workspace,
@@ -142,6 +189,22 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                         ..._chats(sessions)
                       else ...[
                         for (final s in sessions) _NodeCard(s, () => forget(s)),
+                        Card(
+                          child: ListTile(
+                            leading: const Icon(
+                              Icons.storage_rounded,
+                              color: teal,
+                            ),
+                            title: const Text('本地缓存'),
+                            subtitle: Text(
+                              workspace.retention == 0
+                                  ? '不保存消息到手机'
+                                  : '加密保存 ${workspace.retention} 天',
+                            ),
+                            trailing: const Icon(Icons.chevron_right),
+                            onTap: cacheSettings,
+                          ),
+                        ),
                         OutlinedButton.icon(
                           onPressed: bind,
                           icon: const Icon(Icons.add),
@@ -180,72 +243,57 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   );
 
   List<Widget> _desk(List<NodeSession> sessions) {
-    final entries = <(NodeSession, String, Json)>[];
-    final attention = <(NodeSession, String, Json)>[];
-    for (final s in sessions) {
-      for (final item in s.history.entries) {
-        final replied = item.value.events
-            .where((e) => e['sender'] == s.address)
-            .map((e) => e['replyTo'])
-            .toSet();
-        for (final event in item.value.events) {
-          final record = (s, item.key, event);
-          final kind = event['kind'];
-          if (kind == 'question' &&
-                  event['sender'] != s.address &&
-                  !replied.contains(event['eventId']) ||
-              kind == 'blocked' ||
-              [
-                'rejected',
-                'expired',
-                'unknown',
-                'revoked',
-              ].contains(event['delivery'])) {
-            attention.add(record);
-          } else if (kind != 'message') {
-            entries.add(record);
-          }
-        }
-      }
-    }
-    List<Widget> tiles(List<(NodeSession, String, Json)> items) {
-      items.sort(
-        (a, b) => (b.$3['createdAt'] as int).compareTo(a.$3['createdAt']),
-      );
-      return [for (final (s, p, e) in items.take(30)) _Activity(s, p, e)];
-    }
+    final inbox = Inbox(sessions);
+    List<Widget> tiles(List<Activity> items) => [
+      for (final (s, p, e) in items.take(10)) _Activity(s, p, e),
+    ];
 
     final online = sessions.where((s) => s.online).length;
     return [
       _Summary(
         online: online,
         total: sessions.length,
-        attention: attention.length,
+        attention: inbox.pending,
         onTap: () => setState(() => tab = 2),
       ),
       if (online < sessions.length)
         const Text('离线身份仅显示上次同步内容，连接状态见「节点」。', style: TextStyle(color: amber)),
-      for (final s in sessions)
-        if (s.online && s.pairing['status'] == 'confirm')
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.person_add_alt, color: teal),
-              title: Text('${s.pairing["peer"]} 请求建立联系'),
-              subtitle: Text('${s.label} · 查看申请'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => openAdmin(context, s),
-            ),
+      for (final s in inbox.approvals)
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.person_add_alt, color: teal),
+            title: Text('${s.pairing["peer"]} 请求建立联系'),
+            subtitle: Text('${s.label} · 查看申请'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => openAdmin(context, s),
           ),
-      if (attention.isNotEmpty) ...[const Section('需要核对'), ...tiles(attention)],
-      const Section('最近协作'),
-      if (entries.isEmpty)
-        const Hint(
-          Icons.inbox_outlined,
-          '暂无协作动态',
-          '在「会话」中选择联系人发送消息，或发起有明确能力名的任务。',
-        )
-      else
-        ...tiles(entries),
+        ),
+      if (inbox.attention.isNotEmpty || inbox.unread.isNotEmpty)
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                '${inbox.attention.length + inbox.unread.length} 项未读',
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+            ),
+            TextButton.icon(
+              onPressed: inbox.markAll,
+              icon: const Icon(Icons.done_all, size: 18),
+              label: const Text('全部已读'),
+            ),
+          ],
+        ),
+      if (inbox.attention.isNotEmpty) ...[
+        const Section('需要核对'),
+        ...tiles(inbox.attention),
+      ],
+      if (inbox.unread.isNotEmpty) ...[
+        const Section('未读动态'),
+        ...tiles(inbox.unread),
+      ],
+      if (inbox.pending == 0 && inbox.unread.isEmpty)
+        const Hint(Icons.done_all, '已全部处理', '历史消息和任务可在「会话」中查看。'),
     ];
   }
 
@@ -391,7 +439,7 @@ class _Summary extends StatelessWidget {
             ),
             const SizedBox(height: 6),
             const Text(
-              '根据已同步的追问、阻塞与投递异常汇总',
+              '待确认的申请、未读追问与异常',
               style: TextStyle(color: Colors.white70, fontSize: 13),
             ),
           ],
@@ -445,7 +493,10 @@ class _Activity extends StatelessWidget {
           ),
         ),
         trailing: const Icon(Icons.chevron_right),
-        onTap: () => openConversation(context, session, peer, focus: event),
+        onTap: () {
+          session.markRead(peer, [event]);
+          openConversation(context, session, peer, focus: event);
+        },
       ),
     );
   }

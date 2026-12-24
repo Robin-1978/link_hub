@@ -67,6 +67,7 @@ class AutoChannel implements Channel {
           !const {
             Wire.syncSnapshot,
             Wire.messageList,
+            Wire.messageSync,
             Wire.caseGet,
             Wire.threadList,
           }.contains(method)) {

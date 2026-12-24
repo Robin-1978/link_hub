@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import 'cache.dart';
 import 'identity.dart';
 import 'session.dart';
 
@@ -14,9 +15,14 @@ class Workspace extends ChangeNotifier {
   bool loading = true;
   String? warning;
   bool _disposed = false;
+  int retention = 30;
 
   NodeSession _add(Device device) {
-    final session = NodeSession(device, onApproved: save);
+    final session = NodeSession(
+      device,
+      onApproved: save,
+      cache: DeviceCache(storage, device.id, days: retention),
+    );
     sessions.add(session);
     session.addListener(notifyListeners);
     return session;
@@ -25,8 +31,10 @@ class Workspace extends ChangeNotifier {
   Future<void> load() async {
     warning = null;
     try {
-      final records = await storage.readAll();
+      final records = Map<String, String>.of(await storage.readAll());
       if (_disposed) return;
+      final days = int.tryParse(records[retentionKey] ?? '');
+      if (retentionOptions.contains(days)) retention = days!;
       for (final record in records.entries.where(
         (e) => e.key.startsWith(_prefix),
       )) {
@@ -37,7 +45,10 @@ class Workspace extends ChangeNotifier {
           }
           if (sessions.any((s) => s.device.id == device.id)) continue;
           final session = _add(device);
-          if (!device.pending) unawaited(session.start());
+          if (!device.pending) {
+            await session.restore(records);
+            if (!_disposed) unawaited(session.start());
+          }
         } catch (_) {
           warning = '部分设备记录无法读取，请在所属节点核对授权';
         }
@@ -70,6 +81,7 @@ class Workspace extends ChangeNotifier {
   }
 
   Future<void> forget(NodeSession session) async {
+    await session.cache!.clear(forget: true);
     await storage.delete(key: '$_prefix${session.device.id}');
     if (_disposed) return;
     sessions.remove(session);
@@ -77,8 +89,21 @@ class Workspace extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> cachePolicy(int days, {bool clear = false}) async {
+    if (!retentionOptions.contains(days)) throw const LinkError('无效的缓存期限');
+    await storage.write(key: retentionKey, value: days.toString());
+    retention = days;
+    for (final session in sessions.toList()) {
+      await session.configureCache(days, clear: clear);
+    }
+    if (!_disposed) notifyListeners();
+  }
+
   Future<void> refresh() async {
     if (warning != null) await load();
+    for (final session in sessions.toList()) {
+      await session.expireCache();
+    }
     await Future.wait([
       for (final s in sessions)
         if (!s.device.pending) s.refresh(),

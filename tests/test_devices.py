@@ -186,18 +186,26 @@ async def test_direct_device_survives_relay_loss_and_honors_revocation(site, mon
                 await wait(lambda: direct.ws.done)
 
 
-async def test_device_direct_fallback_and_certificate_scope(site, monkeypatch):
+async def test_device_direct_certificate_scope(site, monkeypatch):
     monkeypatch.setattr("aioice.ice.get_host_addresses", lambda **_: ["127.0.0.1"])
     async with running(site) as (node, owner):
-        ticket, token, ident = await bind(site, node, owner)
+        ticket, token, _ = await bind(site, node, owner)
         async with attach(site, ticket, token, "phone") as relay:
             bad = await call(relay, "device.offer", sdp="m=video 5004 RTP/AVP 96")
             assert bad["error"]["code"] == -32602
+        async with attach(site, ticket, token, "phone") as relay:
             with pytest.raises((ssl.SSLError, EOFError, ConnectionError)):
                 async with direct_device(site, ticket, relay, "tablet") as wrong:
                     await call(wrong, "events.subscribe")
             assert not node.devices.direct
             assert (await call(relay, "sync.snapshot"))["result"]["self"] == "east/robin"
+
+
+async def test_device_direct_fallback(site, monkeypatch):
+    monkeypatch.setattr("aioice.ice.get_host_addresses", lambda **_: ["127.0.0.1"])
+    async with running(site) as (node, owner):
+        ticket, token, ident = await bind(site, node, owner)
+        async with attach(site, ticket, token, "phone") as relay:
             async with direct_device(site, ticket, relay) as direct:
                 assert not (await call(direct, "events.subscribe"))["result"]["writable"]
                 assert node.devices.direct == {ident}
@@ -365,11 +373,69 @@ async def test_device_receives_receipt_only_changes(site):
                 channel, "message.send", to=peer, text="ping", clientRequestId="ack"
             )
             await call(channel, "events.subscribe")
+            initial = (await call(channel, "message.sync", peer=peer))["result"]
+            assert initial["entries"][0]["event"]["delivery"] == "queued"
             seq, _ = node.store.pending("tablet")
             node.store.ack(seq, True)
             assert (await asyncio.wait_for(channel.read(), 2))["method"] == "sync.changed"
+            delta = (await call(channel, "message.sync", peer=peer, after=initial["cursor"]))[
+                "result"
+            ]
+            (changed,) = delta["entries"]
+            assert changed["seq"] == initial["entries"][0]["seq"] == seq
+            assert changed["event"]["delivery"] == "delivered"
+            assert delta["cursor"] > initial["cursor"] and not delta["more"]
             page = (await call(channel, "message.list", peer=peer))["result"]
             assert page["events"][0]["delivery"] == "delivered"
+    async with running(site) as (_, _owner):
+        async with attach(site, ticket, token, "phone") as channel:
+            page = (await call(channel, "message.sync", peer=peer, after=delta["cursor"]))["result"]
+            assert page["entries"] == [] and page["cursor"] == delta["cursor"]
+
+
+async def test_device_sync_pagination_task_updates_and_revoked_contact(site):
+    async with running(site) as (node, owner):
+        await post(owner, "local", name="robin", other="bot")
+        await post(owner, "contact", name="bot", address="east/robin", allowed=["review"])
+        ticket, token, _ = await bind(site, node, owner, admin=True)
+        async with attach(site, ticket, token, "phone") as channel:
+
+            def sync(**params):
+                return call(channel, "message.sync", asIdentity="bot", peer="east/robin", **params)
+
+            initial = (await call(channel, "events.subscribe"))["result"]
+            assert not (await sync())["result"]["entries"]
+            for i in range(3):
+                await post(owner, "send", name="robin", to="east/bot", text=f"line {i}")
+            task = await post(
+                owner, "send", name="robin", to="east/bot", text="check", capability="review"
+            )
+            await wait(lambda: len(node.store.recent("east/bot", "east/robin")) == 4)
+            latest = (await sync(limit=2))["result"]
+            assert latest["nextBefore"] and not latest["more"]
+            assert [e["event"]["text"] for e in latest["entries"]] == ["line 2", "check"]
+            first = (await sync(after=0, limit=2))["result"]
+            second = (await sync(after=first["cursor"], limit=2))["result"]
+            assert first["more"] and not second["more"]
+            assert second["entries"] == latest["entries"]
+            await post(
+                owner,
+                "task",
+                name="bot",
+                taskId=task["eventId"],
+                version=1,
+                action="complete",
+                text="ok",
+            )
+            changed = (await sync(after=second["cursor"]))["result"]
+            assert any(
+                e["event"].get("task", {}).get("status") == "completed" for e in changed["entries"]
+            )
+            assert not any(e["event"]["text"].startswith("line ") for e in changed["entries"])
+            await post(owner, "contact", name="bot", address="east/robin", allowed=None)
+            assert (await sync())["error"]["code"] == -32602
+            new = (await call(channel, "sync.snapshot"))["result"]
+            assert new["sync"]["scope"] != initial["sync"]["scope"]
 
 
 async def test_only_one_device_binding_needed_to_delegate_to_another_node(site):

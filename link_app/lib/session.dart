@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
+import 'cache.dart';
 import 'channel.dart';
 import 'direct.dart';
 import 'identity.dart';
@@ -36,7 +37,18 @@ class History {
 }
 
 class NodeSession extends ChangeNotifier {
-  NodeSession(this.device, {this.connect = connectAuto, this.onApproved});
+  NodeSession(
+    this.device, {
+    this.connect = connectAuto,
+    this.onApproved,
+    this.cache,
+  });
+  final DeviceCache? cache;
+  Json? _ownerSnapshot;
+  Json? get _identity => _selected == null
+      ? _ownerSnapshot
+      : identities.where((i) => i['self'] == address).firstOrNull;
+  int _cacheGeneration = 0;
   Device device;
   final Future<Channel> Function(Device) connect;
   final Future<void> Function(Device)? onApproved;
@@ -80,6 +92,63 @@ class NodeSession extends ChangeNotifier {
   bool _syncing = false;
   bool _changed = false;
   int _attempt = 0;
+
+  Future<void> restore(Map<String, String> records) async {
+    final local = cache!;
+    await local.restore(records);
+    if (_disposed) return;
+    // Cached contacts only enable offline reading. Never restore admin rights.
+    for (final chat in local.chats.values.where((c) => c.actor == address)) {
+      if (chat.peer.startsWith('#')) {
+        rooms.add(chat.peer.substring(1));
+      } else {
+        peers.add({
+          'address': chat.peer,
+          'connected': false,
+          'path': 'offline',
+          'allowedIncomingTasks': <String>[],
+        });
+      }
+      history[chat.peer] = History(chat.messages, chat.before);
+      supportsThreads = true;
+    }
+    _notify();
+  }
+
+  Future<void> configureCache(int days, {bool clear = false}) async {
+    final local = cache!;
+    _cacheGeneration++;
+    local.days = days;
+    if (clear || days == 0) {
+      await local.clear();
+      if (!online) history.clear();
+    } else {
+      await expireCache();
+    }
+    _notify();
+  }
+
+  Future<void> expireCache() async {
+    final local = cache;
+    if (local == null) return;
+    await local.trim();
+    for (final chat in local.chats.values.where((c) => c.actor == address)) {
+      history[chat.peer] = History(chat.messages, chat.before);
+    }
+    _notify();
+  }
+
+  bool seen(String peer, Json event) =>
+      cache?.seen(address, peer, event) ?? false;
+  void markRead(String peer, Iterable<Json> events) {
+    final saved = cache?.mark(address, peer, events);
+    if (saved == null) return;
+    _notify();
+    saved.catchError((Object _) {
+      status = '无法保存已读状态';
+      _notify();
+    });
+  }
 
   void _notify() {
     if (!_disposed) notifyListeners();
@@ -153,15 +222,16 @@ class NodeSession extends ChangeNotifier {
     }
     writable = snapshot['writable'] == true && device.endpoint.writable;
     supportsThreads = snapshot['threads'] == true;
+    _ownerSnapshot = snapshot;
     admin = device.endpoint.admin ? snapshot['admin'] as Json? : null;
     if (device.endpoint.admin && admin == null) {
       throw const LinkError('节点未确认管理员绑定，请检查授权');
     }
-    _setContacts(
-      _selected == null
-          ? snapshot
-          : identities.firstWhere((i) => i['self'] == address),
-    );
+    if (_identity == null) {
+      _selected = null;
+      history.clear();
+    }
+    _setContacts(_identity!);
   }
 
   void _setContacts(Json identity) {
@@ -223,10 +293,67 @@ class NodeSession extends ChangeNotifier {
         }
         final targets = conversations;
         final identity = address;
+        final local = cache;
+        final generation = _cacheGeneration;
+        final sync = _identity?['sync'] as Json?;
+        if (local != null) {
+          if (local.chats.values.any(
+            (c) =>
+                c.actor == identity &&
+                (c.scope != sync?['scope'] ||
+                    (c.cursor ?? 0) > (sync?['revision'] as int? ?? 0)),
+          )) {
+            history.clear();
+          }
+          await local.prune({
+            for (final i in [_ownerSnapshot!, ...identities])
+              if (i['sync'] is Json)
+                i['self'] as String: i['sync']['scope'] as String,
+          });
+        }
+        if (_channel != channel || identity != address) continue;
         for (var i = 0; i < targets.length; i += 4) {
           if (identity != address) break;
           await Future.wait(
             targets.skip(i).take(4).map((peer) async {
+              if (local != null && sync != null) {
+                final key = (identity, peer);
+                final chat = local.chats.putIfAbsent(
+                  key,
+                  () => CachedChat(identity, peer, sync['scope']),
+                );
+                if (chat.cursor != null && chat.cursor! > sync['revision']) {
+                  await local.reset(chat);
+                }
+                while (chat.cursor != sync['revision']) {
+                  final page = await channel.call(Wire.messageSync, {
+                    ..._scope,
+                    'peer': peer,
+                    'after': ?chat.cursor,
+                  });
+                  if (_channel != channel ||
+                      identity != address ||
+                      generation != _cacheGeneration) {
+                    return;
+                  }
+                  if (page['more'] == true &&
+                      (page['cursor'] as int) <= (chat.cursor ?? -1)) {
+                    throw const LinkError('同步游标未推进');
+                  }
+                  await local.merge(chat, page);
+                  if (page['more'] != true) break;
+                }
+                if (_channel != channel ||
+                    identity != address ||
+                    generation != _cacheGeneration) {
+                  return;
+                }
+                history[peer] = History(
+                  chat.messages,
+                  chat.before,
+                ).refreshed(history[peer]);
+                return;
+              }
               final page = History.read(
                 await channel.call(Wire.messageList, {..._scope, 'peer': peer}),
               );
@@ -270,14 +397,21 @@ class NodeSession extends ChangeNotifier {
   Future<Json> listThreads(String peer, {int? before}) =>
       _read(Wire.threadList, {'peer': peer, 'before': ?before});
 
-  Future<History> readThread(String peer, String id, {int? before}) async =>
-      History.read(
-        await _read(Wire.messageList, {
-          'peer': peer,
-          'threadId': id,
-          'before': ?before,
-        }),
-      );
+  Future<History> readThread(String peer, String id, {int? before}) async {
+    if (before == null && _identity?['sync'] != null && cache != null) {
+      final page = history[peer];
+      final matched =
+          page?.events.where((e) => e['threadId'] == id).toList() ?? [];
+      if (matched.isNotEmpty) return History(matched, page?.before);
+    }
+    return History.read(
+      await _read(Wire.messageList, {
+        'peer': peer,
+        'threadId': id,
+        'before': ?before,
+      }),
+    );
+  }
 
   Future<Json> readCase(String caseId, int cursor) =>
       _read(Wire.caseGet, {'caseId': caseId, 'cursor': cursor});

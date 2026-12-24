@@ -387,11 +387,37 @@ class Store:
         page = self._events(owner, 0, threadId, None, limit, conversation, before)
         return {"events": page["events"][::-1], "nextBefore": page["nextCursor"] or None}
 
-    def _events(self, owner, cursor, threadId, caseId, limit, conversation=None, before=None):
+    def device_revision(self, owner):
+        return self.db.execute(
+            "SELECT coalesce(max(revision),0) FROM device_changes WHERE owner=?", (owner,)
+        ).fetchone()[0]
+
+    def device_changes(self, owner, conversation, limit, after=None):
+        return self._events(owner, 0, None, None, limit, conversation, sync=True, after=after)
+
+    def _events(
+        self,
+        owner,
+        cursor,
+        threadId,
+        caseId,
+        limit,
+        conversation=None,
+        before=None,
+        *,
+        sync=False,
+        after=None,
+    ):
         sql = """SELECT seq,body,state,t.status,t.version,t.checkpoint FROM events e
                  LEFT JOIN tasks t ON e.owner=t.owner AND e.id=t.id AND e.body=t.request
                  WHERE e.owner=? AND seq>?"""
         params = [owner, cursor]
+        if sync:
+            sql = """SELECT e.seq,e.body,e.state,t.status,t.version,t.checkpoint,d.revision,d.changed
+                     FROM device_changes d JOIN events e ON e.seq=d.event_seq
+                     LEFT JOIN tasks t ON e.owner=t.owner AND e.id=t.id AND e.body=t.request
+                     WHERE d.owner=? AND d.revision>?"""
+            params = [owner, after or 0]
         if threadId:
             sql += " AND thread=?"
             params.append(threadId)
@@ -416,10 +442,14 @@ class Store:
         elif not threadId and not caseId:
             sql += " AND state='received'"
         items = []
-        for row in self.db.execute(
-            sql + (" ORDER BY seq DESC LIMIT ?" if conversation else " ORDER BY seq LIMIT ?"),
-            (*params, min(50, max(1, limit))),
-        ):
+        delta = sync and after is not None
+        order = "d.revision" if delta else "seq DESC" if conversation else "seq"
+        limit = min(50, max(1, limit))
+        rows = self.db.execute(
+            sql + f" ORDER BY {order} LIMIT ?", (*params, limit + int(sync))
+        ).fetchall()
+        more = sync and len(rows) > limit
+        for row in rows[:limit]:
             e = Event.model_validate_json(row["body"])
             peer = e.sender if owner == e.to else e.to
             cursor = row["seq"]
@@ -435,7 +465,19 @@ class Store:
                     "status": row["status"],
                     "checkpoint": row["checkpoint"],
                 }
+            if sync:
+                item = {"seq": cursor, "changedAt": row["changed"], "event": item}
             items.append(item)
+        if sync:
+            # Advance even when the page only contains invisible room members.
+            return {
+                "entries": items if delta else items[::-1],
+                "cursor": rows[limit - 1]["revision"]
+                if delta and more
+                else self.device_revision(owner),
+                "more": bool(delta and more),
+                "nextBefore": cursor if not delta and more else None,
+            }
         return {"events": items, "nextCursor": cursor}
 
     def task(self, owner, taskId):
