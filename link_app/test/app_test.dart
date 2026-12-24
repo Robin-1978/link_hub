@@ -12,6 +12,7 @@ import 'package:link_app/channel.dart';
 import 'package:link_app/chats.dart';
 import 'package:link_app/conversation.dart';
 import 'package:link_app/direct.dart';
+import 'package:link_app/development.dart';
 import 'package:link_app/identity.dart';
 import 'package:link_app/main.dart';
 import 'package:link_app/session.dart';
@@ -69,6 +70,40 @@ class FakeNode implements Channel {
   Future<Json> call(String method, [Json params = const {}]) async {
     methods.add(method);
     switch (method) {
+      case Wire.developmentList:
+        return {
+          'items': <Json>[
+            if (params['project'] == null)
+              {
+                'id': 'project',
+                'title': 'robot',
+                'updatedAt': 1700000000,
+                'count': 1,
+              }
+            else
+              {'id': 'thread', 'title': '修复导航', 'updatedAt': 1700000000},
+          ],
+          'more': false,
+        };
+      case Wire.developmentFolders:
+        return {
+          'title': 'ws',
+          'parent': 'root',
+          'items': <Json>[],
+          'more': false,
+        };
+      case Wire.developmentOpen:
+      case Wire.developmentCreate:
+        writes.add(params);
+        admin!['development'] = <Json>[
+          {
+            'agent': 'project-a',
+            'provider': 'opencode',
+            'id': 'active',
+            'title': '当前开发',
+          },
+        ];
+        return {'state': 'opened', 'share': 'active'};
       case Wire.developmentRead:
         return {
           'state': prompt == null ? 'running' : 'waiting',
@@ -185,6 +220,96 @@ NodeSession createSession(FakeNode fake, {bool admin = false}) {
 }
 
 void main() {
+  for (final mode in ['resume', 'create', 'folder']) {
+    testWidgets('project-a keeps OpenCode on the same card and can $mode', (
+      tester,
+    ) async {
+      final fake = FakeNode()
+        ..admin = {
+          'identities': <Json>[
+            {
+              'name': 'project-a',
+              'self': 'east/project-a',
+              'human': false,
+              'provider': 'opencode',
+              'rooms': <String>[],
+              'peers': <Json>[],
+            },
+          ],
+          'developmentSources': <Json>[
+            {
+              'id': 'oc',
+              'provider': 'opencode',
+              'agent': 'project-a',
+              'workspace': true,
+            },
+          ],
+          'development': <Json>[
+            {
+              'id': 'old',
+              'provider': 'opencode',
+              'agent': 'project-a',
+              'title': 'old',
+            },
+          ],
+        };
+      final node = createSession(fake, admin: true);
+      await node.start();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: linkTheme(),
+          home: Scaffold(body: ListView(children: agentCards(node))),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(Card), findsOneWidget);
+      expect(find.text('project-a'), findsOneWidget);
+      expect(find.text('聊天'), findsOneWidget);
+      expect(fake.methods, isNot(contains(Wire.developmentList)));
+      Future<void> tap(String name) async {
+        await tester.tap(find.text(name));
+        await tester.pumpAndSettle();
+      }
+
+      await tap('继续开发');
+      if (mode == 'folder') {
+        await tap('打开其他目录');
+        await tap('新建文件夹和会话');
+        await tester.enterText(
+          find.widgetWithText(TextField, '新文件夹名称'),
+          '../bad',
+        );
+        await tap('发送并开始');
+        expect(fake.writes, isEmpty);
+        await tester.enterText(
+          find.widgetWithText(TextField, '新文件夹名称'),
+          'robot',
+        );
+      } else {
+        await tap('robot');
+        await tap(mode == 'resume' ? '修复导航' : '新建会话');
+      }
+      if (mode != 'resume') {
+        await tester.enterText(
+          find.widgetWithText(TextField, '第一条指令'),
+          'start',
+        );
+        await tap('发送并开始');
+      }
+      expect(find.text('当前开发'), findsOneWidget);
+      expect(fake.writes.single, {
+        'source': 'oc',
+        'project': mode == 'folder' ? 'root' : 'project',
+        if (mode == 'resume') 'session': 'thread',
+        if (mode == 'folder') 'folder': 'robot',
+        if (mode != 'resume') ...{
+          'clientRequestId': isNotEmpty,
+          'text': 'start',
+        },
+      });
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
   testWidgets('cross-project trust is directional and can be revoked', (
     tester,
   ) async {
@@ -226,9 +351,7 @@ void main() {
   });
 
   for (final provider in ['codex', 'opencode']) {
-    testWidgets('one card for $provider, prompt, queue and revoke', (
-      tester,
-    ) async {
+    testWidgets('$provider prompt, queue and revoke', (tester) async {
       final permission = provider == 'codex';
       final project = <String, dynamic>{
         'provider': provider,
@@ -270,13 +393,9 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: linkTheme(),
-          home: Scaffold(body: ListView(children: agentCards(session))),
+          home: DevelopmentPage(session, project),
         ),
       );
-      await tester.pumpAndSettle();
-      expect(find.text('聊天'), findsOneWidget);
-      expect(find.text('robin'), findsNothing);
-      await tester.tap(find.text('继续开发'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('查看'));
       await tester.pumpAndSettle();

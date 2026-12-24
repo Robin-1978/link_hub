@@ -1,11 +1,47 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "definitions": {
+    "Source": {
+      "type": "object", "additionalProperties": false, "required": ["id", "agent", "provider"],
+      "properties": {
+        "workspace": {"type": "boolean"},
+        "id": {"$ref": "../../../common/v1/types.json#/definitions/ID"},
+        "agent": {"$ref": "../../../common/v1/types.json#/definitions/Name"},
+        "provider": {"enum": ["codex", "opencode"]}
+      }
+    },
+    "Catalog": {
+      "type": "object", "additionalProperties": false, "required": ["items", "more"],
+      "properties": {
+        "parent": {"$ref": "../../../common/v1/types.json#/definitions/ID"},
+        "title": {"type": "string", "minLength": 1, "maxLength": 80},
+        "more": {"type": "boolean"},
+        "items": {"type": "array", "maxItems": 80, "items": {
+          "type": "object", "additionalProperties": false, "required": ["id", "title", "updatedAt"],
+          "properties": {
+            "id": {"$ref": "../../../common/v1/types.json#/definitions/ID"},
+            "title": {"type": "string", "minLength": 1, "maxLength": 80},
+            "updatedAt": {"type": "integer", "minimum": 0},
+            "count": {"type": "integer", "minimum": 0}
+          }
+        }}
+      }
+    },
+    "Selection": {
+      "type": "object", "additionalProperties": false, "required": ["state"],
+      "properties": {
+        "state": {"enum": ["opened", "unknown", "offline"]},
+        "share": {"$ref": "../../../common/v1/types.json#/definitions/ID"}
+      },
+      "if": {"properties": {"state": {"const": "opened"}}},
+      "then": {"required": ["share"]}
+    },
     "Share": {
       "type": "object", "additionalProperties": false, "required": ["id", "provider", "title"],
       "properties": {
         "id": {"$ref": "../../../common/v1/types.json#/definitions/ID"},
         "provider": {"enum": ["codex", "opencode"]},
+        "agent": {"$ref": "../../../common/v1/types.json#/definitions/Name"},
         "pending": {"$ref": "../../../common/v1/types.json#/definitions/ID"},
         "title": {"type": "string", "minLength": 1, "maxLength": 80}
       }
@@ -32,7 +68,7 @@
         "prompt": {"$ref": "#/definitions/Prompt"},
         "messages": {"type": "array", "maxItems": 24, "items": {
           "type": "object", "additionalProperties": false, "required": ["role", "text"],
-          "properties": {"role": {"enum": ["user", "assistant"]}, "text": {"$ref": "../../../common/v1/types.json#/definitions/Text"}}
+          "properties": {"role": {"enum": ["user", "assistant", "progress", "tool"]}, "text": {"$ref": "../../../common/v1/types.json#/definitions/Text"}}
         }}
       }
     },

@@ -10,6 +10,7 @@ import 'inbox.dart';
 import 'conversation.dart';
 import 'chats.dart';
 import 'development.dart';
+import 'project_prompt.dart';
 import 'identity.dart';
 import 'session.dart';
 import 'ui.dart';
@@ -255,18 +256,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     return [
       for (final (s, route) in inbox.collaborations)
         CollaborationCard(s, route),
-      for (final (s, share) in inbox.requests)
-        Card(
-          child: ListTile(
-            leading: const Icon(Icons.front_hand_outlined, color: amber),
-            title: Text('${agentName(share["provider"])} 等你确认'),
-            subtitle: Text('${s.label} · ${share["title"]}'),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => DevelopmentPage(s, share)),
-            ),
-          ),
-        ),
+      for (final (s, share) in inbox.requests) _ProjectRequestCard(s, share),
       if (agents.isNotEmpty) ...[
         ...agents,
       ] else if (sessions.any((s) => s.online))
@@ -326,6 +316,52 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   List<Widget> _chats(List<NodeSession> sessions) => [
     for (final s in sessions) ...[ChatHeader(s), ...recentChats(s)],
   ];
+}
+
+class _ProjectRequestCard extends StatefulWidget {
+  const _ProjectRequestCard(this.node, this.share);
+  final NodeSession node;
+  final Json share;
+
+  @override
+  State<_ProjectRequestCard> createState() => _ProjectRequestCardState();
+}
+
+class _ProjectRequestCardState extends State<_ProjectRequestCard> {
+  bool loading = false;
+
+  Future<void> open() async {
+    if (loading) return;
+    setState(() => loading = true);
+    try {
+      final result = await widget.node.project(widget.share['id']);
+      final prompt = result['prompt'] as Json?;
+      if (!mounted) return;
+      if (prompt == null) {
+        notice(context, '请求已经处理或连接已断开');
+      } else {
+        await showProjectPrompt(context, widget.node, widget.share, prompt);
+      }
+    } catch (_) {
+      if (mounted) notice(context, '无法读取请求，请稍后重试');
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Card(
+    child: ListTile(
+      leading: const Icon(Icons.front_hand_outlined, color: amber),
+      title: Text('${agentName(widget.share["provider"])} 等你确认'),
+      subtitle: Text('${widget.node.label} · ${widget.share["title"]}'),
+      trailing: FilledButton.tonal(
+        onPressed: loading ? null : open,
+        child: Text(loading ? '读取中' : '处理'),
+      ),
+      onTap: loading ? null : open,
+    ),
+  );
 }
 
 class _Welcome extends StatelessWidget {

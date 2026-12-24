@@ -192,6 +192,13 @@ async def test_device_wire_contract(site, monkeypatch):
         return {"state": "queued"}
 
     monkeypatch.setattr("link_node.projects.dispatch", project)
+
+    async def catalog(self, query):
+        if isinstance(query, (rpc.DevelopmentList, rpc.DevelopmentFolders)):
+            return {"items": [], "more": False}
+        return {"state": "opened", "share": "s1"}
+
+    monkeypatch.setattr("link_node.catalog.Catalog.dispatch", catalog)
     contract = Contract("device")
     async with client.running(site) as (node, owner):
         await client.post(owner, "local", name="robin", other="bot")
@@ -204,6 +211,17 @@ async def test_device_wire_contract(site, monkeypatch):
             )
             await client.call(channel, "sync.snapshot")
             await client.call(channel, "events.subscribe")
+            await client.call(channel, "development.list", source="b1")
+            await client.call(channel, "development.folders", source="b1")
+            await client.call(channel, "development.open", source="b1", project="p1", session="n1")
+            await client.call(
+                channel,
+                "development.create",
+                source="b1",
+                project="p1",
+                text="test",
+                clientRequestId="c1",
+            )
             await client.call(channel, "development.read", share="s1")
             await client.call(
                 channel, "development.send", share="s1", text="Run tests", clientRequestId="d1"

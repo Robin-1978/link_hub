@@ -177,11 +177,28 @@ def opencode_prompt(client, kind, item):
 
 
 class Requests:
-    """Watch only locally shared sessions. Never persist native prompts, answers or commands."""
+    """Watch recently opened sessions. Never persist native prompts, answers or commands."""
 
     def __init__(self, node):
         self.node = node
         self.pending = {}
+        self.clients = {}
+        self.ready = {}
+        self.jobs = {}
+        self.revision = 0
+        self._pending_ids = ()
+
+    def update_revision(self):
+        current = tuple(
+            sorted(
+                (share, prompt.data["id"])
+                for share, prompts in self.pending.items()
+                for prompt in prompts.values()
+            )
+        )
+        if current != self._pending_ids:
+            self._pending_ids = current
+            self.revision += 1
 
     def get(self, share):
         return next(iter(self.pending.get(share, {}).values()), None)
@@ -215,6 +232,8 @@ class Requests:
             try:
                 async with PROVIDERS[grant["provider"]](grant).connect() as client:
                     items = self.pending[share] = {}
+                    self.clients[share] = client
+                    self.ready[share] = getattr(client, "ready", asyncio.Event())
                     await client.watch(items)
             except (
                 ValueError,
@@ -228,20 +247,37 @@ class Requests:
                 pass
             finally:
                 self.pending.pop(share, None)
+                self.clients.pop(share, None)
+                self.ready.pop(share, None)
             await asyncio.sleep(8)
 
+    async def ensure(self, grant):
+        from .project_adapters import PROVIDERS
+
+        if not hasattr(PROVIDERS[grant["provider"]], "watch"):
+            return None
+        share = grant["id"]
+        if share not in self.jobs:
+            self.jobs[share] = asyncio.create_task(self.watch(grant))
+        ready = self.ready.get(share)
+        if ready:
+            try:
+                await asyncio.wait_for(ready.wait(), 3)
+            except asyncio.TimeoutError:
+                return None
+        return self.clients.get(share)
+
     async def run(self):
-        jobs = {}
+        jobs = self.jobs
         try:
             while True:
                 grants = {
                     row["id"]: row
                     for row in self.node.store.db.execute(
-                        """SELECT s.* FROM project_shares s JOIN devices d ON d.id=s.device
+                        """SELECT s.* FROM development_grants s JOIN devices d ON d.id=s.device
                         WHERE d.admin=1 AND d.writable=1"""
                     )
-                    if row["device"] in self.node.devices.online
-                    or (row["provider"] == "codex" and row["id"] in jobs)
+                    if row["id"] in jobs
                 }
                 for key in jobs.keys() - grants.keys():
                     job = jobs.pop(key)
@@ -249,8 +285,10 @@ class Requests:
                     await asyncio.gather(job, return_exceptions=True)
                 for key in grants.keys() - jobs.keys():
                     jobs[key] = asyncio.create_task(self.watch(grants[key]))
+                self.update_revision()
                 await asyncio.sleep(1)
         finally:
             for job in jobs.values():
                 job.cancel()
             await asyncio.gather(*jobs.values(), return_exceptions=True)
+            self.jobs.clear()

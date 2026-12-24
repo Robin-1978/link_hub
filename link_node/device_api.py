@@ -4,7 +4,8 @@ import hashlib
 import json
 
 from . import _protocol as rpc
-from . import projects
+from . import development, projects
+from .catalog import Catalog
 from .config import DEFAULT_STUN
 from .model import Model
 
@@ -28,10 +29,13 @@ class Session:
         self.address = f"{node.cfg.nodeId}/{self.name}"
         self.subscribed = False
         self.previous = None
+        self.catalog = None
 
     def identity(self, name):
         view = self.node.management.identity(name)
         cfg = self.node.cfg
+        if self.admin and (kind := development.provider(cfg.agents[name])):
+            view["provider"] = kind
         store = self.node.store
         source = store.db.execute("SELECT id FROM sync_source").fetchone()[0]
         # Discard stale device cursors after database replacement or ACL changes.
@@ -61,16 +65,19 @@ class Session:
                 if routes := self.node.store.collaborations.list():
                     view["admin"]["collaborations"] = routes
                 granted = projects.shares(self.node.store.db, self.binding["id"])
+                view["admin"]["developmentSources"] = development.sources(
+                    self.node.store.db, self.binding["id"]
+                )
                 for share in granted:
                     if prompt := self.node.requests.get(share["id"]):
                         share["pending"] = prompt.data["id"]
                 if granted:
                     view["admin"]["development"] = granted
-            return self.node.store.db.total_changes, view
+            return (self.node.store.db.total_changes, self.node.requests.revision), view
         row = self.node.store.db.execute(
             "SELECT revision FROM revisions WHERE owner=?", (self.address,)
         ).fetchone()
-        return (row[0] if row else 0, self.identity(self.name))
+        return ((row[0] if row else 0, self.node.requests.revision), self.identity(self.name))
 
     def actor(self, name):
         if name is None:
@@ -82,17 +89,29 @@ class Session:
     async def dispatch(self, request):
         method, args = request.method, request.params
         management = self.node.management
-        development = {
+        operations = {
+            rpc.DEVELOPMENT_LIST: rpc.DevelopmentList,
+            rpc.DEVELOPMENT_FOLDERS: rpc.DevelopmentFolders,
+            rpc.DEVELOPMENT_OPEN: rpc.DevelopmentOpen,
+            rpc.DEVELOPMENT_CREATE: rpc.DevelopmentCreate,
             rpc.DEVELOPMENT_READ: rpc.DevelopmentRead,
             rpc.DEVELOPMENT_SEND: rpc.DevelopmentSend,
             rpc.DEVELOPMENT_REPLY: rpc.DevelopmentReply,
         }
-        if method in development:
+        if method in operations:
             if not self.admin or not self.binding["writable"]:
                 raise PermissionError()
-            return await projects.dispatch(
-                self.node, self.binding["id"], development[method].model_validate(args)
-            )
+            query = operations[method].model_validate(args)
+            if hasattr(query, "share"):
+                return await projects.dispatch(self.node, self.binding["id"], query)
+            if self.catalog is None:
+                self.catalog = Catalog(self.node, self.binding["id"])
+            try:
+                return await self.catalog.dispatch(query)
+            except PermissionError:
+                raise
+            except (RuntimeError, *projects.UNAVAILABLE):
+                raise ValueError("native client unavailable") from None
         if method == rpc.ADMIN_ACTION:
             if not self.admin or not self.binding["writable"]:
                 raise PermissionError()

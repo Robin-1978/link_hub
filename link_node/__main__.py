@@ -16,7 +16,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from . import owner_cli, projects
+from . import owner_cli
 from .adapters import ACP_COMMANDS, adapter_command
 from .config import Config, Hub, Runner, initialize
 from .devices import Devices
@@ -114,9 +114,7 @@ class Node:
                 line = await asyncio.wait_for(reader.readline(), 10)
                 req = json.loads(line)
                 if hmac.compare_digest(self.owner_key, req["token"]):
-                    if req["method"] in projects.LOCAL:
-                        value = await projects.local(self.store.db, req["method"], req["params"])
-                    elif req["method"] not in owner_cli.OPERATIONS:
+                    if req["method"] not in owner_cli.OPERATIONS:
                         raise ValueError("unknown local operation")
                     else:
                         value = await self.management.local_action(
@@ -248,15 +246,14 @@ def main():
         command.add_argument("home", type=Path)
         if name == "revoke-app":
             command.add_argument("device_id")
-        elif name == "share-session":
-            command.add_argument("provider", choices=["codex", "opencode"])
-            command.add_argument("session")
-            command.add_argument("--project", type=Path, default=Path.cwd())
-            command.add_argument("--title")
+        elif name in {"enable-development", "disable-development"}:
             command.add_argument("--device")
-            command.add_argument("--executable")
-        elif name == "unshare-session":
-            command.add_argument("share")
+            if name == "enable-development":
+                command.add_argument(
+                    "--workspace",
+                    type=Path,
+                    help="also allow opening and creating folders under this directory",
+                )
     recover = commands.add_parser("recover", help="release a reviewed blocked task while offline")
     recover.add_argument("home", type=Path)
     recover.add_argument("agent")

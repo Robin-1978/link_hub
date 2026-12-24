@@ -2,18 +2,17 @@
 
 import asyncio
 import json
-import sys
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 
 import pytest
 
 from link_node import _protocol as rpc
-from link_node import contacts, projects
+from link_node import contacts, development, projects
 from link_node.__main__ import Node
-from link_node.config import Hub, initialize
+from link_node.config import Hub, Runner, initialize
 from link_node.device_api import Session
-from link_node.project_adapters import Codex, OpenCode
+from link_node.project_adapters import Codex, Entry, OpenCode
 from link_node.project_requests import Prompt, codex_prompt, opencode_prompt
 from test_devices import enable_chat_runner
 
@@ -54,12 +53,65 @@ def test_only_new_contacts_get_chat_and_never_task_access(machine, tmp_path):
 
 
 @pytest.fixture
+def client(machine, monkeypatch, tmp_path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    folder = workspace / "robot"
+    folder.mkdir()
+    (workspace / ".hidden").mkdir()
+    executable = tmp_path / "opencode-cli.exe"
+    executable.touch()
+    machine.cfg.agents["bot"].runner = Runner(kind="acp", argv=[str(executable), "acp"])
+    calls = []
+
+    class Fake:
+        def __init__(self, grant):
+            self.grant = grant
+
+        @asynccontextmanager
+        async def connect(self):
+            yield self
+
+        async def entries(self):
+            yield Entry(str(folder), "ses_private", "机器人", 100)
+            yield Entry(str(machine.home), "ses_node", "private", 101)
+            yield Entry(str(folder / "missing"), "ses_missing", "missing", 100)
+            for n in range(81):
+                yield Entry(str(folder), f"ses_other{n}", f"topic {n}", n)
+
+        async def verify(self):
+            assert self.grant["directory"] == str(folder)
+            return "idle"
+
+        async def start(self, text, key, check):
+            check()
+            calls.append((self.grant["directory"], text))
+            if text == "lost":
+                raise OSError()
+            return f"ses_new{len(calls)}"
+
+    monkeypatch.setitem(projects.PROVIDERS, "opencode", Fake)
+    data = dict(device="phone", workspace=str(workspace))
+    for _ in range(2):
+        assert machine.management.owner_action("enable-development", json.dumps(data).encode()) == {
+            "providers": ["opencode"]
+        }
+    phone = device(machine, "phone")
+    (source,) = phone.version()[1]["admin"]["developmentSources"]
+    assert source["agent"] == "bot" and source["workspace"] is True
+    return phone, source["id"], calls, workspace
+
+
+@pytest.fixture
 async def shared(machine, monkeypatch):
     calls = []
 
     class Fake:
         def __init__(self, grant):
-            assert grant["native"] == "native123"
+            assert grant["native"] in (None, "native123")
+
+        async def entries(self):
+            yield Entry(str(machine.home.parent), "native123", "My project", 100)
 
         @asynccontextmanager
         async def connect(self):
@@ -79,20 +131,29 @@ async def shared(machine, monkeypatch):
             return "queued"
 
     monkeypatch.setitem(projects.PROVIDERS, "codex", Fake)
-    db = machine.store.db
-    params = dict(
-        provider="codex",
-        native="native123",
-        title="My project",
-        directory=str(machine.home),
-        executable=sys.executable,
-    )
+    machine.cfg.agents["bot"].runner = Runner(kind="acp", adapter="codex")
+    monkeypatch.setattr(development, "native_client", lambda *_: "codex")
     with pytest.raises(ValueError):
-        await projects.local(db, "share-session", params)
-    params["device"] = "phone"
-    result = await projects.local(db, "share-session", params)
-    assert await projects.local(db, "share-session", params) == result
-    return result["id"], calls
+        development.configure(machine, None, True)
+    development.configure(machine, "phone", True)
+    phone = device(machine, "phone")
+    source = phone.version()[1]["admin"]["developmentSources"][0]["id"]
+
+    async def run(method, **params):
+        return await phone.dispatch(
+            rpc.Request(
+                jsonrpc="2.0",
+                id="req",
+                method="development." + method,
+                params=dict(source=source, **params),
+            )
+        )
+
+    project = (await run("list"))["items"][0]["id"]
+    session = (await run("list", project=project))["items"][0]["id"]
+    result = await run("open", project=project, session=session)
+    assert await run("open", project=project, session=session) == result
+    return result["share"], calls
 
 
 def device(node, ident):
@@ -107,7 +168,7 @@ async def test_scope_receipts_and_revocation(machine, shared, remove_binding):
     phone = device(machine, "phone")
     other = device(machine, "other")
     assert phone.version()[1]["admin"]["development"] == [
-        dict(id=share, provider="codex", title="My project")
+        dict(id=share, agent="bot", provider="codex", title="My project")
     ]
     assert "development" not in other.version()[1]["admin"]
     req = rpc.Request(
@@ -131,7 +192,7 @@ async def test_scope_receipts_and_revocation(machine, shared, remove_binding):
         if remove_binding:
             db.execute("DELETE FROM devices WHERE id='phone'")
         else:
-            await projects.local(db, "unshare-session", {"share": share})
+            development.configure(machine, "phone", False)
         assert not db.execute("SELECT 1 FROM project_receipts").fetchone()
     with pytest.raises(PermissionError):
         await phone.dispatch(req)
@@ -260,7 +321,7 @@ async def test_opencode_stale_decision_and_choice_mapping():
         opencode_prompt(client, "form", item)
 
 
-async def test_codex_queue_does_not_steer_or_forward_old_history():
+async def test_codex_queue_does_not_steer_and_only_returns_visible_text():
     client = Codex(dict(native="native", since=2000))
     calls = []
 
@@ -280,7 +341,7 @@ async def test_codex_queue_does_not_steer_or_forward_old_history():
         }
 
     client.rpc = rpc_call
-    assert await client.read("running") == ("running", [("assistant", "2")])
+    assert await client.read("running") == ("running", [("assistant", "1"), ("assistant", "2")])
     assert await client.send("running", "next", "id", lambda: None) == "queued"
     assert calls == ["thread/turns/list", "thread/queue/add"]
 
@@ -299,3 +360,112 @@ async def test_opencode_disconnect_before_submit(machine, shared):
     answer = rpc.DevelopmentReply(share=share, prompt=prompt.data["id"], decision="deny")
     assert await projects.dispatch(machine, "phone", answer) == {"state": "unknown"}
     assert not calls
+
+
+def browse(source, operation="list", **params):
+    return rpc.Request(
+        jsonrpc="2.0",
+        id="1",
+        method="development." + operation,
+        params=dict(source=source, **params),
+    )
+
+
+async def test_discovery_and_authority(machine, client):
+    phone, source, calls, workspace = client
+    assert "developmentSources" not in phone.identity("owner")
+    other = device(machine, "other")
+    with pytest.raises(PermissionError):
+        await other.dispatch(browse(source))
+    with pytest.raises(ValueError):
+        await phone.dispatch(
+            rpc.Request(
+                jsonrpc="2.0",
+                id="1",
+                method="admin.action",
+                params=dict(operation="enable-development", data={}),
+            )
+        )
+    with pytest.raises(ValueError):
+        await phone.dispatch(browse(source, directory=str(workspace)))
+    page = await phone.dispatch(browse(source))
+    (project,) = page["items"]
+    assert project["title"] == "robot" and project["count"] == 82
+    pid = project["id"]
+    page = await phone.dispatch(browse(source, project=pid))
+    assert len(page["items"]) == 80 and page["more"]
+    assert "ses_private" not in json.dumps(page) and str(workspace) not in json.dumps(page)
+    tail = await phone.dispatch(browse(source, project=pid, offset=80))
+    assert len(tail["items"]) == 2 and not tail["more"]
+    with pytest.raises(ValueError):
+        await phone.dispatch(browse(source, "open", project=pid, session="ses_private"))
+    for row in page["items"][:6]:
+        result = await phone.dispatch(browse(source, "open", project=pid, session=row["id"]))
+        assert result["state"] == "opened"
+    assert len(phone.version()[1]["admin"]["development"]) == 4
+    assert not calls
+    development.configure(machine, "phone", False)
+    with pytest.raises(PermissionError):
+        await phone.dispatch(browse(source))
+    assert not machine.store.db.execute("SELECT 1 FROM development_sessions").fetchone()
+
+
+async def test_workspace_and_unique_first_turn(machine, client):
+    phone, source, calls, workspace = client
+    folders = await phone.dispatch(browse(source, "folders"))
+    (robot,) = folders["items"]
+    assert robot["title"] == "robot"
+    sub = await phone.dispatch(browse(source, "folders", parent=robot["id"]))
+    assert sub["items"] == []
+
+    def create(parent="root", text="test", key="request", **extra):
+        return browse(source, "create", project=parent, text=text, clientRequestId=key, **extra)
+
+    for name in ("../x", "x/y", r"x\y", "C:root", ".hidden", "CON", "robot", "x.", "file:stream"):
+        with pytest.raises(ValueError):
+            await phone.dispatch(create(folders["parent"], folder=name))
+    assert not calls
+    req = create(folders["parent"], folder="new-项目")
+    result = await phone.dispatch(req)
+    assert result["state"] == "opened" and (workspace / "new-项目").is_dir()
+    assert await device(machine, "phone").dispatch(req) == result
+    assert calls == [(str(workspace / "new-项目"), "test")]
+    with pytest.raises(ValueError):
+        await phone.dispatch(create(folders["parent"], folder="x", text="changed"))
+    assert (await phone.dispatch(create(robot["id"], key="2")))["state"] == "opened"
+    project = (await phone.dispatch(browse(source)))["items"][0]["id"]
+    with pytest.raises(PermissionError):
+        await phone.dispatch(create(project, key="dir", folder="new"))
+    for _ in range(2):
+        assert (await phone.dispatch(create(project, "lost", "3")))["state"] == "unknown"
+    assert len(calls) == 3
+    with machine.store.db as db:
+        db.execute("DELETE FROM devices WHERE id='phone'")
+        for table in ("development_sessions", "development_sources", "project_receipts"):
+            assert not db.execute(f"SELECT * FROM {table}").fetchall()
+
+
+async def test_workspace_rejects_replaced_directories(machine, client, tmp_path):
+    phone, source, calls, workspace = client
+    root = await phone.dispatch(browse(source, "folders"))
+    path = workspace / "robot"
+    path.rename(workspace / "saved")
+    try:
+        path.symlink_to(tmp_path, target_is_directory=True)
+    except OSError:
+        pytest.skip("symlinks unavailable")
+    with pytest.raises(ValueError):
+        await phone.dispatch(
+            browse(
+                source, "create", project=root["items"][0]["id"], text="start", clientRequestId="a"
+            )
+        )
+    assert not calls
+    assert "robot" not in [
+        i["title"] for i in (await phone.dispatch(browse(source, "folders")))["items"]
+    ]
+    development.configure(machine, "phone", True)
+    fresh = phone.version()[1]["admin"]["developmentSources"][0]
+    assert "workspace" not in fresh
+    with pytest.raises(PermissionError):
+        await phone.dispatch(browse(fresh["id"], "folders"))

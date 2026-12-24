@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'identity.dart';
+import 'markup.dart';
 import 'session.dart';
 import 'ui.dart';
 
@@ -147,10 +148,7 @@ class _DecisionState extends State<_Decision> {
                   style: Theme.of(context).textTheme.titleLarge,
                 ),
                 const SizedBox(height: 12),
-                SelectableText(
-                  widget.prompt['detail'],
-                  style: TextStyle(fontFamily: permission ? 'monospace' : null),
-                ),
+                MarkupText(widget.prompt['detail'], dense: permission),
                 for (int i = 0; i < fields.length; i++)
                   question('$i', fields[i]),
                 const SizedBox(height: 20),

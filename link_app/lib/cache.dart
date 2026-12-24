@@ -34,6 +34,8 @@ class CachedChat {
 
 /// Per-binding encrypted rows. The checkpoint is written after the rows so
 /// replaying an interrupted batch is an upsert, never a skipped delivery.
+/// Displayable native progress kept on the phone for the selected development
+/// session. Native session context remains owned by Codex or OpenCode.
 class DeviceCache {
   DeviceCache(this.storage, this.id, {this.days = 30, DateTime Function()? now})
     : _now = now ?? DateTime.now;
@@ -42,8 +44,10 @@ class DeviceCache {
   final DateTime Function() _now;
   int days;
   final chats = <(String, String), CachedChat>{};
+  final developments = <String, Json>{};
   final _seen = <String>{};
   String get _prefix => 'link.cache.$id.';
+  String get _developmentPrefix => '$_prefix.dev.';
   String get _seenKey => 'link.seen.$id';
   String _key(CachedChat chat) =>
       '$_prefix${_digest([chat.actor, chat.peer])}.';
@@ -61,6 +65,77 @@ class DeviceCache {
     e['eventId'],
     if (failedDeliveries.contains(e['delivery'])) e['delivery'],
   ]);
+
+  String _developmentKey(String share) =>
+      '$_developmentPrefix${_digest(share)}';
+
+  Json? development(String share) => developments[share];
+
+  bool _sameMessage(Json a, Json b) =>
+      a['role'] == b['role'] && a['text'] == b['text'];
+
+  List<Json> _mergeDevelopment(List<Json> old, List<Json> incoming) {
+    if (old.isEmpty) return incoming;
+    if (incoming.isEmpty) return old;
+    if (old.length >= incoming.length &&
+        old
+            .sublist(old.length - incoming.length)
+            .asMap()
+            .entries
+            .every((e) => _sameMessage(e.value, incoming[e.key]))) {
+      return old;
+    }
+    final maxOverlap = old.length < incoming.length
+        ? old.length
+        : incoming.length;
+    for (var count = maxOverlap; count > 0; count--) {
+      final start = old.length - count;
+      var matches = true;
+      for (var i = 0; i < count; i++) {
+        if (!_sameMessage(old[start + i], incoming[i])) {
+          matches = false;
+          break;
+        }
+      }
+      if (matches) return [...old, ...incoming.skip(count)];
+    }
+    return [...old, ...incoming];
+  }
+
+  Future<void> mergeDevelopment(String share, Json page) => _enqueue(() async {
+    if (_removed) return;
+    final incoming = [
+      for (final item in (page['messages'] as List? ?? const []).cast<Json>())
+        if (item['role'] is String && item['text'] is String)
+          {'role': item['role'], 'text': item['text']},
+    ];
+    final previous = developments[share];
+    final old = [
+      for (final item
+          in (previous?['messages'] as List? ?? const []).cast<Json>())
+        {'role': item['role'], 'text': item['text']},
+    ];
+    final messages = _mergeDevelopment(old, incoming);
+    while (messages.length > 120) {
+      messages.removeAt(0);
+    }
+    final row = <String, dynamic>{
+      'share': share,
+      'state': page['state'],
+      'changedAt': _now().millisecondsSinceEpoch ~/ 1000,
+      'messages': messages,
+    };
+    developments[share] = row;
+    if (days > 0) {
+      await storage.write(key: _developmentKey(share), value: jsonEncode(row));
+    }
+  });
+
+  bool _developmentExpired(Json row) =>
+      row['changedAt'] is! int ||
+      (row['changedAt'] as int) <
+          _now().subtract(Duration(days: days)).millisecondsSinceEpoch ~/ 1000;
+
   bool seen(String actor, String peer, Json e) =>
       _seen.contains(_readKey(actor, peer, e));
   Future<void>? mark(String actor, String peer, Iterable<Json> events) {
@@ -85,6 +160,34 @@ class DeviceCache {
         _seen.addAll((jsonDecode(value) as List).cast<String>());
       }
       final keep = <String>{};
+      for (final key in records.keys.where(
+        (k) => k.startsWith(_developmentPrefix),
+      )) {
+        try {
+          final row = jsonDecode(records[key]!) as Json;
+          final share = row['share'];
+          if (days == 0 || share is! String || _developmentExpired(row)) {
+            continue;
+          }
+          final messages = [
+            for (final item
+                in (row['messages'] as List? ?? const []).cast<Json>())
+              if (item['role'] is String && item['text'] is String)
+                {'role': item['role'], 'text': item['text']},
+          ];
+          developments[share] = {
+            'share': share,
+            'state': row['state'],
+            'changedAt': row['changedAt'],
+            'messages': messages,
+          };
+          keep.add(key);
+        } on FormatException {
+          // The malformed record is removed with the rest of the stale cache.
+        } on TypeError {
+          // The malformed record is removed with the rest of the stale cache.
+        }
+      }
       for (final key in records.keys.where(
         (k) => k.startsWith(_prefix) && k.endsWith('.meta'),
       )) {
@@ -203,6 +306,13 @@ class DeviceCache {
         );
       }
     }
+    for (final entry in developments.entries.toList()) {
+      final row = entry.value;
+      if (_developmentExpired(row)) {
+        developments.remove(entry.key);
+        await storage.delete(key: _developmentKey(entry.key));
+      }
+    }
   });
 
   Future<void> clear({bool forget = false}) {
@@ -214,6 +324,7 @@ class DeviceCache {
         await storage.delete(key: key);
       }
       chats.clear();
+      developments.clear();
       if (forget) await storage.delete(key: _seenKey);
     });
   }

@@ -24,22 +24,34 @@ def open_database(path):
             id TEXT PRIMARY KEY, owner TEXT NOT NULL, owner_pin BLOB NOT NULL,
             certificate BLOB UNIQUE NOT NULL, slot TEXT UNIQUE NOT NULL,
             writable INTEGER NOT NULL, created INTEGER NOT NULL);
-        CREATE TABLE IF NOT EXISTS project_shares(
-            id TEXT PRIMARY KEY, device TEXT NOT NULL, provider TEXT NOT NULL,
-            title TEXT NOT NULL, directory TEXT NOT NULL, executable TEXT NOT NULL,
-            native TEXT NOT NULL, since INTEGER NOT NULL, UNIQUE(device,provider,native));
         CREATE TABLE IF NOT EXISTS project_receipts(
             share TEXT NOT NULL, request TEXT NOT NULL, digest TEXT NOT NULL,
             state TEXT NOT NULL, PRIMARY KEY(share,request));
+        CREATE TABLE IF NOT EXISTS development_sources(
+            id TEXT PRIMARY KEY, device TEXT NOT NULL, agent TEXT NOT NULL,
+            provider TEXT NOT NULL, executable TEXT NOT NULL, workspace TEXT,
+            UNIQUE(device,provider));
+        CREATE TABLE IF NOT EXISTS development_sessions(
+            id TEXT PRIMARY KEY, source TEXT NOT NULL, title TEXT NOT NULL,
+            directory TEXT NOT NULL, native TEXT NOT NULL, touched INTEGER NOT NULL,
+            UNIQUE(source,native));
+        CREATE VIEW IF NOT EXISTS development_grants AS
+            SELECT a.*,s.device,s.agent,s.provider,s.executable
+            FROM development_sessions a JOIN development_sources s ON a.source=s.id;
+        CREATE TRIGGER IF NOT EXISTS forget_session AFTER DELETE ON development_sessions BEGIN
+            DELETE FROM project_receipts WHERE share=OLD.id;
+        END;
+        CREATE TRIGGER IF NOT EXISTS forget_source AFTER DELETE ON development_sources BEGIN
+            DELETE FROM development_sessions WHERE source=OLD.id;
+            DELETE FROM project_receipts WHERE share=OLD.id;
+        END;
+        CREATE TRIGGER IF NOT EXISTS revoke_sources AFTER DELETE ON devices BEGIN
+            DELETE FROM development_sources WHERE device=OLD.id;
+        END;
         CREATE TABLE IF NOT EXISTS collaborations(
             id TEXT PRIMARY KEY, source TEXT NOT NULL, target TEXT NOT NULL,
             policy TEXT NOT NULL, approved INTEGER NOT NULL DEFAULT 0,
             UNIQUE(source,target));
-        CREATE TRIGGER IF NOT EXISTS revoke_projects AFTER DELETE ON devices BEGIN
-            DELETE FROM project_receipts WHERE share IN
-              (SELECT id FROM project_shares WHERE device=OLD.id);
-            DELETE FROM project_shares WHERE device=OLD.id;
-        END;
         CREATE TABLE IF NOT EXISTS direct_paths(
             peer TEXT PRIMARY KEY, verified INTEGER NOT NULL,
             local_pin BLOB NOT NULL, remote_pin BLOB NOT NULL,

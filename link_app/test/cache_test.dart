@@ -147,6 +147,43 @@ void main() {
     },
   );
 
+  test('development progress is encrypted, incremental and bounded', () async {
+    final local = cache();
+    await local.mergeDevelopment('share-1', {
+      'state': 'running',
+      'messages': [
+        {'role': 'user', 'text': '开始'},
+        {'role': 'tool', 'text': '运行测试'},
+      ],
+    });
+    await local.mergeDevelopment('share-1', {
+      'state': 'idle',
+      'messages': [
+        {'role': 'tool', 'text': '运行测试'},
+        {'role': 'assistant', 'text': '完成'},
+      ],
+    });
+    expect(
+      (local.development('share-1')!['messages'] as List).map((e) => e['text']),
+      ['开始', '运行测试', '完成'],
+    );
+    final restored = cache();
+    await restored.restore(await secure.readAll());
+    expect(restored.development('share-1')!['state'], 'idle');
+    expect((restored.development('share-1')!['messages'] as List).length, 3);
+    final disabled = cache(days: 0);
+    await disabled.mergeDevelopment('share-2', {
+      'state': 'idle',
+      'messages': [
+        {'role': 'assistant', 'text': '不落盘'},
+      ],
+    });
+    expect(
+      (await secure.readAll()).values.any((value) => value.contains('不落盘')),
+      isFalse,
+    );
+  });
+
   test('read items disappear, approvals only leave after a decision', () async {
     final s = session(SyncNode(), cache());
     await s.start();

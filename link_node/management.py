@@ -8,6 +8,7 @@ from cryptography import x509
 from pydantic import Field
 from websockets.exceptions import WebSocketException
 
+from . import development
 from ._protocol import ID, Address, Name, Skill, Text
 from .contacts import add_identity, connect_local, fingerprint, update
 from .model import Model
@@ -74,6 +75,11 @@ class DeviceInvite(Actor):
 
 class Revoke(Model):
     id: ID
+
+
+class Development(Model):
+    device: ID | None = None
+    workspace: str | None = None
 
 
 class Collaboration(Model):
@@ -160,6 +166,10 @@ class Management:
             "devices": node.devices.state(),
             "collaborations": node.store.collaborations.list(),
         }
+        for binding in response["devices"]["bindings"]:
+            binding["development"] = [
+                item["provider"] for item in development.sources(node.store.db, binding["id"])
+            ]
         if name and peer and name in cfg.agents:
             try:
                 if not peer.startswith("#"):
@@ -208,6 +218,8 @@ class Management:
             "device-invite": DeviceInvite,
             "device-decision": Decision,
             "device-revoke": Revoke,
+            "enable-development": Development,
+            "disable-development": Development,
             "identity": NewIdentity,
             "local": Local,
             "invite": Actor,
@@ -228,6 +240,10 @@ class Management:
             return self.app_invite()
         if operation == "app-status":
             return node.devices.state()
+        if operation in {"enable-development", "disable-development"}:
+            return development.configure(
+                node, data.device, operation == "enable-development", data.workspace
+            )
         if operation == "device-invite":
             return node.devices.invite(data.name, data.writable)
         if operation == "device-decision":

@@ -53,6 +53,7 @@
             "preview": {"type": "string", "maxLength": 257}
           }
         }},
+        "developmentSources": {"type": "array", "items": {"$ref": "development.json#/definitions/Source"}},
         "development": {"type": "array", "items": {"$ref": "development.json#/definitions/Share"}},
         "identities": {"type": "array", "items": {
           "type": "object", "additionalProperties": false,
@@ -63,6 +64,7 @@
             "human": {"type": "boolean"},
             "sync": {"$ref": "#/properties/sync"},
             "runner": {"enum": [null, "acp", "json", "codex"]},
+            "provider": {"enum": ["codex", "opencode"]},
             "automatic": {"type": "boolean"},
             "peers": {"$ref": "#/properties/peers"},
             "rooms": {"$ref": "#/properties/rooms"}

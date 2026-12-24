@@ -65,6 +65,57 @@
       "errors": [{"$ref": "#/components/errors/InvalidParams"}]
     },
     {
+      "name": "development.list",
+      "summary": "按最近活动浏览获准的项目，指定项目后列出其中的原生会话。",
+      "paramStructure": "by-name",
+      "params": [
+        {"name": "source", "required": true, "schema": {"$ref": "../../common/v1/types.json#/definitions/ID"}},
+        {"name": "project", "required": false, "schema": {"$ref": "../../common/v1/types.json#/definitions/ID"}},
+        {"name": "offset", "required": false, "schema": {"type": "integer", "minimum": 0, "default": 0}},
+        {"name": "refresh", "required": false, "schema": {"type": "boolean", "default": false}}
+      ],
+      "result": {"name": "catalog", "schema": {"$ref": "schemas/development.json#/definitions/Catalog"}},
+      "errors": [{"$ref": "#/components/errors/InvalidParams"}, {"$ref": "#/components/errors/ReadOnly"}]
+    },
+    {
+      "name": "development.folders",
+      "summary": "列出本机另行授权的工作区或指定子目录的直接下级目录。",
+      "paramStructure": "by-name",
+      "params": [
+        {"name": "source", "required": true, "schema": {"$ref": "../../common/v1/types.json#/definitions/ID"}},
+        {"name": "parent", "required": false, "schema": {"$ref": "../../common/v1/types.json#/definitions/ID"}},
+        {"name": "offset", "required": false, "schema": {"type": "integer", "minimum": 0, "default": 0}}
+      ],
+      "result": {"name": "folders", "schema": {"$ref": "schemas/development.json#/definitions/Catalog"}},
+      "errors": [{"$ref": "#/components/errors/InvalidParams"}, {"$ref": "#/components/errors/ReadOnly"}]
+    },
+    {
+      "name": "development.open",
+      "summary": "核对当前设备、已发现的项目和原生会话，打开最近进度。",
+      "paramStructure": "by-name",
+      "params": [
+        {"name": "source", "required": true, "schema": {"$ref": "../../common/v1/types.json#/definitions/ID"}},
+        {"name": "project", "required": true, "schema": {"$ref": "../../common/v1/types.json#/definitions/ID"}},
+        {"name": "session", "required": true, "schema": {"$ref": "../../common/v1/types.json#/definitions/ID"}}
+      ],
+      "result": {"name": "selection", "schema": {"$ref": "schemas/development.json#/definitions/Selection"}},
+      "errors": [{"$ref": "#/components/errors/InvalidParams"}, {"$ref": "#/components/errors/ReadOnly"}]
+    },
+    {
+      "name": "development.create",
+      "summary": "在已发现的项目内新建会话并提交第一条消息。",
+      "paramStructure": "by-name",
+      "params": [
+        {"name": "source", "required": true, "schema": {"$ref": "../../common/v1/types.json#/definitions/ID"}},
+        {"name": "project", "required": true, "schema": {"$ref": "../../common/v1/types.json#/definitions/ID"}},
+        {"name": "folder", "required": false, "schema": {"type": "string", "minLength": 1, "maxLength": 80}},
+        {"name": "text", "required": true, "schema": {"$ref": "../../common/v1/types.json#/definitions/Text"}},
+        {"name": "clientRequestId", "required": true, "schema": {"$ref": "../../common/v1/types.json#/definitions/ID"}}
+      ],
+      "result": {"name": "selection", "schema": {"$ref": "schemas/development.json#/definitions/Selection"}},
+      "errors": [{"$ref": "#/components/errors/InvalidParams"}, {"$ref": "#/components/errors/ReadOnly"}]
+    },
+    {
       "name": "development.read",
       "summary": "读取本机专门分享给此管理员设备的项目会话状态和最近进度。仅接受分享编号。",
       "paramStructure": "by-name",

@@ -640,6 +640,25 @@ function localChat() {
   });
 }
 const deviceAccess = (item) => item.admin ? "节点管理员" : item.writable ? "收发消息与发起任务" : "只读";
+function developmentAccess(row) {
+  const enabled = row.development.length > 0;
+  openDialog("development", enabled ? "关闭开发项目" : "开放开发项目");
+  info("管理员手机", snapshot.nodeId + "/" + row.owner + " · " + row.id.slice(0, 12));
+  if (enabled) {
+    explain("关闭后，这台手机将无法浏览项目。这不会停止已经提交的操作。");
+  } else {
+    explain("这台手机可以查看本机 Codex 和 OpenCode 的项目、会话和近期对话，使用原生会话的权限继续开发。");
+    explain("如需从手机打开或新建其他目录，填写允许使用的工作区。留空只开放已有项目。");
+  }
+  const workspace = enabled ? null : field("工作区绝对路径（可选）", "例如 D:\\work");
+  action("返回", renderDevices, "");
+  action(enabled ? "确认关闭" : "允许访问", async () => {
+    await modify(enabled ? "disable-development" : "enable-development", {
+      device: row.id, workspace: workspace?.value.trim() || null,
+    });
+    renderDevices();
+  }, enabled ? "danger" : "primary");
+}
 function renderDevices() {
   openDialog("devices", "绑定 App");
   const { bindings, pending: p } = snapshot.devices;
@@ -665,6 +684,11 @@ function renderDevices() {
     const card = el("div", undefined, "binding");
     const title = el("div", snapshot.nodeId + "/" + row.owner + " · " + (route[row.path] || (row.online ? "在线" : "离线")));
     title.append(el("small", deviceAccess(row) + " · " + row.id.slice(0, 12)));
+    if (row.admin && row.writable && row.development) {
+      const enabled = row.development.length > 0;
+      if (enabled) title.append(el("small", row.development.join(" · ")));
+      title.append(button(enabled ? "关闭开发项目" : "开放开发项目", () => developmentAccess(row)));
+    }
     card.append(title, button("撤销", () => {
       openDialog("revoke", "撤销设备授权");
       info("绑定身份", snapshot.nodeId + "/" + row.owner);

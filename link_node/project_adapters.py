@@ -5,11 +5,79 @@ import json
 import os
 import re
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlencode
 
 from websockets.asyncio.client import unix_connect
 
 from .project_requests import codex_prompt, opencode_prompt
+
+
+@dataclass(frozen=True)
+class Entry:
+    directory: str
+    native: str | None
+    title: str | None
+    updated: int
+
+
+def _short(value, limit=6000):
+    text = value if isinstance(value, str) else str(value)
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def codex_display(item):
+    """Map persisted Codex items to safe, readable progress entries."""
+    kind = item.get("type")
+    if kind == "userMessage":
+        text = "\n".join(
+            p.get("text", "") for p in item.get("content", []) if p.get("type") == "text"
+        )
+        return [("user", _short(text))]
+    if kind == "agentMessage":
+        return [("assistant", _short(item.get("text", "")))]
+    if kind == "reasoning":
+        summary = "\n".join(item.get("summary") or [])
+        return [("progress", "思考摘要\n" + _short(summary))] if summary else []
+    if kind == "plan":
+        return [("progress", "计划\n" + _short(item.get("text", "")))]
+    if kind == "commandExecution":
+        command = _short(item.get("command", ""), 240)
+        output = _short(item.get("aggregatedOutput") or "")
+        status = item.get("status")
+        status = status.get("type", "") if isinstance(status, dict) else str(status or "")
+        text = "运行命令\n$ " + command
+        if output:
+            text += "\n\n" + output
+        if status and status not in ("completed", "exited"):
+            text += "\n\n状态：" + status
+        return [("tool", text)]
+    if kind == "fileChange":
+        paths = []
+        for change in item.get("changes") or []:
+            path = change.get("path") or change.get("relativePath") or change.get("kind")
+            if path:
+                paths.append(str(path))
+        return [("tool", "修改文件\n" + _short("\n".join(paths) or "文件变更"))]
+    if kind in {"mcpToolCall", "dynamicToolCall", "collabAgentToolCall"}:
+        name = item.get("tool") or item.get("server") or kind
+        status = item.get("status")
+        if isinstance(status, dict):
+            status = status.get("type") or status.get("status")
+        text = "调用工具\n" + _short(str(name))
+        if status:
+            text += "\n状态：" + str(status)
+        return [("tool", text)]
+    if kind == "webSearch":
+        return [("tool", "搜索\n" + _short(item.get("query", "")))]
+    if kind == "subAgentActivity":
+        return [("progress", "子 Agent 正在工作")]
+    if kind == "sleep":
+        return [("progress", "等待中")]
+    if kind == "contextCompaction":
+        return [("progress", "正在整理上下文")]
+    return []
 
 
 def check_project(grant, directory):
@@ -54,20 +122,47 @@ class Codex:
         self.grant = grant
         self.ident = grant["native"]
         self.serial = 0
-        self.pending = None
+        # A temporary turn can receive an approval before the persistent
+        # watcher is ready. Keep a real mapping so that request handling is
+        # safe in both modes.
+        self.pending = {}
+        self._rpc_pending = {}
+        self._reader_task = None
+        self.ready = asyncio.Event()
 
     async def rpc(self, method, **params):
         self.serial += 1
-        await self.ws.send(json.dumps({"id": self.serial, "method": method, "params": params}))
-        while True:
-            data = json.loads(await self.ws.recv())
-            if "method" in data or data.get("id") != self.serial:
-                if self.pending is not None:
+        ident = self.serial
+        loop = asyncio.get_running_loop()
+        answer = loop.create_future()
+        self._rpc_pending[ident] = answer
+        await self.ws.send(json.dumps({"id": ident, "method": method, "params": params}))
+        try:
+            return await answer
+        finally:
+            self._rpc_pending.pop(ident, None)
+
+    async def _read_loop(self):
+        try:
+            async for raw in self.ws:
+                try:
+                    data = json.loads(raw)
+                except json.JSONDecodeError:
+                    continue
+                ident = data.get("id")
+                if ident in self._rpc_pending and "method" not in data:
+                    answer = self._rpc_pending[ident]
+                    if not answer.done():
+                        if "error" in data:
+                            answer.set_exception(ValueError("Codex rejected the request"))
+                        elif "result" in data:
+                            answer.set_result(data["result"])
+                        else:
+                            answer.set_exception(ValueError("Codex returned an invalid response"))
+                elif "method" in data:
                     self.event(data)
-                continue
-            if "error" in data:
-                raise ValueError("Codex rejected the request")
-            return data["result"]
+        except (asyncio.CancelledError, ConnectionError):
+            pass
 
     @asynccontextmanager
     async def connect(self):
@@ -81,13 +176,62 @@ class Codex:
             close_timeout=0.4,
             max_size=16 * 1024 * 1024,
         ) as self.ws:
+            self._reader_task = asyncio.create_task(self._read_loop())
             await self.rpc(
                 "initialize",
-                clientInfo={"name": "link_node", "title": "Link", "version": "0.13.0"},
+                clientInfo={"name": "link_node", "title": "Link", "version": "0.14.0"},
                 capabilities={"experimentalApi": True},
             )
             await self.ws.send(json.dumps({"method": "initialized"}))
-            yield self
+            try:
+                yield self
+            finally:
+                self._reader_task.cancel()
+                await asyncio.gather(self._reader_task, return_exceptions=True)
+                self._reader_task = None
+
+    async def entries(self):
+        cursor = None
+        while True:
+            page = await self.rpc(
+                "thread/list",
+                useStateDbOnly=True,
+                archived=False,
+                limit=100,
+                cursor=cursor,
+                sortKey="updated_at",
+                sourceKinds=["cli", "vscode", "appServer"],
+            )
+            for item in page["data"]:
+                if any(
+                    item.get(k)
+                    for k in ("archived", "ephemeral", "parentThreadId", "attachedToThreadId")
+                ):
+                    continue
+                if item.get("canAcceptDirectInput") is False:
+                    continue
+                # Unnamed threads can have private prompts in preview. Never use those as titles.
+                yield Entry(item["cwd"], item["id"], item.get("name"), item["updatedAt"])
+            after = page.get("nextCursor")
+            if not after or after == cursor:
+                break
+            cursor = after
+
+    async def start(self, text, key, check):
+        check()
+        info = (await self.rpc("thread/start", cwd=self.grant["directory"], ephemeral=False))[
+            "thread"
+        ]
+        check_project(self.grant, info["cwd"])
+        check()
+        # A fresh thread isn't resumable until the first turn. Use the same connection.
+        await self.rpc(
+            "turn/start",
+            threadId=info["id"],
+            input=[{"type": "text", "text": text}],
+            clientUserMessageId=key,
+        )
+        return info["id"]
 
     async def verify(self):
         info = (await self.rpc("thread/read", threadId=self.ident, includeTurns=False))["thread"]
@@ -105,9 +249,10 @@ class Codex:
         if params.get("threadId") != self.ident:
             return
         if message["method"] == "serverRequest/resolved":
-            self.pending.pop(params["requestId"], None)
+            if self.pending is not None:
+                self.pending.pop(params["requestId"], None)
         elif message["method"] == "turn/completed":
-            for key, prompt in list(self.pending.items()):
+            for key, prompt in list((self.pending or {}).items()):
                 if prompt.turn == params["turn"]["id"]:
                     del self.pending[key]
         elif "id" in message:
@@ -129,10 +274,10 @@ class Codex:
             check_project(self.grant, info["cwd"])
             if info["id"] != self.ident:
                 raise ValueError("unexpected session")
+            self.ready.set()
 
         await asyncio.wait_for(subscribe(), 12)
-        async for raw in self.ws:
-            self.event(json.loads(raw))
+        await asyncio.Future()
 
     async def read(self, state):
         page = await self.rpc(
@@ -144,14 +289,8 @@ class Codex:
         )
         entries = []
         for turn in reversed(page["data"]):
-            if (turn.get("startedAt") or 0) * 1000 < self.grant["since"]:
-                continue
             for item in turn.get("items", []):
-                if item["type"] == "userMessage":
-                    text = "\n".join(p["text"] for p in item["content"] if p["type"] == "text")
-                    entries.append(("user", text))
-                elif item["type"] == "agentMessage":
-                    entries.append(("assistant", item["text"]))
+                entries.extend(codex_display(item))
         if state == "idle" and page["data"] and page["data"][0].get("status") == "failed":
             state = "failed"
         return state, entries
@@ -183,9 +322,10 @@ class OpenCode:
     def __init__(self, grant):
         self.grant = grant
         self.ident = grant["native"]
-        if not re.fullmatch(r"ses_[A-Za-z0-9_-]+", self.ident):
+        if self.ident is not None and not re.fullmatch(r"ses_[A-Za-z0-9_-]+", self.ident):
             raise ValueError("invalid OpenCode session")
-        self.path = "/api/session/" + self.ident
+        self.path = "/api/session/" + self.ident if self.ident else None
+        self.ready = asyncio.Event()
 
     @asynccontextmanager
     async def connect(self):
@@ -198,6 +338,41 @@ class OpenCode:
         return await cli(
             self.grant, "api", "POST", path, "--data", json.dumps(data, ensure_ascii=False)
         )
+
+    async def entries(self):
+        for project in await cli(self.grant, "api", "GET", "/api/project"):
+            if project.get("canonical"):
+                yield Entry(
+                    project["canonical"],
+                    None,
+                    None,
+                    (project.get("time", {}).get("updated") or 0) // 1000,
+                )
+        query = {"limit": 100, "order": "desc", "parentID": "null", "archived": "false"}
+        while True:
+            page = await cli(self.grant, "api", "GET", "/api/session?" + urlencode(query))
+            for item in page["data"]:
+                if item.get("parentID") or item["time"].get("archived"):
+                    continue
+                yield Entry(
+                    item["location"]["directory"],
+                    item["id"],
+                    item.get("title"),
+                    item["time"]["updated"] // 1000,
+                )
+            after = (page.get("cursor") or {}).get("next")
+            if not page["data"] or not after or after == query.get("cursor"):
+                break
+            query = {"cursor": after, "limit": 100}
+
+    async def start(self, text, key, check):
+        check()
+        data = await self.post("/api/session", {"location": {"directory": self.grant["directory"]}})
+        native = data["data"]["id"]
+        session = OpenCode(dict(self.grant, native=native))
+        await session.verify_project()
+        await session.send("idle", text, key, check)
+        return native
 
     async def watch(self, items):
         async def poll():
@@ -215,6 +390,7 @@ class OpenCode:
                         current[key] = prompt
             items.clear()
             items.update(current)
+            self.ready.set()
 
         while True:
             await asyncio.wait_for(poll(), 12)
@@ -235,19 +411,46 @@ class OpenCode:
         items = await self.get(self.path + "/message?limit=24&order=desc")
         entries = []
         for item in reversed(items):
-            if item["time"]["created"] < self.grant["since"]:
-                continue
             if item["type"] == "user":
                 entries.append(("user", item["text"]))
             elif item["type"] == "assistant":
-                entries.append(
-                    (
-                        "assistant",
-                        "\n".join(p["text"] for p in item["content"] if p["type"] == "text"),
-                    )
-                )
+                for part in item.get("content", []):
+                    if part["type"] == "text":
+                        entries.append(("assistant", _short(part.get("text", ""))))
+                    elif part["type"] == "reasoning":
+                        entries.append(
+                            ("progress", "思考摘要\n" + _short(part.get("text", "") or "正在分析"))
+                        )
+                    elif part["type"] == "tool":
+                        state_info = part.get("state") or {}
+                        status = state_info.get("status", "")
+                        text = "调用工具\n" + _short(part.get("name", "工具"))
+                        if status:
+                            text += "\n状态：" + str(status)
+                        if status == "completed":
+                            output = state_info.get("content") or []
+                            values = [
+                                p.get("text", "")
+                                for p in output
+                                if isinstance(p, dict) and p.get("type") == "text"
+                            ]
+                            if values:
+                                text += "\n\n" + _short("\n".join(values))
+                        entries.append(("tool", text))
                 if item.get("error"):
                     state = "failed"
+            elif item["type"] == "shell":
+                text = "运行命令\n$ " + _short(item.get("command", ""), 240)
+                output = item.get("output") or {}
+                if output.get("output"):
+                    text += "\n\n" + _short(output["output"])
+                if item.get("status") and item["status"] not in ("exited",):
+                    text += "\n状态：" + item["status"]
+                entries.append(("tool", text))
+            elif item["type"] == "compaction":
+                entries.append(("progress", "正在整理上下文\n" + _short(item.get("summary", ""))))
+            elif item["type"] in {"system", "synthetic", "skill"} and item.get("text"):
+                entries.append(("progress", _short(item["text"])))
         if state == "running" and await self.get(self.path + "/permission"):
             state = "waiting"
         return state, entries

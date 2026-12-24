@@ -14,6 +14,22 @@
   },
   "exchanges": [
     {
+      "request": {"jsonrpc": "2.0", "id": "folders", "method": "development.folders", "params": {"source": "b1"}},
+      "response": {"jsonrpc": "2.0", "id": "folders", "result": {"title": "ws", "parent": "w1", "items": [], "more": false}}
+    },
+    {
+      "request": {"jsonrpc": "2.0", "id": "list", "method": "development.list", "params": {"source": "b1", "project": "p1", "offset": 0, "refresh": false}},
+      "response": {"jsonrpc": "2.0", "id": "list", "result": {"items": [{"id": "n1", "title": "Network", "updatedAt": 1800000000}], "more": false}}
+    },
+    {
+      "request": {"jsonrpc": "2.0", "id": "open", "method": "development.open", "params": {"source": "b1", "project": "p1", "session": "n1"}},
+      "response": {"jsonrpc": "2.0", "id": "open", "result": {"state": "opened", "share": "s1"}}
+    },
+    {
+      "request": {"jsonrpc": "2.0", "id": "create", "method": "development.create", "params": {"source": "b1", "project": "p1", "text": "Run tests", "clientRequestId": "j1"}},
+      "response": {"jsonrpc": "2.0", "id": "create", "result": {"state": "opened", "share": "s2"}}
+    },
+    {
       "request": {"jsonrpc": "2.0", "id": "d3", "method": "development.reply", "params": {"share": "s1", "prompt": "p1", "decision": "deny"}},
       "response": {"jsonrpc": "2.0", "id": "d3", "result": {"state": "accepted"}}
     },

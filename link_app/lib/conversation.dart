@@ -267,10 +267,20 @@ class _ConversationState extends State<Conversation> {
           threadId: threadId,
           reply: reply,
         );
+        // The send acknowledgement only confirms receipt by the Node. Pull
+        // the new event before returning to the conversation list so its
+        // preview and session count are current even if the change
+        // notification arrives a moment later.
+        if (node.online) await node.refresh();
       }
       if (member) node.keepDraft(peer, threadId, null);
       if (!mounted || !member) return;
       message.clear();
+      // A successful send leaves the input focused on some Android IMEs even
+      // after the keyboard has been dismissed. Clear that focus so the next
+      // system Back action returns to the conversation list instead of being
+      // consumed by the hidden editor.
+      keyboard.unfocus();
       if (timeline.hasClients) {
         unawaited(
           timeline.animateTo(

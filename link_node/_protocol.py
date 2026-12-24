@@ -20,6 +20,10 @@ DEVICE_BIND = 'device.bind'
 SYNC_SNAPSHOT = 'sync.snapshot'
 EVENTS_SUBSCRIBE = 'events.subscribe'
 DEVICE_OFFER = 'device.offer'
+DEVELOPMENT_LIST = 'development.list'
+DEVELOPMENT_FOLDERS = 'development.folders'
+DEVELOPMENT_OPEN = 'development.open'
+DEVELOPMENT_CREATE = 'development.create'
 DEVELOPMENT_READ = 'development.read'
 DEVELOPMENT_SEND = 'development.send'
 DEVELOPMENT_REPLY = 'development.reply'
@@ -82,6 +86,33 @@ class DeviceBind(Model):
 
 class DeviceOffer(Model):
     sdp: Annotated[str, Field(min_length=1, max_length=32768)]
+
+
+class DevelopmentList(Model):
+    source: ID
+    project: ID = None
+    offset: Annotated[int, Field(ge=0)] = 0
+    refresh: bool = False
+
+
+class DevelopmentFolders(Model):
+    source: ID
+    parent: ID = None
+    offset: Annotated[int, Field(ge=0)] = 0
+
+
+class DevelopmentOpen(Model):
+    source: ID
+    project: ID
+    session: ID
+
+
+class DevelopmentCreate(Model):
+    source: ID
+    project: ID
+    folder: Annotated[str, Field(min_length=1, max_length=80)] = None
+    text: Text
+    clientRequestId: ID
 
 
 class DevelopmentRead(Model):

@@ -1,21 +1,14 @@
-"""Device-specific grants to already existing local sessions, issued only over owner IPC."""
+"""Read and continue native sessions selected by an authorized device."""
 
 import asyncio
 import hashlib
 import json
-import time
-from pathlib import Path
-from typing import Literal
 
-from pydantic import Field
 from websockets.exceptions import WebSocketException
 
-from ._protocol import ID, LIMIT, DevelopmentReply, DevelopmentSend
-from .events import new_id
-from .model import Model
+from ._protocol import LIMIT, DevelopmentReply, DevelopmentSend
 from .project_adapters import PROVIDERS
 
-LOCAL = {"share-session", "unshare-session", "shared-sessions"}
 UNAVAILABLE = (
     OSError,
     ValueError,
@@ -27,20 +20,12 @@ UNAVAILABLE = (
 )
 
 
-class Grant(Model):
-    provider: Literal["codex", "opencode"]
-    native: ID
-    title: str = Field(min_length=1, max_length=80, pattern=r"^[^\x00-\x1f]+$")
-    directory: str
-    executable: str
-    device: ID | None = None
-
-
 def shares(db, device):
     return [
         dict(r)
         for r in db.execute(
-            "SELECT id,provider,title FROM project_shares WHERE device=? ORDER BY since", (device,)
+            "SELECT id,agent,provider,title FROM development_grants WHERE device=? ORDER BY touched DESC",
+            (device,),
         )
     ]
 
@@ -52,66 +37,6 @@ def _device(db, device):
     if device not in ids:
         raise ValueError("请用 apps 查看管理员设备，使用 --device 指定一台手机")
     return device
-
-
-async def local(db, operation, params):
-    if operation == "shared-sessions":
-        return {
-            "shares": [
-                dict(r)
-                for r in db.execute(
-                    "SELECT id,provider,title,device FROM project_shares ORDER BY since"
-                )
-            ]
-        }
-    if operation == "unshare-session":
-        with db:
-            if not db.execute("DELETE FROM project_shares WHERE id=?", (params["share"],)).rowcount:
-                raise ValueError("未找到分享")
-            db.execute("DELETE FROM project_receipts WHERE share=?", (params["share"],))
-        return {"ok": True}
-    if operation != "share-session":
-        raise ValueError("unsupported operation")
-    grant = Grant.model_validate(params).model_dump()
-    device = grant["device"] = _device(db, grant["device"])
-    directory = Path(grant["directory"])
-    executable = Path(grant["executable"])
-    if (
-        not directory.is_absolute()
-        or not directory.is_dir()
-        or not executable.is_absolute()
-        or not executable.is_file()
-    ):
-        raise ValueError("需要本机项目目录和可执行程序")
-    grant["directory"] = str(directory.resolve())
-    try:
-
-        async def probe():
-            async with PROVIDERS[grant["provider"]](grant).connect() as adapter:
-                await adapter.verify()
-
-        await asyncio.wait_for(probe(), 12)
-    except UNAVAILABLE:
-        raise ValueError("无法核对本机开发会话，请检查客户端、会话编号和项目目录") from None
-    _device(db, device)
-    with db:
-        found = db.execute(
-            "SELECT * FROM project_shares WHERE device=:device AND provider=:provider AND native=:native",
-            grant,
-        ).fetchone()
-        if found:
-            if any(found[k] != v for k, v in grant.items()):
-                raise ValueError("请先取消原分享")
-            return {"id": found["id"]}
-        if len(shares(db, device)) >= 32:
-            raise ValueError("请先清理未使用的分享")
-        grant.update(id=new_id(), since=int(time.time() * 1000) + 1)
-        db.execute(
-            """INSERT INTO project_shares(id,device,provider,title,directory,executable,native,since)
-            VALUES(:id,:device,:provider,:title,:directory,:executable,:native,:since)""",
-            grant,
-        )
-    return {"id": grant["id"]}
 
 
 def progress(state, entries):
@@ -136,7 +61,7 @@ async def dispatch(node, device, query):
 
     def check():
         row = db.execute(
-            """SELECT s.* FROM project_shares s JOIN devices d ON d.id=s.device
+            """SELECT s.* FROM development_grants s JOIN devices d ON d.id=s.device
             WHERE s.id=? AND d.id=? AND d.admin=1 AND d.writable=1""",
             (share, device),
         ).fetchone()
@@ -159,40 +84,43 @@ async def dispatch(node, device, query):
             return {"state": found["state"]}
     attempted = False
 
-    async def perform():
+    async def perform(adapter):
         nonlocal attempted
-        async with PROVIDERS[grant["provider"]](grant).connect() as adapter:
-            state = await adapter.verify()
-            if reply:
-                check()
-                return await node.requests.reply(query, check)
-            if not send:
-                result = progress(*await adapter.read(state))
-                check()
-                if prompt := node.requests.get(share):
-                    result.update(state="waiting", prompt=prompt.data)
-                return result
+        state = await adapter.verify()
+        if reply:
             check()
-            # Record uncertainty before submission. Never replay a prompt after a
-            # disconnect, an ambiguous provider response, or a Node restart.
-            with db:
-                if not db.execute(
-                    "INSERT OR IGNORE INTO project_receipts VALUES(?,?,?,'unknown')",
-                    (share, key, digest),
-                ).rowcount:
-                    return {"state": "unknown"}
-            attempted = True
-            result = await adapter.send(state, query.text, key, check)
+            return await node.requests.reply(query, check)
+        if not send:
+            result = progress(*await adapter.read(state))
             check()
-            with db:
-                db.execute(
-                    "UPDATE project_receipts SET state=? WHERE share=? AND request=?",
-                    (result, share, key),
-                )
-            return {"state": result}
+            if prompt := node.requests.get(share):
+                result.update(state="waiting", prompt=prompt.data)
+            return result
+        check()
+        # Record uncertainty before submission. Never replay a prompt after a
+        # disconnect, an ambiguous provider response, or a Node restart.
+        with db:
+            if not db.execute(
+                "INSERT OR IGNORE INTO project_receipts VALUES(?,?,?,'unknown')",
+                (share, key, digest),
+            ).rowcount:
+                return {"state": "unknown"}
+        attempted = True
+        result = await adapter.send(state, query.text, key, check)
+        check()
+        with db:
+            db.execute(
+                "UPDATE project_receipts SET state=? WHERE share=? AND request=?",
+                (result, share, key),
+            )
+        return {"state": result}
 
     try:
-        return await asyncio.wait_for(perform(), 12)
+        client = await node.requests.ensure(grant)
+        if client:
+            return await asyncio.wait_for(perform(client), 12)
+        async with PROVIDERS[grant["provider"]](grant).connect() as adapter:
+            return await asyncio.wait_for(perform(adapter), 12)
     except PermissionError:
         raise
     except UNAVAILABLE:

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'identity.dart';
+import 'markup.dart';
 import 'project_prompt.dart';
 import 'session.dart';
 import 'ui.dart';
@@ -44,6 +45,11 @@ class _DevelopmentState extends State<DevelopmentPage>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     node.addListener(changed);
+    final cached = node.cachedDevelopment(share);
+    if (cached != null) {
+      state = cached['state'] ?? 'idle';
+      entries = (cached['messages'] as List? ?? const []).cast<Json>();
+    }
     refresh();
   }
 
@@ -106,6 +112,7 @@ class _DevelopmentState extends State<DevelopmentPage>
           entries = next;
         }
       });
+      unawaited(node.cacheDevelopment(share, reply));
     } catch (_) {
       if (mounted && ticket == revision) setState(() => state = 'offline');
     } finally {
@@ -238,24 +245,62 @@ class _DevelopmentState extends State<DevelopmentPage>
                             itemBuilder: (context, i) {
                               final e = entries[entries.length - 1 - i];
                               final own = e['role'] == 'user';
+                              final intermediate =
+                                  !own && e['role'] != 'assistant';
+                              final label = e['role'] == 'tool'
+                                  ? '执行过程'
+                                  : e['role'] == 'progress'
+                                  ? '进度'
+                                  : null;
                               return Align(
-                                alignment: own
+                                alignment: intermediate
+                                    ? Alignment.center
+                                    : own
                                     ? Alignment.centerRight
                                     : Alignment.centerLeft,
                                 child: FractionallySizedBox(
-                                  widthFactor: .92,
+                                  widthFactor: intermediate ? 1 : .92,
                                   child: Align(
-                                    alignment: own
+                                    alignment: intermediate
+                                        ? Alignment.center
+                                        : own
                                         ? Alignment.centerRight
                                         : Alignment.centerLeft,
                                     child: Container(
                                       margin: const EdgeInsets.only(bottom: 12),
                                       padding: const EdgeInsets.all(14),
                                       decoration: BoxDecoration(
-                                        color: own ? pale : Colors.white,
+                                        color: intermediate
+                                            ? mist
+                                            : own
+                                            ? pale
+                                            : Colors.white,
                                         borderRadius: BorderRadius.circular(16),
                                       ),
-                                      child: SelectableText(e['text']),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          if (label != null)
+                                            Padding(
+                                              padding: const EdgeInsets.only(
+                                                bottom: 5,
+                                              ),
+                                              child: Text(
+                                                label,
+                                                style: const TextStyle(
+                                                  color: muted,
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                            ),
+                                          MarkupText(
+                                            e['text'],
+                                            dense: intermediate,
+                                          ),
+                                        ],
+                                      ),
                                     ),
                                   ),
                                 ),

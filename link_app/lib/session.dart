@@ -61,6 +61,70 @@ class NodeSession extends ChangeNotifier {
   bool get personal => actor == device.endpoint.owner;
   List<Json> get projects =>
       (admin?['development'] as List?)?.cast<Json>() ?? const [];
+  List<Json> get sources =>
+      (admin?['developmentSources'] as List?)?.cast<Json>() ?? const [];
+
+  bool hasSource(String id) => canSend && sources.any((s) => s['id'] == id);
+
+  Json? cachedDevelopment(String share) => cache?.development(share);
+
+  Future<void> cacheDevelopment(String share, Json page) async {
+    await cache?.mergeDevelopment(share, page);
+  }
+
+  Future<Json> catalog(
+    String source, {
+    String? project,
+    bool folders = false,
+    required int offset,
+    bool refresh = false,
+  }) {
+    if (!hasSource(source)) throw const LinkError('开发项目未连接');
+    return _read(folders ? Wire.developmentFolders : Wire.developmentList, {
+      'source': source,
+      (folders ? 'parent' : 'project'): ?project,
+      'offset': offset,
+      if (!folders && refresh && offset == 0) 'refresh': true,
+    }, project: true);
+  }
+
+  Future<Json> openProject(
+    String source,
+    String project, {
+    String? session,
+    String? folder,
+    String? text,
+    String? request,
+  }) async {
+    if (!hasSource(source)) throw const LinkError('开发项目未连接');
+    final result = await _read(
+      session == null ? Wire.developmentCreate : Wire.developmentOpen,
+      {
+        'source': source,
+        'project': project,
+        'session': ?session,
+        'folder': ?folder,
+        'text': ?text,
+        'clientRequestId': ?request,
+      },
+      project: true,
+    );
+    if (result['state'] == 'unknown') {
+      throw const LinkError('未能确认是否已创建，请刷新会话列表核对，避免重复提交');
+    }
+    if (result['state'] != 'opened') {
+      throw const LinkError('本机客户端暂时无法打开会话，请检查目录和登录状态');
+    }
+    if (!projects.any((s) => s['id'] == result['share'])) {
+      _apply(await _read(Wire.syncSnapshot, {}, project: true));
+      notifyListeners();
+    }
+    return projects.firstWhere(
+      (s) => s['id'] == result['share'],
+      orElse: () => throw const LinkError('会话访问已关闭'),
+    );
+  }
+
   List<Json> get collaborations =>
       (admin?['collaborations'] as List?)?.cast<Json>() ?? const [];
 
@@ -151,6 +215,7 @@ class NodeSession extends ChangeNotifier {
   Timer? _retry;
   bool _disposed = false;
   bool _syncing = false;
+  Future<void>? _syncFuture;
   bool _changed = false;
   int _attempt = 0;
 
@@ -351,8 +416,20 @@ class NodeSession extends ChangeNotifier {
 
   // Coalesce notifications. A receipt can change without introducing a new ID.
   Future<void> _sync(Channel channel, {bool initial = false}) async {
-    if (_syncing) return;
+    if (_syncing) {
+      _changed = true;
+      return _syncFuture ?? Future<void>.value();
+    }
     _syncing = true;
+    late final Future<void> future;
+    future = _syncImpl(channel, initial: initial).whenComplete(() {
+      if (identical(_syncFuture, future)) _syncFuture = null;
+    });
+    _syncFuture = future;
+    return future;
+  }
+
+  Future<void> _syncImpl(Channel channel, {required bool initial}) async {
     try {
       do {
         final snapshotNeeded = !initial || _changed;
