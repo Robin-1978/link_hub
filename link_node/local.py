@@ -6,6 +6,7 @@ import json
 import os
 import ssl
 import tempfile
+import time
 from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 
@@ -40,16 +41,23 @@ def save(path: Path, data: bytes):
 
 
 @contextmanager
-def node_lock(home):
+def node_lock(home, *, settle=0.5):
     with (home / "node.lock").open("a+b") as lock:
         if os.name == "nt":
+            # A terminated venv launcher may exit just before its interpreter
+            # releases the byte lock. Only acquire when Windows grants it.
             lock.seek(0)
-            try:
-                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
-            except OSError as exc:
-                if exc.errno not in (errno.EACCES, errno.EAGAIN):
-                    raise
-                raise BlockingIOError("node is already running") from exc
+            deadline = time.monotonic() + settle
+            while True:
+                try:
+                    msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError as exc:
+                    if exc.errno not in (errno.EACCES, errno.EAGAIN):
+                        raise
+                    if time.monotonic() >= deadline:
+                        raise BlockingIOError("node is already running") from exc
+                    time.sleep(0.025)
         else:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         # Closing this handle releases the lock, including on process termination.
@@ -61,7 +69,7 @@ def console_ready(home):
         return False
     # A forced stop can leave both the endpoint and URL behind.
     try:
-        with node_lock(home):
+        with node_lock(home, settle=0):
             return False
     except BlockingIOError:
         return (home / "node.sock").exists()

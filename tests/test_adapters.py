@@ -2,14 +2,19 @@
 
 import json
 import sys
+from contextlib import AsyncExitStack, closing
 from pathlib import Path
 
 import pytest
+from mcp import Client, StdioServerParameters, stdio_client
 
+from examples.demo import call
 from link_mcp.adapters import CLIENTS, client_config
-from link_node.__main__ import probe_acp
+from link_node.__main__ import Node, probe_acp
 from link_node.adapters import ACP_COMMANDS
-from link_node.config import Runner
+from link_node.config import Runner, initialize
+from link_node.contacts import connect_local
+from link_node.local import local_server
 
 if sys.version_info >= (3, 11):
     import tomllib
@@ -38,6 +43,27 @@ def test_native_mcp_config(client, tmp_path):
     script, config = server["args"]
     assert Path(script).is_absolute() and Path(script).is_file()
     assert Path(config) == profile
+
+
+async def test_opencode_projects_share_only_the_selected_identity(tmp_path):
+    home = tmp_path / "node"
+    initialize(home, "lab", ["app", "api"], human="owner")
+    node = Node(home)
+    with closing(node.store.db):
+        connect_local(node, "owner", "app")
+        node.store.send("lab/owner", "lab/app", "app only", "message")
+        async with AsyncExitStack() as stack:
+            await stack.enter_async_context(local_server(home, "lab", node.serve_client))
+            for project, agent in [("one", "app"), ("two", "api"), ("three", "app")]:
+                directory = tmp_path / project
+                directory.mkdir()
+                snippet = client_config("opencode", home / f"mcp-{agent}.json")
+                cmd = json.loads(snippet)["mcp"]["servers"]["link"]["command"]
+                params = StdioServerParameters(command=cmd[0], args=cmd[1:], cwd=str(directory))
+                client = await stack.enter_async_context(Client(stdio_client(params)))
+                assert (await call(client, "list_peers"))["self"] == f"lab/{agent}"
+                inbox = (await call(client, "read_inbox"))["events"]
+                assert [e["text"] for e in inbox] == (["app only"] if agent == "app" else [])
 
 
 @pytest.mark.parametrize(
