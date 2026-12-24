@@ -1,5 +1,6 @@
 import asyncio
 import json
+from contextlib import asynccontextmanager
 
 import pytest
 from websockets.asyncio.client import connect
@@ -9,6 +10,7 @@ from link_hub.__main__ import Relay
 from link_node.__main__ import Node
 from link_node.config import Hub, initialize
 from link_node.owner_cli import call
+from link_node.transport import connect_hub
 from test_console import TOKENS, client, lab, phase, post, state, wait
 
 
@@ -64,6 +66,31 @@ async def test_no_contact_on_reject_cancel_or_unknown_name(tmp_path):
         await phase(b, "failed")
         assert not relay.invites.paired("east", "west")
         assert not east.cfg.peers and not west.cfg.peers
+
+
+async def test_rejected_request_allows_immediate_retry_after_transport_cleanup(
+    tmp_path, monkeypatch
+):
+    closing, release = asyncio.Event(), asyncio.Event()
+
+    @asynccontextmanager
+    async def slow_close(cfg, route, limit):
+        async with connect_hub(cfg, route, limit) as socket:
+            yield socket
+            if cfg.nodeId == "east":
+                closing.set()
+                await release.wait()
+
+    monkeypatch.setattr("link_node.pairing.connect_hub", slow_close)
+    async with lab(tmp_path) as (_, east, west), client(east) as a, client(west) as b:
+        await wait(lambda: east.membership.online and west.membership.online)
+        await post(a, "request", name="bot", target="west/unknown")
+        await asyncio.wait_for(closing.wait(), 5)
+        assert (await state(a))["pairing"]["status"] == "applying"
+        release.set()
+        await phase(a, "rejected")
+        await post(a, "request", name="bot", target="west/agent")
+        await phase(b, "confirm")
 
 
 async def test_headless_enrollment_and_one_time_invite(tmp_path):

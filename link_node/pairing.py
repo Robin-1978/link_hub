@@ -128,7 +128,10 @@ class Pairing:
 
     async def run(self, exchange, *args):
         try:
-            await asyncio.wait_for(exchange(*args), LIFETIME)
+            # Publish the final status only after the transport's __aexit__.
+            # A client observing it can then immediately open the next request.
+            outcome = await asyncio.wait_for(exchange(*args), LIFETIME)
+            self.end(outcome)
         except asyncio.TimeoutError:
             self.end("expired")
         except asyncio.CancelledError:
@@ -148,23 +151,21 @@ class Pairing:
             logging.warning("Unexpected pairing failure (%s)", type(exc).__name__)
             self.end("failed")
 
-    async def approved(self, ws):
+    async def approval_failure(self, ws):
         self.end("confirm")
         self.decision = asyncio.get_running_loop().create_future()
         closed = asyncio.create_task(ws.wait_closed())
         try:
             await asyncio.wait([self.decision, closed], return_when=asyncio.FIRST_COMPLETED)
             if closed.done():
-                self.end("failed")
-                return False
+                return "failed"
         finally:
             closed.cancel()
             await asyncio.gather(closed, return_exceptions=True)
         if not self.decision.result():
             await ws.send("reject")
-            self.end("rejected")
-            return False
-        return True
+            return "rejected"
+        return None
 
     async def introduce(self, name, key, dest, agent, note):
         """Public introduction metadata uses the authenticated Hub. Messages use pinned mTLS."""
@@ -200,7 +201,7 @@ class Pairing:
                     raise ValueError("invalid introduction")
             frame = await ws.recv()
             if frame == "rejected":
-                return self.end("rejected")
+                return "rejected"
             if not isinstance(frame, bytes):
                 raise ValueError("missing introduction")
             sender, payload = frame.split(b" ", 1)
@@ -219,12 +220,12 @@ class Pairing:
             if role == "answer":
                 if other.target and other.target not in cfg.agents:
                     await ws.send("reject")
-                    return self.end("rejected")
+                    return "rejected"
                 self.state.update(note=other.note, selectable=not other.target)
                 if other.target:
                     self.state["owner"] = f"{cfg.nodeId}/{other.target}"
-                if not await self.approved(ws):
-                    return
+                if failure := await self.approval_failure(ws):
+                    return failure
                 name = self.state["owner"].split("/")[1]
                 await ws.send(
                     Introduction(
@@ -245,7 +246,7 @@ class Pairing:
             if await ws.recv() != "paired":
                 raise ValueError("missing receipt")
             update(self.node, name, other.address, [], certificate=other.certificate)
-            self.end("paired")
+            return "paired"
 
     async def exchange(self, name, target, code, secret, host):
         key = (secret + "=").encode()
@@ -282,8 +283,8 @@ class Pairing:
                     raise ValueError("hub unavailable")
                 self.state.update(status="waiting", code=code)
                 other = verify(await ws.recv())
-                if not await self.approved(ws):
-                    return
+                if failure := await self.approval_failure(ws):
+                    return failure
                 await ws.send(seal(other.address, other.nonce))
             else:
                 nonce = secrets.token_hex(16)
@@ -291,7 +292,7 @@ class Pairing:
                 self.end("applying")
                 message = await ws.recv()
                 if message == "rejected":
-                    return self.end("rejected")
+                    return "rejected"
                 other = verify(message)
                 if other.nonce != nonce or other.address != target:
                     raise ValueError("approval mismatch")
@@ -300,4 +301,4 @@ class Pairing:
             if await ws.recv() != "paired":
                 raise ValueError("missing pairing receipt")
             update(self.node, name, other.address, [], certificate=other.certificate)
-            self.end("paired")
+            return "paired"
