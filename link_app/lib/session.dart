@@ -29,7 +29,14 @@ class NodeSession extends ChangeNotifier {
   Device device;
   final Future<Channel> Function(Device) connect;
   final Future<void> Function(Device)? onApproved;
-  String get address => device.endpoint.address;
+  String? _selected;
+  String get actor => _selected ?? device.endpoint.owner;
+  String get address => '$label/$actor';
+  Json? admin;
+  List<Json> get identities =>
+      (admin?['identities'] as List?)?.cast<Json>() ?? const [];
+  Json get pairing => admin?['pairing'] ?? const <String, dynamic>{};
+  Json get _scope => {if (_selected != null) 'asIdentity': _selected};
   String get label => device.endpoint.node;
   String status = '未连接';
   DateTime? synced;
@@ -45,6 +52,8 @@ class NodeSession extends ChangeNotifier {
   ];
   final history = <String, History>{};
   final _outstanding = <String, Json>{};
+  final _sending = <String>{};
+  bool get awaitingReceipt => _sending.isNotEmpty || _outstanding.isNotEmpty;
   Json? outstanding(String peer) => _outstanding[peer];
   int revision = 0;
 
@@ -111,8 +120,8 @@ class NodeSession extends ChangeNotifier {
     online = connecting = _syncing = _changed = false;
     status = error.message;
     _retry?.cancel();
-    if (error.retry && !device.pending && _attempt < 7) {
-      final seconds = min(30, 1 << _attempt++);
+    if (error.retry && !device.pending) {
+      final seconds = min(30, 1 << min(5, _attempt++));
       status += ' · $seconds 秒后重试';
       _retry = Timer(Duration(seconds: seconds), start);
     }
@@ -120,17 +129,55 @@ class NodeSession extends ChangeNotifier {
   }
 
   void _apply(Json snapshot) {
-    if (snapshot['self'] != address ||
+    if (snapshot['self'] != device.endpoint.address ||
         snapshot['human'] != true ||
         snapshot['name'] != device.endpoint.owner) {
       throw const LinkError('节点返回的身份与本机绑定不一致');
     }
     writable = snapshot['writable'] == true && device.endpoint.writable;
-    peers = (snapshot['peers'] as List).cast<Json>();
-    rooms = (snapshot['rooms'] as List).cast<String>();
+    admin = device.endpoint.admin ? snapshot['admin'] as Json? : null;
+    if (device.endpoint.admin && admin == null) {
+      throw const LinkError('节点未确认管理员绑定，请检查授权');
+    }
+    _setContacts(
+      _selected == null
+          ? snapshot
+          : identities.firstWhere((i) => i['self'] == address),
+    );
+  }
+
+  void _setContacts(Json identity) {
+    peers = (identity['peers'] as List).cast<Json>();
+    rooms = (identity['rooms'] as List).cast<String>();
     final visible = conversations.toSet();
     history.removeWhere((peer, _) => !visible.contains(peer));
     _outstanding.removeWhere((peer, _) => !visible.contains(peer));
+  }
+
+  Future<void> selectIdentity(String name) async {
+    if (!online || admin == null) throw const LinkError('需要在线管理员绑定');
+    if (name == actor) return;
+    if (awaitingReceipt) throw const LinkError('请先核对上次提交的结果');
+    final identity = identities.firstWhere((i) => i['name'] == name);
+    _selected = name == device.endpoint.owner ? null : name;
+    history.clear();
+    _setContacts(identity);
+    _notify();
+    await refresh();
+  }
+
+  Future<Json> manage(String operation, Json data) async {
+    final channel = _channel;
+    if (channel == null || !online || admin == null) {
+      throw const LinkError('需要在线管理员绑定');
+    }
+    final result = await channel.call(Wire.adminAction, {
+      'operation': operation,
+      'data': data,
+    });
+    if (_channel != channel) throw const LinkError('连接已更换，请核对节点状态');
+    await refresh();
+    return result;
   }
 
   Future<void> refresh() async {
@@ -157,13 +204,15 @@ class NodeSession extends ChangeNotifier {
           _apply(snapshot);
         }
         final targets = conversations;
+        final identity = address;
         for (var i = 0; i < targets.length; i += 4) {
+          if (identity != address) break;
           await Future.wait(
             targets.skip(i).take(4).map((peer) async {
               final page = History.read(
-                await channel.call(Wire.messageList, {'peer': peer}),
+                await channel.call(Wire.messageList, {..._scope, 'peer': peer}),
               );
-              if (_channel != channel) return;
+              if (_channel != channel || identity != address) return;
               final prior = history[peer];
               if (prior == null || page.events.isEmpty) {
                 history[peer] = page;
@@ -198,25 +247,35 @@ class NodeSession extends ChangeNotifier {
 
   Future<void> older(String peer) async {
     final channel = _channel;
+    final identity = address;
     final current = history[peer];
     if (channel == null || current?.before == null) return;
     final page = await channel.call(Wire.messageList, {
+      ..._scope,
       'peer': peer,
       'before': current!.before,
     });
-    if (channel != _channel || history[peer]?.before != current.before) return;
+    if (channel != _channel ||
+        identity != address ||
+        history[peer]?.before != current.before) {
+      return;
+    }
     history[peer] = history[peer]!.prepend(History.read(page));
     _notify();
   }
 
   Future<Json> readCase(String caseId, int cursor) async {
     final channel = _channel;
+    final identity = address;
     if (channel == null || !online) throw const LinkError('节点离线');
     final page = await channel.call(Wire.caseGet, {
+      ..._scope,
       'caseId': caseId,
       'cursor': cursor,
     });
-    if (channel != _channel) throw const LinkError('连接已更换，请重新加载');
+    if (channel != _channel || identity != address) {
+      throw const LinkError('连接或身份已更换，请重新加载');
+    }
     return page;
   }
 
@@ -235,6 +294,7 @@ class NodeSession extends ChangeNotifier {
       throw const LinkError('任务需要单个联系人和有效的能力名');
     }
     final params = {
+      ..._scope,
       'to': peer,
       'text': text,
       'clientRequestId': 'app-${randomToken()}',
@@ -262,17 +322,18 @@ class NodeSession extends ChangeNotifier {
     final method = params.containsKey('capability')
         ? Wire.taskCreate
         : Wire.messageSend;
+    if (!_sending.add(peer)) throw const LinkError('正在等待发送结果');
+    _notify();
     try {
       await _channel!.call(method, params);
       _outstanding.remove(peer);
-      _notify();
       unawaited(refresh());
     } on LinkError catch (e) {
-      if (e.retry) {
-        _outstanding[peer] = params;
-        _notify();
-      }
+      if (e.retry) _outstanding[peer] = params;
       rethrow;
+    } finally {
+      _sending.remove(peer);
+      _notify();
     }
   }
 

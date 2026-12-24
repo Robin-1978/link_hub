@@ -73,6 +73,7 @@ class Console:
                     self.node.store.db.total_changes,
                     dict(self.node.paths),
                     dict(self.management.pairing.state),
+                    self.node.membership.state,
                     self.management.revision,
                     self.node.devices.revision,
                 )
@@ -94,7 +95,7 @@ class Console:
         payload = await request.read()
         operation = request.match_info["operation"]
         try:
-            result = self.management.owner_action(operation, payload)
+            result = await self.management.local_action(operation, payload)
         except LookupError as exc:
             raise web.HTTPNotFound() from exc
         return web.json_response(result)
@@ -118,4 +119,3 @@ class Console:
         finally:
             self.url_file.unlink(missing_ok=True)
             await runner.cleanup()
-            await self.management.pairing.close()

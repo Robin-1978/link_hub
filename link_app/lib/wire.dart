@@ -12,6 +12,7 @@ abstract final class Wire {
   static const caseGet = 'case.get';
   static const messageSend = 'message.send';
   static const taskCreate = 'task.create';
+  static const adminAction = 'admin.action';
   static const syncChanged = 'sync.changed';
   static const invalidRequest = -32600;
   static const methodNotFound = -32601;

@@ -32,7 +32,8 @@ String fingerprint(List<int> der) => sha256
 
 class Endpoint {
   final String hub, node, owner, pin;
-  final bool writable;
+  final bool writable, admin;
+  String get access => admin ? '节点管理员' : (writable ? '可收发' : '只读');
   String get address => '$node/$owner';
 
   Endpoint(Json data)
@@ -40,9 +41,11 @@ class Endpoint {
       node = data['node'],
       owner = data['owner'],
       pin = data['fingerprint'],
+      admin = data['admin'] == true,
       writable = data['writable'] {
     final uri = Uri.tryParse(hub);
-    if (!Wire.name.hasMatch(node) ||
+    if ((data.containsKey('admin') && (!admin || !writable)) ||
+        !Wire.name.hasMatch(node) ||
         !Wire.name.hasMatch(owner) ||
         !Wire.pin.hasMatch(pin) ||
         !Wire.hub.hasMatch(hub) ||
@@ -64,6 +67,7 @@ class Endpoint {
     'owner': owner,
     'fingerprint': pin,
     'writable': writable,
+    if (admin) 'admin': true,
   };
 }
 
@@ -81,7 +85,7 @@ class Invitation {
     if (data['protocol'] != Wire.profile ||
         !Wire.token.hasMatch(ticket) ||
         !Wire.token.hasMatch(code) ||
-        data.length != 9) {
+        data.length != (endpoint.admin ? 10 : 9)) {
       throw const LinkError('请使用节点控制台生成的个人设备绑定码');
     }
     if (!expires.isAfter(DateTime.now())) {

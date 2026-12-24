@@ -2,11 +2,13 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'admin.dart';
 import 'binding_page.dart';
 import 'conversation.dart';
 import 'identity.dart';
 import 'session.dart';
 import 'ui.dart';
+import 'update_button.dart';
 import 'workspace.dart';
 
 class Home extends StatefulWidget {
@@ -94,6 +96,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             ],
           ),
           actions: [
+            UpdateButton(bound: sessions.any((s) => !s.device.pending)),
             if (!empty || workspace.warning != null)
               IconButton(
                 onPressed: workspace.refresh,
@@ -142,7 +145,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                         OutlinedButton.icon(
                           onPressed: bind,
                           icon: const Icon(Icons.add),
-                          label: const Text('绑定其他节点或身份'),
+                          label: const Text('绑定其他节点'),
                         ),
                       ],
                     ],
@@ -222,6 +225,17 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       ),
       if (online < sessions.length)
         const Text('离线身份仅显示上次同步内容，连接状态见「节点」。', style: TextStyle(color: amber)),
+      for (final s in sessions)
+        if (s.online && s.pairing['status'] == 'confirm')
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.person_add_alt, color: teal),
+              title: Text('${s.pairing["peer"]} 请求建立联系'),
+              subtitle: Text('${s.label} · 查看申请'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => openAdmin(context, s),
+            ),
+          ),
       if (attention.isNotEmpty) ...[const Section('需要核对'), ...tiles(attention)],
       const Section('最近协作'),
       if (entries.isEmpty)
@@ -238,6 +252,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   List<Widget> _chats(List<NodeSession> sessions) => [
     for (final s in sessions) ...[
       Section(s.address),
+      if (s.admin != null) IdentitySwitch(s),
       Row(
         children: [
           BadgeText(
@@ -253,7 +268,13 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           ),
         ],
       ),
-      if (s.conversations.isEmpty)
+      if (s.admin != null)
+        OutlinedButton.icon(
+          onPressed: () => openAdmin(context, s),
+          icon: const Icon(Icons.tune),
+          label: const Text('管理联系人'),
+        ),
+      if (s.conversations.isEmpty && s.admin == null)
         Text(
           s.online ? '暂无联系人或房间，请在节点上添加。' : '请在节点页检查设备连接。',
           style: const TextStyle(color: muted),
@@ -286,14 +307,17 @@ class _Welcome extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           const Text(
-            '从手机跟进 Agent 的追问、任务和结果。每个身份的会话和权限由所属节点管理。',
+            '尚未配置 Hub。扫码后从你的 Node 获取连接地址，以后打开 App 自动重连。',
             style: TextStyle(color: muted, height: 1.6, fontSize: 16),
           ),
           const SizedBox(height: 20),
           const Divider(),
           for (final (icon, title) in const [
-            (Icons.desktop_windows_outlined, '在节点控制台打开「设备授权」'),
-            (Icons.qr_code_scanner, '扫码或粘贴绑定码'),
+            (
+              Icons.desktop_windows_outlined,
+              '打开本机网页「绑定 App」，或运行 link_node bind-app',
+            ),
+            (Icons.qr_code_scanner, '用手机扫描网页或终端二维码'),
             (Icons.fingerprint, '核对双方指纹，在电脑上确认'),
           ])
             Padding(
@@ -521,7 +545,7 @@ class _NodeCard extends StatelessWidget {
             const SizedBox(height: 10),
             Text(d.endpoint.hub, style: const TextStyle(color: muted)),
             Text(
-              '${d.endpoint.writable ? '可收发' : '只读'} · ${stamp(session.synced)}',
+              '${d.endpoint.access} · ${stamp(session.synced)}',
               style: const TextStyle(color: muted),
             ),
             if (!session.online)
@@ -530,6 +554,17 @@ class _NodeCard extends StatelessWidget {
                 child: Text(
                   d.pending ? '请核对节点授权。若已同意绑定，点击重新连接。' : session.status,
                   style: const TextStyle(color: amber),
+                ),
+              ),
+            if (session.admin != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: FilledButton.icon(
+                  onPressed: () => openAdmin(context, session),
+                  icon: const Icon(Icons.settings_outlined),
+                  label: Text(
+                    session.pairing['status'] == 'confirm' ? '处理联系人申请' : '管理节点',
+                  ),
                 ),
               ),
             ExpansionTile(

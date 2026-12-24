@@ -9,7 +9,7 @@
 | 个人设备 ↔ 所属节点 | [`link.device.v1`](device/v1/openrpc.json) | [绑定](device/v1/schemas/binding.json)、[快照](device/v1/schemas/snapshot.json)、[事件](device/v1/schemas/event.json)、[查询与提交结果](device/v1/schemas/results.json) | [设备示例](examples/device-v1.json) |
 | 节点 ↔ 节点 | [`linkhub.case.v1`](node/v1/openrpc.json) | [配对、握手和信令](node/v1/schemas/frames.json)、[事件](node/v1/schemas/event.json)、[消息和回执](node/v1/schemas/messages.json) | [节点示例](examples/node-v1.json) |
 
-设备在自己的节点上提交任务时使用 `task.create`。节点向对端投递时使用 `SendMessage`。两份示例中的任务 `t-2` 贯穿这两个阶段。设备只能操作绑定用户，节点间的事件另行核验发送节点和联系权限。
+设备在自己的节点上提交任务时使用 `task.create`。节点向对端投递时使用 `SendMessage`。两份示例中的任务 `t-2` 贯穿这两个阶段。旧设备只能操作绑定用户，新管理员设备可以切换本节点身份，节点间的事件另行核验发送节点和联系权限。
 
 ## 怎样读取定义
 

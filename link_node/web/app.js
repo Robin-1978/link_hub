@@ -123,7 +123,9 @@ async function refresh() {
   $("locked").hidden = true;
   if (!active()) name = (snapshot.identities.find((i) => i.human) || snapshot.identities[0]).name;
   if (!targets().find((p) => p.address === peer)) peer = null;
-  $("node").textContent = snapshot.nodeId;
+  const membership = snapshot.membership;
+  $("node").textContent = snapshot.nodeId + (membership.number ? " · " + membership.number : "");
+  $("hub-state").textContent = !snapshot.hub ? "仅本机" : membership.online ? "Hub 在线" : "识别号服务未连接";
   document.title = snapshot.nodeId + " · Link Hub";
   renderActors();
   renderContacts();
@@ -134,7 +136,7 @@ async function refresh() {
     const status = result.devices.pending.status;
     if (dialogKind === "devices" ||
         (dialogKind === "device-code" && status !== "waiting")) renderDevices();
-    else if (status === "confirm") notify("请在设备授权中核对新设备的证书指纹");
+    else if (status === "confirm") notify("请在「绑定 App」中核对新设备的证书指纹");
   }
   const p = snapshot.pairing;
   $("notice").hidden = !pending(p);
@@ -142,7 +144,7 @@ async function refresh() {
   lastInvite = JSON.stringify(p);
   if (changed && p.status) {
     if (dialogKind === "pair" || (p.status === "confirm" && !$("dialog").open)) renderPair();
-    else if (p.status === "confirm") notify("有新的配对申请，请打开邀请配对");
+    else if (p.status === "confirm") notify("有新的配对申请，请打开添加联系人");
     else if (terminal[p.status]) notify(terminal[p.status]);
   }
 }
@@ -276,9 +278,10 @@ function renderChat() {
       active().self +
       "。" +
       (snapshot.hub
-        ? "选择联系人开始协作，或使用一次性邀请码与另一台节点配对。"
-        : "此节点尚未配置 Hub，当前仅支持本机协作。");
-    $("create").hidden = $("enter").hidden = !snapshot.hub;
+        ? "输入对方的识别号或地址，等待对方确认。也可以绑定手机，随时管理这个节点。"
+        : "当前仅本机协作。使用可信节点提供的一次性入网链接加入 Hub。");
+    $("create").lastChild.textContent = snapshot.hub ? "添加联系人" : "加入 Hub";
+    $("enter").hidden = !snapshot.hub;
     return;
   }
   const contact = targets().find((p) => p.address === peer);
@@ -331,12 +334,50 @@ function action(text, run, cls = "primary") {
 }
 function newPair() {
   if (pending(snapshot.pairing)) return renderPair();
-  openDialog("options", "邀请配对");
+  if (!snapshot.hub) return joinHub();
+  openDialog("options", "添加联系人");
   info("本机身份", active().self);
-  explain("邀请码由本机生成。只与信任的联系人分享，双方需要接入同一个已启用邀请的 Hub。");
-  if (!snapshot.hub) return explain("请先为此节点配置 Hub。");
+  const online = snapshot.membership.online;
+  let target, note;
+  if (online) {
+    target = field("对方识别号或地址", "3821-9654 或 alpha/project-a");
+    note = field("验证消息（选填）", "请勿填写敏感信息");
+    note.maxLength = 100;
+    explain("仅填识别号时，由对方选择接收身份。识别号申请和验证消息经过 Hub。");
+    target.focus();
+  } else explain("识别号服务未连接。请检查 Hub 是否已启用 pairingDb，或使用一次性邀请码。");
   action("输入邀请码", joinDialog, "");
-  action("创建邀请", createInvite);
+  action("创建邀请码", createInvite, "");
+  if (online) action("发送申请", async () => {
+    await modify("request", { name, target: target.value.trim(), note: note.value.trim() });
+    renderPair();
+  });
+}
+function joinHub() {
+  openDialog("join-hub", "加入 Hub");
+  info("节点名称", snapshot.nodeId);
+  const link = field("一次性入网链接", "wss://…/link#join=…", "", "textarea");
+  link.rows = 3;
+  explain("请核对 Hub 地址。节点会自动登记并在本机保存独立凭据，不会自动添加任何联系人。");
+  action("加入 Hub", async () => {
+    await modify("join-hub", {link: link.value.trim()});
+    closeDialog();
+    notify("已登记，正在连接 Hub");
+  });
+}
+async function inviteNode() {
+  const issue = await (await request("invite-node", {})).json();
+  if (dialogKind !== "network") return;
+  openDialog("invite-node", "邀请新节点入网");
+  const link = field("一次性入网链接", "", issue.link, "textarea");
+  link.readOnly = true;
+  link.rows = 3;
+  explain("请在新节点的「加入 Hub」中粘贴。链接 5 分钟有效，仅限一台新节点，重新生成会使上一条失效。");
+  action("复制链接", async () => {
+    await navigator.clipboard.writeText(issue.link);
+    link.select();
+    notify("入网链接已复制");
+  });
 }
 async function createInvite() {
   if (pending(snapshot.pairing)) return renderPair();
@@ -381,9 +422,20 @@ function renderPair() {
     }[p.status] ||
     "正在联系 Hub…";
   openDialog("pair", title);
-  info("本机身份", p.owner);
+  if (p.owner) info("本机身份", p.owner);
+  if (p.number) info("对方识别号", p.number);
+  if (p.note) info("验证消息", p.note);
+  let recipient;
+  if (p.status === "confirm" && p.selectable) {
+    recipient = field("接收申请的本机身份", "", "", "select");
+    for (const actor of snapshot.identities)
+      recipient.add(new Option(actor.self + (actor.human ? " · 个人" : " · Agent"), actor.name));
+    recipient.value = name;
+  }
   if (p.peer) info("对方身份", p.peer);
-  const decide = (action) => modify("decision", { id: p.id, action });
+  const decide = (action) => modify("decision", {
+    id: p.id, action, name: action === "approve" ? recipient?.value : undefined,
+  });
   if (p.status === "waiting") {
     const input = field(
       "邀请码 · 有效至 " + new Date(p.expires * 1000).toLocaleTimeString(),
@@ -417,7 +469,7 @@ function renderPair() {
     });
   } else if (terminal[p.status]) {
     if (p.status === "failed")
-      explain("请检查网络、Hub 邀请配置和邀请码是否有效。若邀请已用过，请重新生成。");
+      explain("请核对识别号或邀请码，并确认对方在线、没有其他配对进行中。");
     if (p.status === "invalid") explain("请核对邀请码及双方的证书。已有证书不会被自动替换。");
     action("重新配对", newPair);
   }
@@ -496,9 +548,9 @@ function localChat() {
     await select(name, target);
   });
 }
-const deviceAccess = (item) => item.writable ? "收发消息与发起任务" : "只读";
+const deviceAccess = (item) => item.admin ? "节点管理员" : item.writable ? "收发消息与发起任务" : "只读";
 function renderDevices() {
-  openDialog("devices", "设备授权");
+  openDialog("devices", "绑定 App");
   const { bindings, pending: p } = snapshot.devices;
   const content = $("content");
   if (p.status === "confirm" || p.status === "waiting") {
@@ -517,7 +569,7 @@ function renderDevices() {
   }
   const feedback = { failed: "绑定未完成，请检查 Hub 版本、网络和证书。", expired: "绑定码已过期。", rejected: "已拒绝绑定。" };
   if (feedback[p.status]) explain(feedback[p.status]);
-  if (!bindings.length) explain("暂无授权设备。每台设备只访问为它选定的个人身份。");
+  if (!bindings.length) explain("暂无已绑定的手机。");
   for (const row of bindings) {
     const card = el("div", undefined, "binding");
     const title = el("div", snapshot.nodeId + "/" + row.owner + " · " + (row.online ? "在线" : "离线"));
@@ -536,20 +588,14 @@ function renderDevices() {
     content.append(card);
   }
   if (!snapshot.hub) return explain("添加设备前，请为节点配置 Hub。");
-  if (!active().human) return explain("请先在侧栏选中个人身份，再为其添加设备。");
-  info("为此身份添加设备", active().self);
-  const grant = el("select");
-  grant.setAttribute("aria-label", "设备权限");
-  grant.add(new Option("只读会话和任务", "read"));
-  grant.add(new Option("允许收发消息与发起任务", "write"));
-  content.append(grant);
-  explain("设备只能使用已有的联系人和房间。发起任务可能唤醒后台 Agent。");
-  action("生成绑定码", async () => {
-    const writable = grant.value === "write";
-    const issue = await (await request("device-invite", {name, writable})).json();
+  info("节点", snapshot.nodeId);
+  explain("用 Link App 扫码并核对指纹。绑定后手机可以管理整个节点、使用各本机身份和调整任务权限。只在首次绑定时扫码。");
+  action("生成管理员二维码", async () => {
+    const issue = await (await request("app-invite", {})).json();
     if (dialogKind !== "devices") return;
-    openDialog("device-code", "绑定个人设备");
-    info("绑定身份", active().self + " · " + deviceAccess({writable}));
+    openDialog("device-code", "用 Link App 扫码");
+    info("节点管理员", snapshot.nodeId);
+    $("content").append(el("label", "节点证书 SHA-256 指纹"), el("code", snapshot.fingerprint));
     const canvas = el("canvas");
     canvas.width = canvas.height = issue.qr.length * 4;
     const ctx = canvas.getContext("2d");
@@ -565,15 +611,22 @@ function renderDevices() {
       await modify("device-decision", {id: issue.id, action: "cancel"});
       if (dialogKind === "device-code") renderDevices();
     }, "");
-    action("复制绑定码", async () => {
-      await navigator.clipboard.writeText(issue.invitation);
-      notify("绑定码已复制");
-    });
   });
 }
 function network() {
   openDialog("network", "网络与证书");
   info("节点", snapshot.nodeId);
+  const { number, online, sponsor } = snapshot.membership;
+  if (number) {
+    info("我的识别号", number);
+    action("复制识别号", async () => {
+      await navigator.clipboard.writeText(number);
+      notify("识别号已复制");
+    }, "");
+  }
+  if (!snapshot.hub) action("加入 Hub", joinHub);
+  else info("识别号服务", online ? "在线" : "未连接");
+  if (sponsor) action("邀请新节点入网", inviteNode);
   info("中继地址", snapshot.hub || "未配置");
   info("STUN", snapshot.stun || "未配置");
   $("content").append(el("label", "本机证书 SHA-256 指纹"), el("code", snapshot.fingerprint));
@@ -649,8 +702,8 @@ $("query").oninput = renderContacts;
 $("add").onclick = addIdentity;
 $("local-chat").onclick = localChat;
 $("new-chat").onclick = $("invitations").onclick = newPair;
-$("create").onclick = createInvite;
-$("enter").onclick = joinDialog;
+$("create").onclick = newPair;
+$("enter").onclick = renderDevices;
 if (!key) lock();
 else
   refresh()

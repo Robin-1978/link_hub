@@ -46,6 +46,9 @@ def open_database(path):
     """)
     with db:
         db.execute("BEGIN IMMEDIATE")
+        # Legacy read/write devices must never acquire node authority on upgrade.
+        if "admin" not in {row["name"] for row in db.execute("PRAGMA table_info(devices)")}:
+            db.execute("ALTER TABLE devices ADD COLUMN admin INTEGER NOT NULL DEFAULT 0")
         if db.execute("PRAGMA user_version").fetchone()[0] == 0:
             db.execute("ALTER TABLE events ADD COLUMN attempted INTEGER NOT NULL DEFAULT 0")
             db.execute("ALTER TABLE events ADD COLUMN parent TEXT")

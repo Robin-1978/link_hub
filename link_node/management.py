@@ -1,10 +1,12 @@
-"""Local management operations. Devices only use methods scoped to their bound user."""
+"""Node management shared by the local console, CLI and approved admin devices."""
 
+import asyncio
 from functools import cached_property
 from typing import Literal
 
 from cryptography import x509
 from pydantic import Field
+from websockets.exceptions import WebSocketException
 
 from ._protocol import ID, Address, Name, Skill, Text
 from .contacts import add_identity, connect_local, fingerprint, update
@@ -29,9 +31,22 @@ class Join(Actor):
     code: str = Field(min_length=1, max_length=200)
 
 
+class JoinHub(Model):
+    link: str = Field(min_length=1, max_length=2048)
+
+
+class RequestContact(Actor):
+    target: str = Field(min_length=1, max_length=127)
+    note: str = Field(default="", max_length=100, pattern=r"^[^\p{C}]*$")
+
+
 class Decision(Model):
     id: str
     action: Literal["approve", "reject", "cancel"]
+
+
+class PairDecision(Decision):
+    name: Name | None = None
 
 
 class Contact(Actor):
@@ -118,6 +133,7 @@ class Management:
             "nodeId": cfg.nodeId,
             "fingerprint": self.fingerprint,
             "hub": cfg.hub.url if cfg.hub else None,
+            "membership": node.membership.state,
             "stun": cfg.direct.stun if cfg.direct else None,
             "identities": identities,
             "pairing": self.pairing.state,
@@ -130,9 +146,39 @@ class Management:
                 pass  # The console may still have a removed contact selected.
         return response
 
+    def app_invite(self):
+        """Use a personal inbox for chat, including on an Agent-only installation."""
+        cfg = self.node.cfg
+        if not cfg.hub:
+            raise ValueError("请先加入 Hub")
+        name = next((n for n, a in cfg.agents.items() if a.human), None)
+        if not name:
+            name = "owner"
+            index = 1
+            while name in cfg.agents or (self.node.home / f"mcp-{name}.json").exists():
+                index += 1
+                name = f"owner-{index}"
+            add_identity(self.node, name, True)
+            self.revision += 1
+        return self.node.devices.invite(name, True, admin=True)
+
+    async def local_action(self, operation, payload):
+        try:
+            if operation == "join-hub":
+                data = JoinHub.model_validate_json(payload)
+                return await self.node.membership.join(data.link)
+            if operation == "invite-node":
+                Model.model_validate_json(payload)
+                return await self.node.membership.invite()
+        except (WebSocketException, OSError, asyncio.TimeoutError):
+            raise ValueError("请检查 Hub 地址、入网授权、节点重名或链接是否已过期") from None
+        return self.owner_action(operation, payload)
+
     def owner_action(self, operation, payload):
         node = self.node
         model = {
+            "app-invite": Model,
+            "app-status": Model,
             "device-invite": DeviceInvite,
             "device-decision": Decision,
             "device-revoke": Revoke,
@@ -140,7 +186,8 @@ class Management:
             "local": Local,
             "invite": Actor,
             "join": Join,
-            "decision": Decision,
+            "request": RequestContact,
+            "decision": PairDecision,
             "contact": Contact,
             "send": Message,
             "task": Task,
@@ -150,6 +197,10 @@ class Management:
         data = model.model_validate_json(payload)
         if isinstance(data, Actor) and data.name not in node.cfg.agents:
             raise ValueError("未知本机身份")
+        if operation == "app-invite":
+            return self.app_invite()
+        if operation == "app-status":
+            return node.devices.state()
         if operation == "device-invite":
             return node.devices.invite(data.name, data.writable)
         if operation == "device-decision":
@@ -166,8 +217,10 @@ class Management:
             self.pairing.start(data.name)
         elif operation == "join":
             self.pairing.start(data.name, data.code.strip())
+        elif operation == "request":
+            self.pairing.request(data.name, data.target.strip(), data.note)
         elif operation == "decision":
-            self.pairing.decide(data.id, data.action)
+            self.pairing.decide(data.id, data.action, data.name)
         elif operation == "contact":
             update(node, data.name, data.address, data.allowed)
             self.revision += 1

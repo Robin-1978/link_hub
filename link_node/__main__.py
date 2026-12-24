@@ -7,6 +7,7 @@ import hmac
 import json
 import logging
 import os
+import secrets
 import signal
 import shutil
 import tempfile
@@ -15,11 +16,13 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
+from . import owner_cli
 from .adapters import ACP_COMMANDS, adapter_command
 from .config import Config, Hub, Runner, initialize
 from .devices import Devices
-from .local import console_ready, local_server, node_lock, require_private
+from .local import console_ready, local_server, node_lock, require_private, save
 from .management import Management
+from .membership import Membership
 from .runners import invoke, worker
 from .store import Store
 from .transport import link
@@ -36,7 +39,9 @@ class Node:
         self.turns = {}
         self.links = {}
         self.management = Management(self)
+        self.membership = Membership(self)
         self.devices = Devices(self)
+        self.owner_key = secrets.token_urlsafe(32)
 
     def call(self, token, method, params):
         if not isinstance(token, str) or not token.isascii() or not isinstance(params, dict):
@@ -103,7 +108,14 @@ class Node:
             try:
                 line = await asyncio.wait_for(reader.readline(), 10)
                 req = json.loads(line)
-                value = self.call(req["token"], req["method"], req["params"])
+                if hmac.compare_digest(self.owner_key, req["token"]):
+                    if req["method"] not in owner_cli.OPERATIONS:
+                        raise ValueError("unknown local operation")
+                    value = await self.management.local_action(
+                        req["method"], json.dumps(req["params"]).encode()
+                    )
+                else:
+                    value = self.call(req["token"], req["method"], req["params"])
                 response = {"result": value}
             except ValidationError:
                 response = {"error": "invalid input or policy"}
@@ -138,7 +150,9 @@ class Node:
         try:
             (self.home / "console.url").unlink(missing_ok=True)
             async with local_server(self.home, self.cfg.nodeId, self.serve_client) as server:
+                save(self.home / "owner.key", self.owner_key.encode())
                 jobs.append(asyncio.create_task(self.maintain()))
+                jobs.append(asyncio.create_task(self.membership.run()))
                 self.devices.start()
                 if web_port is not None:
                     from .console import Console
@@ -149,6 +163,8 @@ class Node:
                         jobs.append(asyncio.create_task(worker(self, name, agent.runner)))
                 await asyncio.gather(server.serve_forever(), *jobs)
         finally:
+            (self.home / "owner.key").unlink(missing_ok=True)
+            await self.management.pairing.close()
             jobs.extend(self.links.values())
             for job in jobs:
                 job.cancel()
@@ -218,6 +234,11 @@ def main():
     commands.add_parser("console", help="show the private owner URL").add_argument(
         "home", type=Path
     )
+    for name in owner_cli.COMMANDS:
+        command = commands.add_parser(name)
+        command.add_argument("home", type=Path)
+        if name == "revoke-app":
+            command.add_argument("device_id")
     recover = commands.add_parser("recover", help="release a reviewed blocked task while offline")
     recover.add_argument("home", type=Path)
     recover.add_argument("agent")
@@ -248,6 +269,14 @@ def main():
         require_private(home)
     except OSError as exc:
         parser.error(str(exc))
+    if args.operation in owner_cli.COMMANDS:
+        try:
+            asyncio.run(owner_cli.run(args, home))
+        except (OSError, ValueError, EOFError, asyncio.TimeoutError) as exc:
+            parser.error(str(exc))
+        except KeyboardInterrupt:
+            pass
+        return
     if args.operation == "console":
         if not console_ready(home):
             parser.error("start the node with serve --web first")

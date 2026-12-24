@@ -79,6 +79,48 @@ class _ConversationState extends State<Conversation> {
     keyboard.requestFocus();
   }
 
+  Future<void> resolveTask(Json task, bool complete) async {
+    String text = '';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(complete ? '提交任务结果' : '取消任务？'),
+        content: complete
+            ? TextField(
+                minLines: 2,
+                maxLines: 5,
+                maxLength: Wire.textLimit,
+                onChanged: (v) => text = v.trim(),
+                decoration: InputDecoration(labelText: '发给 $peer'),
+              )
+            : const Text('已发生的外部操作不会自动撤销。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('返回'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('确定'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || ok != true) return;
+    if (complete && text.isEmpty) return notice(context, '请填写处理结果');
+    try {
+      await node.manage('task', {
+        'name': node.actor,
+        'taskId': task['taskId'],
+        'version': task['version'],
+        'action': complete ? 'complete' : 'cancel',
+        if (complete) 'text': text,
+      });
+    } catch (e) {
+      if (mounted) notice(context, e);
+    }
+  }
+
   Future<void> submit({bool retry = false}) async {
     if (sending) return;
     setState(() => sending = true);
@@ -202,6 +244,9 @@ class _ConversationState extends State<Conversation> {
                               final event = events[events.length - 1 - i];
                               return _Bubble(
                                 event,
+                                onTask: node.admin != null && enabled
+                                    ? resolveTask
+                                    : null,
                                 own: event['sender'] == node.address,
                                 onReply: enabled && !sending
                                     ? () => answer(event)
@@ -351,10 +396,17 @@ class _ConversationState extends State<Conversation> {
 }
 
 class _Bubble extends StatelessWidget {
-  const _Bubble(this.event, {required this.own, this.onReply, this.onCase});
+  const _Bubble(
+    this.event, {
+    required this.own,
+    this.onReply,
+    this.onCase,
+    this.onTask,
+  });
   final Json event;
   final bool own;
   final VoidCallback? onReply, onCase;
+  final void Function(Json, bool)? onTask;
 
   @override
   Widget build(BuildContext context) {
@@ -436,6 +488,24 @@ class _Bubble extends StatelessWidget {
                       TextButton(onPressed: onCase, child: const Text('协作记录')),
                     if (onReply != null)
                       TextButton(onPressed: onReply, child: const Text('回复')),
+                    if (!own && onTask != null && task != null) ...[
+                      if (task['status'] == 'ready')
+                        TextButton(
+                          onPressed: () => onTask!(task, true),
+                          child: const Text('提交结果'),
+                        ),
+                      if ([
+                        'ready',
+                        'running',
+                        'waiting',
+                        'waiting_children',
+                        'blocked',
+                      ].contains(task['status']))
+                        TextButton(
+                          onPressed: () => onTask!(task, false),
+                          child: const Text('取消任务'),
+                        ),
+                    ],
                   ],
                 ),
               ],

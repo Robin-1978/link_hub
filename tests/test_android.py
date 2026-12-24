@@ -7,6 +7,7 @@ import re
 import secrets
 import shlex
 import subprocess
+from pathlib import Path
 from xml.etree import ElementTree
 
 import pytest
@@ -18,6 +19,7 @@ from link_hub.__main__ import Relay
 from link_node.config import Hub, initialize
 
 SERIAL = os.getenv("LINK_ANDROID_SERIAL")
+CAMERA = os.getenv("LINK_ANDROID_CAMERA_IMAGE")
 PACKAGE = "dev.linkhub.link_app"
 
 
@@ -74,7 +76,31 @@ async def launch():
     await adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
 
 
-@pytest.mark.skipif(not SERIAL, reason="requires LINK_ANDROID_SERIAL and a fresh emulator APK")
+def camera_image(matrix):
+    """Feed the same matrix as the Node console to the emulator's imagefile camera."""
+    import png
+
+    size = len(matrix)
+    with Path(CAMERA).open("wb") as output:
+        png.Writer(640, 480, greyscale=True).write(
+            output,
+            (
+                [
+                    0
+                    if 54 <= x < 306
+                    and 114 <= y < 366
+                    and matrix[(y - 114) * size // 252][(x - 54) * size // 252]
+                    else 255
+                    for x in range(640)
+                ]
+                for y in range(480)
+            ),
+        )
+
+
+@pytest.mark.skipif(
+    not SERIAL or not CAMERA, reason="requires dedicated emulator with imagefile camera"
+)
 async def test_agent_to_android_and_back(tmp_path):
     assert re.fullmatch(r"emulator-\d+", SERIAL)
     assert (await adb("shell", "getprop", "ro.kernel.qemu")).strip() == "1"
@@ -90,16 +116,29 @@ async def test_agent_to_android_and_back(tmp_path):
         try:
             async with devices.running((relay, tmp_path)) as (node, owner):
                 await devices.post(owner, "local", name="owner", other="bot")
-                invite = await devices.post(owner, "device-invite", name="owner", writable=True)
-                await type_text(invite["invitation"])
-                await tap("查看绑定信息")
-                await visible(pin=json.loads(invite["invitation"])["fingerprint"])
+                invite = await devices.post(owner, "app-invite")
+                await adb("shell", "pm", "grant", PACKAGE, "android.permission.CAMERA")
+                camera_image(invite["qr"])
+                try:
+                    await tap("扫描二维码")
+                    await visible(pin=json.loads(invite["invitation"])["fingerprint"])
+                    await visible("节点管理员")
+                finally:
+                    camera_image([[False]])
                 await tap("指纹一致，申请绑定")
                 await devices.wait(lambda: node.devices.pending.get("status") == "confirm", 30)
                 await visible(pin=node.devices.pending["fingerprint"])
                 await devices.post(owner, "device-decision", id=invite["id"], action="approve")
                 await devices.wait(lambda: node.devices.online, 20)
                 await visible("east/bot")
+                await tap("节点\n")
+                await tap("管理节点")
+                await tap("添加 Agent")
+                await type_text("reviewer")
+                await tap("保存")
+                await devices.wait(lambda: "reviewer" in node.cfg.agents)
+                assert not node.cfg.agents["reviewer"].human
+                await adb("shell", "input", "keyevent", "BACK")
                 await tap("工作台")
                 async with client(tmp_path, "east") as agent:
                     question = await call(

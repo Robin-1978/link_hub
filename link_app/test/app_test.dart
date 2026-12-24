@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:link_app/admin.dart';
 import 'package:link_app/channel.dart';
 import 'package:link_app/conversation.dart';
 import 'package:link_app/identity.dart';
@@ -40,6 +41,8 @@ class FakeNode implements Channel {
   final done = Completer<LinkError>();
   final writes = <Json>[];
   final methods = <String>[];
+  Completer<void>? pause;
+  Json? admin;
   bool writable = true, dropReceipt = false;
   String self = 'east/robin';
   int revision = 1;
@@ -64,9 +67,15 @@ class FakeNode implements Channel {
           'self': self,
           'human': true,
           'writable': writable,
+          'admin': ?admin,
           'rooms': ['team'],
           'peers': [
-            {'address': peer, 'path': 'relay', 'connected': true},
+            {
+              'address': peer,
+              'path': 'relay',
+              'connected': true,
+              'allowedIncomingTasks': <String>[],
+            },
           ],
         };
       case Wire.messageList:
@@ -74,6 +83,7 @@ class FakeNode implements Channel {
           return {'events': [], 'nextBefore': null};
         }
         if (params['before'] != null) {
+          await pause?.future;
           return {
             'events': [
               {...question, 'eventId': 'old'},
@@ -89,10 +99,13 @@ class FakeNode implements Channel {
         };
       case Wire.messageSend:
       case Wire.taskCreate:
+      case Wire.adminAction:
         writes.add(params);
+        await pause?.future;
         if (dropReceipt) throw const LinkError('lost', retry: true);
         return {'eventId': 'r1'};
       case Wire.caseGet:
+        await pause?.future;
         return {
           'events': [if (params['cursor'] == 0) question],
           'nextCursor': 1,
@@ -102,9 +115,15 @@ class FakeNode implements Channel {
   }
 }
 
-NodeSession createSession(FakeNode fake) {
+NodeSession createSession(FakeNode fake, {bool admin = false}) {
   final s = NodeSession(
-    Device(Endpoint(ticket()), 'cert', 'key', 'route', pending: false),
+    Device(
+      Endpoint({...ticket(), if (admin) 'admin': true}),
+      'cert',
+      'key',
+      'route',
+      pending: false,
+    ),
     connect: (_) async => fake,
   );
   addTearDown(s.dispose);
@@ -112,6 +131,134 @@ NodeSession createSession(FakeNode fake) {
 }
 
 void main() {
+  test('each scanned node supplies its own Hub, without a shared default', () {
+    for (final url in [
+      'wss://first.example/link',
+      'wss://second.example:9876/link',
+    ]) {
+      final qr = {...ticket(), 'admin': true, 'hub': url};
+      final endpoint = Invitation.parse(jsonEncode(qr)).endpoint;
+      final device = generateDevice(endpoint).approved();
+      expect(Device.restore(device.serialize()).endpoint.hub, url);
+      expect(device.endpoint.admin, isTrue);
+      expect(
+        () => Invitation.parse(jsonEncode({...qr, 'hub': ''})),
+        throwsA(isA<LinkError>()),
+      );
+      expect(
+        () => Invitation.parse(jsonEncode({...qr, 'writable': false})),
+        throwsA(isA<LinkError>()),
+      );
+    }
+  });
+
+  test(
+    'a legacy phone cannot acquire admin operations from snapshot fields',
+    () async {
+      final fake = FakeNode()..admin = {};
+      final old = createSession(fake);
+      await old.start();
+      expect(old.admin, isNull);
+      await expectLater(old.manage('identity', {}), throwsA(isA<LinkError>()));
+      expect(fake.methods, isNot(contains(Wire.adminAction)));
+    },
+  );
+
+  testWidgets(
+    'admin accepts an incoming request for a selected Agent and sends as it',
+    (tester) async {
+      final fake = FakeNode()
+        ..admin = {
+          'identities': [
+            for (final name in ['robin', 'bot'])
+              <String, dynamic>{
+                'name': name,
+                'self': 'east/$name',
+                'human': name == 'robin',
+                'rooms': <String>[],
+                'peers': [
+                  <String, dynamic>{
+                    'address': peer,
+                    'allowedIncomingTasks': <String>[],
+                  },
+                ],
+              },
+          ],
+          'devices': <Json>[],
+          'membership': <String, dynamic>{
+            'number': '1234-5678',
+            'online': true,
+          },
+          'pairing': <String, dynamic>{
+            'id': 'req',
+            'status': 'confirm',
+            'selectable': true,
+            'peer': 'west/bot',
+            'fingerprint': ticket()['fingerprint'],
+          },
+        };
+      final session = createSession(fake, admin: true);
+      await session.start();
+      await tester.pumpWidget(
+        MaterialApp(theme: linkTheme(), home: AdminPage(session)),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('选择身份并同意'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('east/bot'));
+      await tester.pumpAndSettle();
+      expect(fake.writes.single, {
+        'operation': 'decision',
+        'data': {'id': 'req', 'action': 'approve', 'name': 'bot'},
+      });
+      await session.selectIdentity('bot');
+      await session.send(peer, 'ok');
+      expect(fake.writes.last['asIdentity'], 'bot');
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    },
+  );
+  test('switching identities isolates pending replies and history', () async {
+    final fake = FakeNode()
+      ..admin = {
+        'identities': [
+          for (final name in ['robin', 'bot'])
+            <String, dynamic>{
+              'name': name,
+              'self': 'east/$name',
+              'rooms': <String>[],
+              'peers': [
+                <String, dynamic>{'address': peer},
+              ],
+            },
+        ],
+      };
+    final session = createSession(fake, admin: true);
+    await session.start();
+    fake.pause = Completer<void>();
+    final sending = session.send(peer, 'from robin');
+    expect(session.awaitingReceipt, isTrue);
+    await expectLater(session.selectIdentity('bot'), throwsA(isA<LinkError>()));
+    await expectLater(
+      session.send(peer, 'duplicate'),
+      throwsA(isA<LinkError>()),
+    );
+    fake.pause!.complete();
+    await sending;
+    expect(session.awaitingReceipt, isFalse);
+    await Future<void>.delayed(Duration.zero);
+    fake.pause = Completer<void>();
+    final older = session.older(peer);
+    final caseResult = expectLater(
+      session.readCase('case1', 0),
+      throwsA(isA<LinkError>()),
+    );
+    await session.selectIdentity('bot');
+    fake.pause!.complete();
+    await Future.wait([older, caseResult]);
+    expect(session.history[peer]!.events.single['eventId'], 'q1');
+    expect(fake.writes.single['asIdentity'], isNull);
+  });
   test('invitation checks expiry, credentials, transport and profile', () {
     expect(
       Invitation.parse(jsonEncode(ticket())).endpoint.address,
@@ -223,12 +370,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('绑定第一个节点'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), jsonEncode(ticket()));
-    await tester.ensureVisible(find.text('查看绑定信息'));
-    await tester.tap(find.text('查看绑定信息'));
-    await tester.pumpAndSettle();
-    expect(find.text('east/robin'), findsOneWidget);
-    expect(find.text('指纹一致，申请绑定'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    expect(find.text('扫描二维码'), findsOneWidget);
+    expect(find.text('查看绑定信息'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

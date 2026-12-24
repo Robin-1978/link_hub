@@ -38,6 +38,11 @@ Future<void> main(List<String> args) async {
     if (snapshot['self'] != 'east/robin' || snapshot['writable'] != true) {
       throw StateError('scope');
     }
+    if (snapshot["admin"] == null) throw StateError("missing admin");
+    await channel.call(Wire.adminAction, {
+      "operation": "local",
+      "data": {"name": "robin", "other": "bot"},
+    });
     final changed = channel.changes.first.timeout(const Duration(seconds: 4));
     final first = await channel.call(Wire.messageSend, msg);
     await changed;

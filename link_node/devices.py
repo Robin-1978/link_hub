@@ -84,12 +84,19 @@ class Devices:
         return {
             "pending": self.pending,
             "bindings": [
-                dict(row) | {"writable": bool(row["writable"]), "online": row["id"] in self.online}
-                for row in self.db.execute("SELECT id, owner, writable, created FROM devices")
+                dict(row)
+                | {
+                    "writable": bool(row["writable"]),
+                    "admin": bool(row["admin"]),
+                    "online": row["id"] in self.online,
+                }
+                for row in self.db.execute(
+                    "SELECT id, owner, writable, admin, created FROM devices"
+                )
             ],
         }
 
-    def invite(self, name, writable):
+    def invite(self, name, writable, *, admin=False):
         cfg = self.node.cfg
         if not cfg.hub or not owner_pin(self.node, name):
             raise ValueError("请选择本机个人身份并配置 Hub")
@@ -101,6 +108,7 @@ class Devices:
             "id": secrets.token_hex(16),
             "owner": name,
             "writable": writable,
+            "admin": admin,
             "expires": int(time.time()) + LIFETIME,
             "status": "waiting",
         }
@@ -115,6 +123,8 @@ class Devices:
             "writable": writable,
             "expires": self.pending["expires"],
         }
+        if admin:
+            data["admin"] = True
         # Only the one-time owner response contains these secrets.
         text = json.dumps(data, separators=(",", ":"))
         qr = qrcode.QRCode(border=4)
@@ -214,8 +224,8 @@ class Devices:
             if approved:
                 with self.db:
                     self.db.execute(
-                        """INSERT INTO devices(id, owner, owner_pin, certificate, slot, writable, created)
-                        VALUES(?,?,?,?,?,?,?)""",
+                        """INSERT INTO devices(id, owner, owner_pin, certificate, slot, writable, created, admin)
+                        VALUES(?,?,?,?,?,?,?,?)""",
                         (
                             ident,
                             owner,
@@ -224,6 +234,7 @@ class Devices:
                             slot(params.routeToken),
                             self.pending["writable"],
                             int(time.time()),
+                            self.pending["admin"],
                         ),
                     )
                 self.listen(

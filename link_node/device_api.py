@@ -1,4 +1,4 @@
-"""The link.device.v1 user surface. No owner, runner, MCP or node RPC passthrough."""
+"""Device sessions. Only locally issued admin bindings may act across identities."""
 
 import asyncio
 import hashlib
@@ -17,25 +17,50 @@ def error(ident, detail):
 
 
 class Session:
-    """The binding determines the actor. Reject extra fields, including role or sender."""
+    """Every privilege comes from the stored binding, never from the phone."""
 
     def __init__(self, node, binding):
         self.node = node
         self.binding = binding
         self.name = binding["owner"]
+        self.admin = "admin" in binding.keys() and bool(binding["admin"])
         self.address = f"{node.cfg.nodeId}/{self.name}"
         self.subscribed = False
         self.previous = None
 
     def version(self):
+        if self.admin:
+            management = self.node.management
+            view = management.identity(self.name)
+            view["admin"] = {
+                "identities": [management.identity(name) for name in self.node.cfg.agents],
+                "membership": self.node.membership.state,
+                "pairing": {k: v for k, v in management.pairing.state.items() if k != "code"},
+                "devices": self.node.devices.state()["bindings"],
+            }
+            return self.node.store.db.total_changes, view
         row = self.node.store.db.execute(
             "SELECT revision FROM revisions WHERE owner=?", (self.address,)
         ).fetchone()
         return (row[0] if row else 0, self.node.management.identity(self.name))
 
-    def dispatch(self, request):
+    def actor(self, name):
+        if name is None:
+            return self.name
+        if not self.admin or name not in self.node.cfg.agents:
+            raise PermissionError()
+        return name
+
+    async def dispatch(self, request):
         method, args = request.method, request.params
         management = self.node.management
+        if method == rpc.ADMIN_ACTION:
+            if not self.admin:
+                raise PermissionError()
+            action = rpc.AdminAction.model_validate(args)
+            if action.operation == "device-revoke" and action.data.get("id") == self.binding["id"]:
+                raise ValueError("use local recovery to revoke this device")
+            return await management.local_action(action.operation, json.dumps(action.data).encode())
         if method in {rpc.SYNC_SNAPSHOT, rpc.EVENTS_SUBSCRIBE}:
             Model.model_validate(args)
             version = self.version()
@@ -46,11 +71,14 @@ class Session:
         if method in {rpc.MESSAGE_LIST, rpc.CASE_GET}:
             model = rpc.MessageList if method == rpc.MESSAGE_LIST else rpc.CaseGet
             query = model.model_validate(args)
+            name = self.actor(query.asIdentity)
             while True:
                 if isinstance(query, rpc.MessageList):
-                    page = management.history(self.name, query.peer, query.limit, query.before)
+                    page = management.history(name, query.peer, query.limit, query.before)
                 else:
-                    page = self.node.store.read(self.address, **query.model_dump())
+                    page = self.node.store.read(
+                        f"{self.node.cfg.nodeId}/{name}", **query.model_dump(exclude={"asIdentity"})
+                    )
                 # Text length is limited in characters. Transport limits are in bytes.
                 if len(json.dumps(page, ensure_ascii=False).encode()) < rpc.LIMIT - 512:
                     return page
@@ -65,16 +93,16 @@ class Session:
             key = hashlib.sha256(
                 (self.binding["slot"] + "/" + outgoing.clientRequestId).encode()
             ).hexdigest()
-            return management.send(self.name, outgoing, "device-" + key)
+            return management.send(self.actor(outgoing.asIdentity), outgoing, "device-" + key)
         raise NotImplementedError()
 
-    def reply(self, packet):
+    async def reply(self, packet):
         try:
             req = rpc.Request.model_validate(packet)
         except ValueError:
             return error(None, rpc.INVALID_REQUEST)
         try:
-            return response(req.id, self.dispatch(req))
+            return response(req.id, await self.dispatch(req))
         except NotImplementedError:
             return error(req.id, rpc.METHOD_NOT_FOUND)
         except PermissionError:
@@ -90,7 +118,7 @@ class Session:
                 if not self.node.devices.authorized(self.binding):
                     return
                 if done:
-                    await channel.send(self.reply(incoming.result()))
+                    await channel.send(await self.reply(incoming.result()))
                     incoming = asyncio.create_task(channel.read())
                 if self.subscribed:
                     version = self.version()

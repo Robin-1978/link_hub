@@ -15,6 +15,13 @@
   "exchanges": [
     {
       "request": {
+        "jsonrpc": "2.0", "id": "a1", "method": "admin.action",
+        "params": {"operation": "local", "data": {"name": "robin", "other": "bot"}}
+      },
+      "response": {"jsonrpc": "2.0", "id": "a1", "result": {"ok": true}}
+    },
+    {
+      "request": {
         "jsonrpc": "2.0",
         "id": "b1",
         "method": "device.bind",

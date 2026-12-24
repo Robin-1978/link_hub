@@ -18,6 +18,7 @@
         "ticket": {"$ref": "#/definitions/Token"},
         "code": {"$ref": "#/definitions/Token"},
         "owner": {"$ref": "../../../common/v1/types.json#/definitions/Name"},
+        "admin": {"const": true},
         "writable": {"type": "boolean"},
         "expires": {"type": "integer", "minimum": 0}
       }

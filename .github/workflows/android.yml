@@ -1,0 +1,84 @@
+name: Android ARM64
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/android.yml"
+      - "link_app/**"
+      - "link_node/**"
+      - "link_hub/**"
+      - "protocol/**"
+      - "pyproject.toml"
+      - "scripts/generate_protocol.py"
+      - "scripts/package-android.sh"
+      - "tests/test_app.py"
+      - "tests/test_console.py"
+      - "tests/test_devices.py"
+  pull_request:
+    paths:
+      - ".github/workflows/android.yml"
+      - "link_app/**"
+      - "link_node/**"
+      - "link_hub/**"
+      - "protocol/**"
+      - "pyproject.toml"
+      - "scripts/generate_protocol.py"
+      - "scripts/package-android.sh"
+      - "tests/test_app.py"
+      - "tests/test_console.py"
+      - "tests/test_devices.py"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      FLUTTER_SUPPRESS_ANALYTICS: "true"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Install Flutter 3.44.2 and select JDK 17
+        run: |
+          git clone --quiet --branch 3.44.2 --depth 1 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          test "$(git -C "$RUNNER_TEMP/flutter" rev-parse HEAD)" = c9a6c484230f8b5e408ec57be1ef71dee1e77020
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+      - name: Check contracts and install dependencies
+        run: |
+          python3 scripts/generate_protocol.py --check
+          python3 -m venv .venv
+          .venv/bin/python -m pip install ./link_node ./link_hub pytest pytest-asyncio
+          cd link_app
+          flutter pub get --enforce-lockfile
+      - name: Analyze and test the app
+        working-directory: link_app
+        run: |
+          flutter analyze --no-pub
+          flutter test --no-pub
+      - name: Test Dart against a real WSS Hub and Node
+        run: .venv/bin/python -m pytest -q tests/test_app.py
+      - name: Verify ARM64 release build with a disposable test certificate
+        run: |
+          umask 077
+          keys="$(mktemp -d "$RUNNER_TEMP/android-test.XXXXXXXX")"
+          trap 'rm -rf "$keys"' EXIT
+          export LINK_ANDROID_KEY_PROPERTIES="$keys/key.properties"
+          export LINK_ANDROID_CERT="$keys/test.pem"
+          password="$(openssl rand -hex 24)"
+          keytool -genkeypair -keystore "$keys/test.p12" -alias ci -storetype PKCS12 \
+            -storepass "$password" -keypass "$password" -keyalg EC -groupname secp256r1 \
+            -validity 2 -dname "CN=Disposable CI"
+          keytool -exportcert -rfc -keystore "$keys/test.p12" -alias ci \
+            -storepass "$password" -file "$LINK_ANDROID_CERT"
+          printf 'storeFile=test.p12\nkeyAlias=ci\nstorePassword=%s\nkeyPassword=%s\n' \
+            "$password" "$password" > "$LINK_ANDROID_KEY_PROPERTIES"
+          scripts/package-android.sh

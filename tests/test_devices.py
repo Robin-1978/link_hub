@@ -62,7 +62,11 @@ async def attach(site, ticket, token, device=None, protocol="link.device.v1"):
     await wait(
         lambda: ("east", route) in relay.devices and not relay.devices["east", route][1].done()
     )
-    outer = ssl.create_default_context(cafile=root / "localhost/localhost.crt")
+    outer = (
+        ssl.create_default_context(cafile=root / "localhost/localhost.crt")
+        if ticket["hub"].startswith("wss:")
+        else None
+    )
     url = ticket["hub"] + "/east/attach/" + route
     async with connect(
         url,
@@ -103,8 +107,14 @@ async def call(channel, method, **params):
         return packet
 
 
-async def bind(site, node, owner, device="phone", user="robin", write=False, approve=True):
-    issued = await post(owner, "device-invite", name=user, writable=write)
+async def bind(
+    site, node, owner, device="phone", user="robin", write=False, approve=True, admin=False
+):
+    issued = (
+        await post(owner, "app-invite")
+        if admin
+        else await post(owner, "device-invite", name=user, writable=write)
+    )
     ticket = json.loads(issued["invitation"])
     assert issued["qr"] and ticket["owner"] == user
     root = site[1]
@@ -369,3 +379,134 @@ async def test_only_one_device_binding_needed_to_delegate_to_another_node(site):
                 page = await call(channel, "case.get", caseId=sent["caseId"])
                 assert page["result"]["events"][-1]["text"] == "8 characters"
                 assert not west.devices.listeners
+
+
+async def test_app_admin_authority_is_bound_to_device_not_qr_fields(site):
+    async with running(site) as (node, owner):
+        await post(owner, "device-invite", name="robin", writable=True, admin=True, status=400)
+        ticket, token, ident = await bind(site, node, owner, admin=True)
+        assert ticket["admin"] and ticket["writable"]
+        old, old_token, old_id = await bind(site, node, owner, device="tablet", write=True)
+        async with attach(site, old, old_token, "tablet") as tablet:
+            for method, args in [
+                ("admin.action", {"operation": "local", "data": {"name": "robin", "other": "bot"}}),
+                ("message.list", {"asIdentity": "bot", "peer": "east/robin"}),
+                (
+                    "message.send",
+                    {"asIdentity": "bot", "to": "east/robin", "text": "hi", "clientRequestId": "x"},
+                ),
+            ]:
+                assert (await call(tablet, method, **args))["error"]["code"] == -32003
+            assert "admin" not in (await call(tablet, "sync.snapshot"))["result"]
+            async with attach(site, ticket, token, "phone") as mobile:
+                initial = (await call(mobile, "events.subscribe"))["result"]
+                assert {i["name"] for i in initial["admin"]["identities"]} == {"bot", "robin"}
+                for value in [
+                    ticket["ticket"],
+                    ticket["code"],
+                    token,
+                    node.owner_key,
+                    node.cfg.hub.token,
+                ]:
+                    assert value not in json.dumps(initial)
+                for op in ["app-invite", "device-decision", "join-hub", "node.operate", "run"]:
+                    result = await call(mobile, "admin.action", operation=op, data={})
+                    assert result["error"]["code"] == -32602
+                for op, data in [
+                    ("identity", {"name": "coder", "human": False}),
+                    ("local", {"name": "robin", "other": "coder"}),
+                    ("contact", {"name": "coder", "address": "east/robin", "allowed": ["review"]}),
+                ]:
+                    assert (await call(mobile, "admin.action", operation=op, data=data))["result"][
+                        "ok"
+                    ]
+                await call(
+                    mobile,
+                    "message.send",
+                    asIdentity="coder",
+                    to="east/robin",
+                    text="hello",
+                    clientRequestId="id1",
+                )
+                msg = (await call(mobile, "message.list", peer="east/coder"))["result"]["events"]
+                assert msg[0]["sender"] == "east/coder"
+                task = (
+                    await call(
+                        mobile,
+                        "task.create",
+                        to="east/coder",
+                        text="check",
+                        capability="review",
+                        clientRequestId="id2",
+                    )
+                )["result"]
+                decision = {
+                    "name": "coder",
+                    "taskId": task["eventId"],
+                    "version": 1,
+                    "action": "complete",
+                    "text": "OK",
+                }
+                assert "result" in await call(
+                    mobile, "admin.action", operation="task", data=decision
+                )
+                assert "error" in await call(
+                    mobile, "admin.action", operation="task", data=decision
+                )
+                assert "error" in await call(
+                    mobile, "admin.action", operation="device-revoke", data={"id": ident}
+                )
+                await call(mobile, "admin.action", operation="device-revoke", data={"id": old_id})
+                await wait(lambda: old_id not in node.devices.online)
+    async with running(site) as (node, owner):
+        async with attach(site, ticket, token, "phone") as mobile:
+            info = (await call(mobile, "sync.snapshot"))["result"]["admin"]
+            assert len(info["devices"]) == 1
+            assert node.cfg.agents["coder"].contacts == {"east/robin": ["review"]}
+
+
+async def test_headless_cli_approval_reconnect_and_revoke(site, monkeypatch):
+    import qrcode
+
+    from link_node import owner_cli
+
+    home = site[1] / "east"
+    node = Node(home)
+    job = asyncio.create_task(node.run())
+    scanned = asyncio.get_running_loop().create_future()
+    original = qrcode.QRCode.add_data
+
+    def capture(qr, data, *args, **kwargs):
+        if isinstance(data, str) and not scanned.done():
+            scanned.set_result(json.loads(data))
+        return original(qr, data, *args, **kwargs)
+
+    monkeypatch.setattr(qrcode.QRCode, "add_data", capture)
+    monkeypatch.setattr("builtins.input", lambda prompt: "y")
+    await wait(lambda: (home / "owner.key").exists())
+    cli = asyncio.create_task(owner_cli.bind(home))
+    try:
+        assert not (home / "console.url").exists()
+        with pytest.raises(ValueError):
+            node.call(node.cfg.agents["bot"].token, "app-invite", {})
+        ticket = await asyncio.wait_for(scanned, 4)
+        token = secrets.token_urlsafe(32)
+        async with attach(site, ticket, ticket["ticket"]) as channel:
+            reply = await call(
+                channel,
+                "device.bind",
+                code=ticket["code"],
+                routeToken=token,
+                certificate=(site[1] / "phone/phone.crt").read_text(),
+            )
+            assert reply["result"]["approved"]
+        await asyncio.wait_for(cli, 4)
+        async with attach(site, ticket, token, "phone") as phone:
+            assert "admin" in (await call(phone, "sync.snapshot"))["result"]
+            await owner_cli.call(home, "device-revoke", id=reply["result"]["id"])
+            await wait(lambda: not node.devices.online)
+    finally:
+        cli.cancel()
+        job.cancel()
+        await asyncio.gather(job, cli, return_exceptions=True)
+    assert not (home / "owner.key").exists()

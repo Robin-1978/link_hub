@@ -6,7 +6,7 @@
 
 ## 谁在授权
 
-以 `alpha/robin` 为例。Robin 在 Alpha 的本机控制台选择个人身份，给设备分配只读或收发权限。绑定只在 Alpha 生效。设备向 `beta/bot` 发起任务时，Alpha 以 `alpha/robin` 发件，Beta 按自己的联系人和能力配置检查。
+App 初装没有 Hub 地址。节点所有者从本机网页或 CLI 生成一次性管理员二维码。手机核对节点、电脑核对设备指纹，批准后节点把管理权限写入本机绑定记录。二维码中的 `admin` 仅用于提示手机，客户端不能在绑定请求中指定权限。旧的只读、收发绑定仍只代表原用户。绑定 Alpha 不会授权管理 Beta。
 
 | 凭据 | 由谁使用 | 用途 |
 |---|---|---|
@@ -45,7 +45,7 @@ sequenceDiagram
 
 ### 1. 取得一次性绑定码
 
-在本机控制台生成。二维码和「复制绑定码」包含相同的 UTF-8 JSON。字段见[绑定定义](schemas/binding.json)。以下尖括号内容为占位符。
+在本机网页或终端生成。二维码包含 UTF-8 JSON。字段见[绑定定义](schemas/binding.json)。以下尖括号内容为占位符。
 
 ```json
 {
@@ -56,7 +56,8 @@ sequenceDiagram
   "ticket": "<一次性路由令牌>",
   "code": "<一次性绑定凭据>",
   "owner": "robin",
-  "writable": false,
+  "writable": true,
+  "admin": true,
   "expires": 1800000000
 }
 ```
@@ -91,7 +92,7 @@ sequenceDiagram
 
 用 `routeToken` 重新计算路由，并再次按第 2 步连接。此时必须提供已绑定的设备证书并完成双向 TLS。双方分别核对固定证书。绑定记录保存在节点私有的 `node.sqlite`，包含设备证书、用户凭据摘要、路由摘要和授权范围。
 
-节点每次启动都会核对用户身份。删除用户、将其改成 Agent 或替换其令牌后重启，旧绑定会被清理。所有者可随时在「设备授权」单独撤销一条绑定，节点会终止连接并停止重新登记该路由。如果节点证书变化，应线下重新核对并绑定。
+节点每次启动都会核对用户身份。删除用户、将其改成 Agent 或替换其令牌后重启，旧绑定会被清理。所有者可随时在「绑定 App」或 CLI 单独撤销一条绑定，节点会终止连接并停止重新登记该路由。如果节点证书变化，应线下重新核对并绑定。
 
 ## 接口与同步
 
@@ -116,6 +117,25 @@ sequenceDiagram
 {"jsonrpc":"2.0","id":"m1","result":{"eventId":"<事件编号>","threadId":"<会话编号>","caseId":null,"recipients":["beta/bot"]}}
 ```
 
+### 节点管理
+
+管理员的 `sync.snapshot` 和 `events.subscribe` 额外返回 `admin`，包括 `identities`、`membership`、`pairing` 和 `devices`。快照不包含 Hub 令牌、MCP 令牌、设备私钥、一次性邀请码或网页所有者凭据。管理员在 `message.list`、`message.send`、`case.get` 和 `task.create` 中可以用 `asIdentity` 指定本机身份名称。省略时使用绑定的默认收件箱。旧绑定指定其他身份会被拒绝。
+
+`admin.action` 接收 `operation` 和 `data`，外层参数由 [OpenRPC](openrpc.json) 定义，操作字段与 [Node 管理接口](../../../link_node/management.py) 一致。
+
+| operation | data | 用途 |
+|---|---|---|
+| `identity` | `name, human` | 创建本机身份 |
+| `local` | `name, other` | 两个本机身份互为联系人 |
+| `request` | `name, target, note?` | 按识别号、节点名或地址申请联系 |
+| `decision` | `id, action, name?` | 批准、拒绝或取消。批准未指定身份的申请时需选择本机身份 |
+| `contact` | `name, address, allowed` | 空数组仅允许消息，null 移除联系人 |
+| `task` | `name, taskId, version, action, text?` | 按版本完成或取消任务 |
+| `device-revoke` | `id` | 撤销另一台设备 |
+| `invite-node` | `{}` | Hub 授权的邀请方获取一次性入网链接 |
+
+设备管理没有通用 RPC 转发入口。手机绑定、节点接入 Hub 和运行器配置只能在本机完成。旧版设备快照省略 `admin`；旧绑定升级不会产生管理权。
+
 **发送重试**　`id` 用于关联本次 RPC。`clientRequestId` 标识一次业务提交，格式与 `id` 一致。提交成功表示本节点已经记录事件。对端是否收到、任务是否完成，分别查看投递状态和任务结果。响应丢失时，同一绑定用原 `clientRequestId` 和原内容重试。新消息使用新编号。
 
 **刷新与恢复**　先订阅，再读取会话。节点发出以下通知时，重新获取快照和当前会话。通知不包含正文，可以合并。已有事件也会更新投递状态，不能只拉取新事件。重连后重新订阅，重新读取可见会话和进行中的任务。
@@ -127,8 +147,8 @@ sequenceDiagram
 | 返回值 | 客户端应对 |
 |---|---|
 | WebSocket `1008` | 检查路由令牌、路径与请求头 |
-| WebSocket `1013` | 路由尚未登记、正在使用或已撤销。有限退避后仍不可用时，核对节点和绑定状态 |
+| WebSocket `1013` | 路由尚未登记、正在使用或已撤销。退避重试后仍不可用时，核对节点和绑定状态 |
 | TLS 验证失败 | 立即停止，不降低验证要求 |
 | RPC `-32600` / `-32601` | 检查请求格式或方法。设备接口不转发节点管理命令 |
 | RPC `-32602` | 检查参数、联系人权限或请求编号冲突 |
-| RPC `-32003` | 设备只读，不能提交消息或任务 |
+| RPC `-32003` | 绑定缺少管理员权限或写权限 |

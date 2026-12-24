@@ -18,7 +18,6 @@ class BindingPage extends StatefulWidget {
 }
 
 class _BindingPageState extends State<BindingPage> {
-  final input = TextEditingController();
   final enrollment = Enrollment();
   Invitation? invitation;
   Device? device;
@@ -27,7 +26,6 @@ class _BindingPageState extends State<BindingPage> {
   @override
   void dispose() {
     enrollment.cancel();
-    input.dispose();
     super.dispose();
   }
 
@@ -35,7 +33,6 @@ class _BindingPageState extends State<BindingPage> {
     try {
       final parsed = Invitation.parse(data.trim());
       FocusScope.of(context).unfocus();
-      input.clear();
       setState(() => invitation = parsed);
     } catch (e) {
       notice(context, e);
@@ -104,49 +101,32 @@ class _BindingPageState extends State<BindingPage> {
               if (endpoint == null) ...[
                 const Hint(
                   Icons.phonelink_lock_outlined,
-                  '从节点控制台开始',
-                  '在电脑上选择个人身份，打开「设备授权」，生成有效期 5 分钟的绑定码。',
+                  '首次绑定，扫一次即可',
+                  '扫描本机网页「绑定 App」或终端 link_node bind-app 显示的二维码。绑定后自动重连。',
                 ),
                 FilledButton.icon(
                   onPressed: scan,
                   icon: const Icon(Icons.qr_code_scanner),
                   label: const Text('扫描二维码'),
                 ),
-                const Section('或粘贴绑定码'),
-                TextField(
-                  controller: input,
-                  maxLines: 4,
-                  minLines: 4,
-                  maxLength: 4096,
-                  enableSuggestions: false,
-                  autocorrect: false,
-                  enableIMEPersonalizedLearning: false,
-                  style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
-                  decoration: const InputDecoration(
-                    hintText: '粘贴控制台复制的完整绑定内容',
-                    counterText: '',
-                  ),
-                ),
-                OutlinedButton(
-                  onPressed: () => preview(input.text),
-                  child: const Text('查看绑定信息'),
-                ),
                 const Text(
                   '绑定码含一次性凭据，请勿发送给其他人。',
                   style: TextStyle(color: muted),
                 ),
               ] else ...[
-                const Section('确认所属身份'),
+                const Section('确认绑定节点'),
                 Card(
                   child: ListTile(
                     contentPadding: const EdgeInsets.all(16),
                     leading: const Icon(Icons.dns_outlined, color: teal),
                     title: Text(endpoint.address),
                     subtitle: Text(endpoint.hub),
-                    trailing: BadgeText(endpoint.writable ? '可收发' : '只读'),
+                    trailing: BadgeText(endpoint.access),
                   ),
                 ),
                 if (!busy) ...[
+                  if (endpoint.admin)
+                    const Text('确认后，这台手机可以使用节点的所有身份、审批申请并管理任务权限。'),
                   Fingerprint('节点证书 · SHA-256', endpoint.pin),
                   const Text(
                     '请与电脑上的节点指纹逐段核对。只向自己信任的节点申请绑定。',
@@ -155,7 +135,7 @@ class _BindingPageState extends State<BindingPage> {
                   FilledButton(onPressed: bind, child: const Text('指纹一致，申请绑定')),
                   TextButton(
                     onPressed: () => setState(() => invitation = null),
-                    child: const Text('重新输入'),
+                    child: const Text('重新扫码'),
                   ),
                 ] else ...[
                   const LinearProgressIndicator(),
@@ -200,7 +180,7 @@ class _ScannerState extends State<_Scanner> {
       errorBuilder: (_, _) => const Hint(
         Icons.no_photography_outlined,
         '无法使用摄像头',
-        '请允许相机权限，或返回粘贴绑定码。',
+        '请在系统设置中允许 Link 使用相机后重试。',
       ),
       onDetect: (capture) {
         for (final barcode in capture.barcodes) {

@@ -188,9 +188,12 @@ async def test_device_wire_contract(site, monkeypatch):
     async with client.running(site) as (node, owner):
         await client.post(owner, "local", name="robin", other="bot")
         await client.post(owner, "contact", name="bot", address="east/robin", allowed=["review"])
-        ticket, token, _ = await client.bind(site, node, owner, write=True)
+        ticket, token, _ = await client.bind(site, node, owner, admin=True)
         contract.validate(contract.doc["x-frames"]["invitation"], ticket)
         async with client.attach(site, ticket, token, "phone") as channel:
+            await client.call(
+                channel, "admin.action", operation="local", data={"name": "robin", "other": "bot"}
+            )
             await client.call(channel, "sync.snapshot")
             await client.call(channel, "events.subscribe")
             msg = dict(to="east/bot", text="hello", clientRequestId="m1")
@@ -208,7 +211,7 @@ async def test_device_wire_contract(site, monkeypatch):
             "ReadOnly": client.rpc("message.send", **msg),
         }
         for reason, packet in denied.items():
-            failure = session.reply(packet)
+            failure = await session.reply(packet)
             contract.failure(failure)
             assert failure["id"] == packet.get("id")
             assert failure["error"] == contract.doc["components"]["errors"][reason]

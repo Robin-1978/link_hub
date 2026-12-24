@@ -2,7 +2,6 @@
 
 import argparse
 import asyncio
-import hashlib
 import hmac
 import json
 import re
@@ -14,11 +13,14 @@ from pathlib import Path
 from websockets.asyncio.server import ServerConnection, serve
 from websockets.exceptions import ConnectionClosed
 
+from .directory import Directory, digest
 from .invitations import Invitations
 
 
 class Relay:
-    def __init__(self, tokens: dict[str, str], pairs: list[list[str]], pairing_db=None):
+    def __init__(
+        self, tokens: dict[str, str], pairs: list[list[str]], pairing_db=None, sponsors=None
+    ):
         if (
             not tokens
             or any(
@@ -33,7 +35,14 @@ class Relay:
         self.allowed = {frozenset((a, b)) for a, b in pairs}
         if any(len(p) != 2 or not p <= tokens.keys() for p in self.allowed):
             raise ValueError("each pair must contain two registered nodes")
+        if sponsors is not None and (
+            not isinstance(sponsors, list)
+            or not pairing_db
+            or any(not isinstance(n, str) or n not in tokens for n in sponsors)
+        ):
+            raise ValueError("sponsors requires pairingDb and registered static nodes")
         self.invites = Invitations(pairing_db) if pairing_db else None
+        self.directory = Directory(self.invites, tokens, sponsors or []) if self.invites else None
         self.sockets: dict[tuple[str, str], ServerConnection] = {}
         self.waiters: dict[tuple[str, str], asyncio.Future] = {}
         self.devices = {}
@@ -80,34 +89,45 @@ class Relay:
 
     async def handle(self, ws: ServerConnection):
         req = ws.request
-        match = re.fullmatch(r"/link/([a-z0-9-]+)/([a-z0-9-]+)(?:/([a-f0-9]{64}))?", req.path)
-        if not match or req.headers.get_all("Origin"):
+        if req.headers.get_all("Origin"):
+            return await ws.close(1008, "invalid endpoint")
+        auth = req.headers.get_all("Authorization")
+        match = re.fullmatch(r"/link/([a-z0-9-]+)/([a-z0-9-]+)(?:/([a-f0-9]{64}|v1))?", req.path)
+        if not match:
             return await ws.close(1008, "invalid endpoint")
         src, dst, slot = match.groups()
-        auth = req.headers.get_all("Authorization")
-        if slot and dst == "attach":
+        if slot == "v1" and dst == "enroll" and self.directory and len(auth) == 1:
+            return await self.directory.enroll(ws, src, auth[0])
+        if slot and slot != "v1" and dst == "attach":
             if len(auth) != 1 or not re.fullmatch(r"Bearer [a-zA-Z0-9_-]{43}", auth[0]):
                 return await ws.close(1008, "not authorized")
-            digest = hashlib.sha256(auth[0][7:].encode()).hexdigest()
-            if not hmac.compare_digest(digest, slot):
+            if not hmac.compare_digest(digest(auth[0][7:]), slot):
                 return await ws.close(1008, "not authorized")
             return await self.device(ws, (src, slot), False)
+        token = self.tokens.get(src)
+        expected = digest(token) if token else self.directory and self.directory.credential(src)
         if (
-            src not in self.tokens
+            not expected
             or len(auth) != 1
-            or not auth[0].isascii()
-            or not hmac.compare_digest(auth[0], "Bearer " + self.tokens[src])
+            or not re.fullmatch(r"Bearer [A-Za-z0-9_-]{32,128}", auth[0])
+            or not hmac.compare_digest(digest(auth[0][7:]), expected)
         ):
             return await ws.close(1008, "not authorized")
 
+        if slot == "v1":
+            if self.directory and dst in {"control", "sponsor"}:
+                return await getattr(self.directory, dst)(ws, src)
+            return await ws.close(1008, "directory disabled")
         if slot:
+            if self.directory and dst in {"request", "answer"}:
+                return await getattr(self.directory, dst)(ws, src, slot)
             if dst == "listen":
                 return await self.device(ws, (src, slot), True)
             if self.invites and dst in {"invite", "join"}:
                 return await self.invites.handle(ws, src, dst, slot)
             return await ws.close(1008, "invitations disabled")
         if (
-            dst not in self.tokens
+            (dst not in self.tokens and not (self.directory and self.directory.credential(dst)))
             or src == dst
             or (
                 frozenset((src, dst)) not in self.allowed
@@ -176,7 +196,7 @@ def listener(config):
         tls.load_cert_chain(config["cert"], config["key"], password=b"")
     elif host not in {"127.0.0.1", "::1"}:
         raise ValueError("public listeners require a TLS certificate and key")
-    relay = Relay(config["tokens"], pairs, config.get("pairingDb"))
+    relay = Relay(config["tokens"], pairs, config.get("pairingDb"), config.get("sponsors"))
     return relay, host, port, tls
 
 

@@ -23,6 +23,7 @@ MESSAGE_LIST = 'message.list'
 CASE_GET = 'case.get'
 MESSAGE_SEND = 'message.send'
 TASK_CREATE = 'task.create'
+ADMIN_ACTION = 'admin.action'
 SYNC_CHANGED = 'sync.changed'
 INVALID_REQUEST = {'code': -32600, 'message': 'invalid request'}
 METHOD_NOT_FOUND = {'code': -32601, 'message': 'method not found'}
@@ -73,18 +74,21 @@ class DeviceBind(Model):
 
 
 class MessageList(Model):
+    asIdentity: Name = None
     peer: Address | Room
     limit: Annotated[int, Field(ge=1, le=50)] = 25
     before: Annotated[int, Field(ge=1, le=9223372036854775807)] | None = None
 
 
 class CaseGet(Model):
+    asIdentity: Name = None
     caseId: ID
     cursor: Annotated[int, Field(ge=0, le=9223372036854775807)] = 0
     limit: Annotated[int, Field(ge=1, le=50)] = 25
 
 
 class MessageSend(Model):
+    asIdentity: Name = None
     to: Address | Room
     text: Text
     clientRequestId: ID
@@ -95,6 +99,7 @@ class MessageSend(Model):
 
 
 class TaskCreate(Model):
+    asIdentity: Name = None
     to: Address
     text: Text
     clientRequestId: ID
@@ -102,3 +107,8 @@ class TaskCreate(Model):
     threadId: ID | None = None
     caseId: ID | None = None
     replyTo: ID | None = None
+
+
+class AdminAction(Model):
+    operation: Literal['identity', 'local', 'request', 'decision', 'contact', 'task', 'device-revoke', 'invite-node']
+    data: dict

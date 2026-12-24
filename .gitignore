@@ -20,3 +20,4 @@ console.url
 key.properties
 *.sqlite*
 *.sock
+joining.json

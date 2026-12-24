@@ -23,7 +23,7 @@ async def test_dart_device_binding_and_reconnect(site):
     async with client.running(site) as (node, owner):
         await client.post(owner, "local", name="robin", other="bot")
         await client.post(owner, "contact", name="bot", address="east/robin", allowed=["review"])
-        invitation = await client.post(owner, "device-invite", name="robin", writable=True)
+        invitation = await client.post(owner, "app-invite")
         proc = await asyncio.create_subprocess_exec(
             "dart",
             "--packages=.dart_tool/package_config.json",

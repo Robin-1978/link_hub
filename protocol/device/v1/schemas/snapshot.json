@@ -25,6 +25,39 @@
       }
     },
     "rooms": {"type": "array", "items": {"$ref": "../../../common/v1/types.json#/definitions/Name"}},
-    "writable": {"type": "boolean"}
+    "writable": {"type": "boolean"},
+    "admin": {
+      "type": "object",
+      "required": ["identities", "membership", "pairing", "devices"],
+      "additionalProperties": false,
+      "properties": {
+        "identities": {"type": "array", "items": {
+          "type": "object", "additionalProperties": false,
+          "required": ["name", "self", "human", "runner", "automatic", "peers", "rooms"],
+          "properties": {
+            "name": {"$ref": "#/properties/name"},
+            "self": {"$ref": "#/properties/self"},
+            "human": {"type": "boolean"},
+            "runner": {"enum": [null, "acp", "json", "codex"]},
+            "automatic": {"type": "boolean"},
+            "peers": {"$ref": "#/properties/peers"},
+            "rooms": {"$ref": "#/properties/rooms"}
+          }
+        }},
+        "membership": {
+          "type": "object", "additionalProperties": false, "required": ["online", "number", "sponsor"],
+          "properties": {"online": {"type": "boolean"}, "number": {"type": ["string", "null"]}, "sponsor": {"type": "boolean"}}
+        },
+        "pairing": {"type": "object", "not": {"required": ["code"]}},
+        "devices": {"type": "array", "items": {
+          "type": "object", "additionalProperties": false,
+          "required": ["id", "owner", "writable", "admin", "created", "online"],
+          "properties": {
+            "id": {"type": "string"}, "owner": {"$ref": "#/properties/name"}, "writable": {"type": "boolean"},
+            "admin": {"type": "boolean"}, "created": {"type": "integer"}, "online": {"type": "boolean"}
+          }
+        }}
+      }
+    }
   }
 }

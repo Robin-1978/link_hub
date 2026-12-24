@@ -2,31 +2,44 @@
 
 [节点授权](../README.md#给个人设备授权) · [设备协议](../protocol/device/v1/README.md) · [用户与设备](../DESIGN.md#2-用户怎样从手机和电脑接入)
 
-Flutter 客户端通过 Hub 访问已授权的个人身份。每条绑定独立保存凭据、建立连接并订阅状态。支持 Android 10 及以上版本。设备通道从 `link_node` 0.7.0 和 `link_hub` 0.3.0 起可用。原生 Windows 节点使用 [Node 0.8.0 与 MCP 0.5.0](../README.md#windows-节点)。
+**首次打开时没有默认 Hub，也不会探测局域网。** Android 10 及以上设备通过 Node 的二维码取得连接地址。每台手机与每个节点只需绑定一次。新管理员绑定需要 Node 0.9.0 和 App 0.0.1，按识别号申请联系人需要 Hub 0.4.0 启用 `pairingDb`。同一手机可独立连接不同的 Hub。
 
 Agent 通过 MCP 的 `send_message` 发给已授权的个人地址，如 `east/robin`。使用 `kind=question` 提问时，在线 App 的工作台会显示待核对项。手机点开回复后，Agent 可在 `read_inbox` 里用 `replyTo` 和 `threadId` 对照原问题。手机离线时由 Node 保存消息，重新连接后同步近期记录，更早的内容可从会话中加载。
 
 ## 第一次连接
 
 1. 给节点配置手机能访问的 WSS 中继地址。手机需要信任中继的 TLS 证书。电脑上的 `127.0.0.1` 从手机访问时指向手机自身。
-2. 打开电脑上的节点控制台，选择个人用户。在「设备授权」选择只读或可收发，生成一次性绑定码。
-3. 手机点击「绑定第一个节点」，扫描二维码或粘贴完整绑定码。核对中继、用户地址和节点指纹，再申请绑定。
+2. 在 Node 所在机器的本机网页打开「绑定 App → 生成管理员二维码」。不启动网页时，在另一个终端运行 `link_node bind-app <目录>`。若二维码折行，请加宽终端。
+3. 手机点击「绑定第一个节点」，扫描网页或终端的二维码。核对中继、用户地址和节点指纹，再申请绑定。
 4. 在电脑上核对手机显示的完整设备证书指纹，然后批准。绑定窗口为 5 分钟。结果丢失时先检查电脑是否已批准，再从手机「节点」页使用原凭据重新连接。
-5. 从「会话」选择联系人或房间。要委托任务，打开单个联系人的会话，点击输入框旁的任务图标，填写对方允许的能力名。提交后查看投递状态，点「协作记录」跟踪结果。
+5. 进入「节点 → 管理节点」可添加联系人、连接本机 Agent 或调整任务权限。从「会话」选择身份和联系人或房间。要委托任务，打开单个联系人的会话，点击输入框旁的任务图标，填写对方允许的能力名。提交后查看投递状态，点「协作记录」跟踪结果。
 
 | 页面 | 可用操作 |
 |---|---|
 | 工作台 | 跨身份查看已同步的追问、阻塞、投递异常、证据和结果。每组显示最近 30 项 |
 | 会话 | 按所属身份选择联系人或房间，查看历史、发送消息、回复追问、发起任务和查看协作记录 |
-| 节点 | 查看权限、指纹、连接和同步时间，重新连接或移除本机绑定 |
+| 节点 | 按识别号添加联系人、接收申请、切换身份、调整能力、撤销其他设备，也可连接或移除绑定 |
 
-只读设备不能发消息或委托任务。删除手机凭据后，还需在节点控制台撤销该设备。手机丢失时直接在各所属节点撤销。设备通道当前只走 Hub，暂不支持后台系统推送、设备 P2P、节点管理或操作审批。
+已有只读或收发设备保持原权限。新设备经本机扫码确认获得该节点的管理权限，不能自行批准另一台手机，不能更换运行命令。删除手机凭据后还需要在节点端撤销。当前需要所属节点和 Hub 在线，不支持系统推送。
+
+## 应用更新
+
+App 直接向 `api.github.com` 查询[公开的正式版本](https://github.com/Robin-1978/link_hub/releases)，从 GitHub 下载 APK。查询和下载都不经过 Hub 或 Node，也不发送节点信息或设备凭据。即使尚未绑定或 Hub 离线，也能在右上角手动检查。已有获批绑定时，App 启动会自动检查，发现更新后显示红点。手机无法访问 GitHub 时仍可使用原版本。没有内置更新功能的旧版需要先手动覆盖安装一次同签名的新版。
+
+**自动验证**　涉及 App、Node、Hub、协议或打包脚本的推送和拉取请求会触发 [Android ARM64 工作流](../.github/workflows/android.yml)，也可在 Actions 页面手动运行。GitHub 托管环境检查协议、执行 Flutter 分析和测试、运行 Dart 与 Hub、Node 的互通测试，最后用一次性测试证书编译并验签 ARM64 包。工作流仅有仓库读取权限，结束时删除临时签名材料，不上传安装包。发布私钥只保存在本机构建机。
+
+**发布到手机**
+
+1. 更新 `link_app/pubspec.yaml` 中的版本号，并递增加号后的构建号。首次发布的 `0.0.1+5` 对应标签 `link-app-v0.0.1` 和 ARM64 版本码 `2005`。提交并推送，等待 Android ARM64 工作流通过。
+2. 在[签名环境](#内测签名与模拟器验收)登录 GitHub CLI，从仓库根目录运行 `scripts/package-android.sh --draft`。脚本在本机编译、签名及验签，创建指向当前提交的 [GitHub Release 草稿](https://cli.github.com/manual/gh_release_create)，只上传本次 ARM64 APK。保留 `link-app-<versionCode>-arm64-v8a.apk` 文件名和 `link-app-v` 标签前缀。只需本机安装包时，省略 `--draft`。
+3. 在 GitHub 核对目标提交、文件名和摘要后点 **Publish release**。仓库公开，发布后任何人都能下载。客户端从最近 50 条记录中排除草稿和预发布，选择对应架构且版本码更高的应用。[Release 资产](https://docs.github.com/en/rest/releases/assets)须带 SHA-256 摘要，单包上限 100 MiB。Hub 不存储安装包。
+4. 点击下载后，按 [Android 系统要求](https://developer.android.com/reference/android/content/pm/PackageManager#canRequestPackageInstalls())允许 Link 请求安装。客户端核对长度、摘要、包名、版本码和应用签名，再交给系统确认安装。请使用[同一签名](https://developer.android.com/studio/publish/app-signing)覆盖升级，保留原绑定。
 
 ## 连接与存储
 
 - 每个绑定使用独立的 P-256 自签名设备证书和随机路由令牌。提交绑定申请前写入 `flutter_secure_storage`，不保存一次性绑定码。设备证书有效期为一年，到期后需要重新绑定。
 - [传输层](lib/channel.dart)通过 WSS 接入 Hub，再使用 TLS 1.3 和 `link.device.v1` 协商端到端通道。Dart TLS 通过一次性 IPv4 回环套接字对接 WebSocket，回环只传输 TLS 密文。先校验固定指纹和证书有效期，再发送绑定或业务内容。
-- [会话](lib/session.dart)先订阅后同步，收到 `sync.changed` 时刷新快照和近期记录。断线后有限退避重连，证书不符时停止。消息和待核对提交仅保留在本次运行的内存中。发送结果未知时可手动沿用原 `clientRequestId` 重试。重启后先核对记录，再决定是否重新发送。
+- [会话](lib/session.dart)先订阅后同步，收到 `sync.changed` 时刷新快照和近期记录。断线后退避重连，间隔最长 30 秒，证书不符时停止。消息和待核对提交仅保留在本次运行的内存中。发送结果未知时可手动沿用原 `clientRequestId` 重试。重启后先核对记录，再决定是否重新发送。
 - [协议常量](lib/wire.dart)由仓库根目录的 `python scripts/generate_protocol.py` 生成。修改协议时同步更新 Python 和 Dart 绑定。
 
 ## 开发与验证
@@ -58,11 +71,17 @@ python -m pytest -q tests/test_app.py
 
 签名属性文件使用 [Flutter 的四项配置](https://docs.flutter.dev/deployment/android#sign-the-app)。在 `~/.config/link-app/key.properties` 里分别填写 `storeFile`、`storePassword`、`keyAlias`、`keyPassword`，其中密钥库路径可用绝对路径或相对属性文件的路径。将同一别名的公开签名证书导出为 `~/.config/link-app/link-internal.pem`。可分别用 `LINK_ANDROID_KEY_PROPERTIES`、`LINK_ANDROID_CERT` 指定其他路径。限制私钥库和属性文件为仅所有者可读写，备份时分开保管。升级时复用签名并递增 `pubspec.yaml` 中加号后的数字。
 
-在仓库根目录运行 `scripts/package-android.sh`。脚本构建 ARM64 和 x86_64 Release 包，通过 [apksigner](https://developer.android.com/tools/apksigner) 核对签名与证书指纹，检查 ZIP 对齐、架构和调试标志，按版本码输出到 `dist/`。缺少签名配置时发布构建会失败。分发和回滚见[内测操作步骤](../docs/internal-release.md)。
+在仓库根目录运行 `scripts/package-android.sh`。脚本构建 ARM64 Release 包，通过 [apksigner](https://developer.android.com/tools/apksigner) 核对签名与证书指纹，检查 ZIP 对齐、架构和调试标志，按版本码输出到 `dist/`。仅在模拟器验证时运行 `scripts/package-android.sh --emulator`，x86_64 安装包放到 `build/link-android/`，不会上传。缺少签名配置时发布构建会失败。分发和回滚见[内测操作步骤](../docs/internal-release.md)。
 
-[Android 端到端测试](../tests/test_android.py)需要已安装 Link、尚未绑定的专用模拟器。建议使用 Android 15、竖屏、默认字号。将 `adb` 和 `dart` 加入 PATH，准备好项目的 Python 测试依赖。以下命令中的序列号请替换为 `adb devices` 显示的值。
+[Android 端到端测试](../tests/test_android.py)需要已安装 Link、尚未绑定的专用模拟器。建议使用 Android 15、竖屏、默认字号。将 `adb` 和 `dart` 加入 PATH，准备好项目的 Python 测试依赖。用 `python -m pip install pypng` 准备模拟相机。请用专用的相机图片路径，测试会写入并清空该文件。示例使用已经创建的 Android 15 AVD 和专用测试目录，应用需已安装且未绑定。
 
 ```bash
+mkdir -p build/link-android
+chmod 700 build/link-android
+export LINK_ANDROID_CAMERA_IMAGE="$PWD/build/link-android/scan.png"
+PYTHONPATH=tests python -c 'from test_android import camera_image; camera_image([[False]])'
+emulator -avd Link_API35 -port 5580 -camera-back "imagefile:$LINK_ANDROID_CAMERA_IMAGE" -no-snapshot &
+# 等待启动并安装未绑定的测试 APK 后运行
 LINK_ANDROID_SERIAL=emulator-5580 python -m pytest -q tests/test_android.py
 ```
 
