@@ -1,16 +1,14 @@
 """Apply console policy changes without replacing the live Store or any running worker."""
 
 import json
-import os
 import secrets
-import tempfile
 from datetime import datetime, timezone
-from pathlib import Path
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 
 from .config import Agent, Config
+from .local import save
 
 
 def checked_pin(node, peer, pem):
@@ -30,17 +28,6 @@ def checked_pin(node, peer, pem):
 
 def fingerprint(cert):
     return cert.fingerprint(hashes.SHA256()).hex(":")
-
-
-def save(path: Path, data: bytes):
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
-        try:
-            tmp.write(data)
-            tmp.flush()
-            os.fsync(tmp.fileno())
-            os.replace(tmp.name, path)
-        finally:
-            Path(tmp.name).unlink(missing_ok=True)
 
 
 def editable(node):

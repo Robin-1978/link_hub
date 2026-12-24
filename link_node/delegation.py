@@ -132,10 +132,12 @@ def mcp_servers(node, job, runner, timeout, on_request=None):
     if not command:
         raise ValueError("link_mcp command unavailable")
     token = secrets.token_urlsafe(32)
-    profile = {"socket": str(node.home / "node.sock"), "token": token, "scope": "task"}
-    with tempfile.NamedTemporaryFile(mode="w", dir=node.home, prefix=".turn-") as f:
-        json.dump(profile, f)
-        f.flush()
+    profile = {"socket": str(node.home.resolve() / "node.sock"), "token": token, "scope": "task"}
+    # Close the writer before MCP opens the profile, including on Windows.
+    f = tempfile.NamedTemporaryFile(mode="w", dir=node.home, prefix=".turn-", delete=False)
+    try:
+        with f:
+            json.dump(profile, f)
         node.turns[token] = Turn(node, job, contacts, timeout, on_request)
         try:
             yield [
@@ -148,3 +150,5 @@ def mcp_servers(node, job, runner, timeout, on_request=None):
             ]
         finally:
             del node.turns[token]
+    finally:
+        Path(f.name).unlink(missing_ok=True)

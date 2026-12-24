@@ -9,7 +9,7 @@ from pathlib import Path
 from aiohttp import web
 from pydantic import ValidationError
 
-from .contacts import save
+from .local import save
 
 ROOT = Path(__file__).with_name("web")
 HEADERS = {

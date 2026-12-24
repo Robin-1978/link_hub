@@ -15,6 +15,7 @@ from pydantic import Field, model_validator
 
 from ._protocol import NAME, Address, Name, Skill
 from .adapters import ACP_COMMANDS, adapter_command
+from .local import create_home, save
 from .model import Model
 
 Secret = Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{32,128}$")]
@@ -154,9 +155,9 @@ def initialize(home: Path, node_id: str, agents: list[str], *, human=None, hub=N
     if human is not None:
         identities[human] = Agent(token=secrets.token_urlsafe(32), human=True)
     config = Config(nodeId=node_id, agents=identities, hub=hub)
-    home.mkdir(mode=0o700, parents=True, exist_ok=False)
+    create_home(home)
     (home / "peers").mkdir()
-    (home / "node.json").write_text(config.model_dump_json(indent=2) + "\n")
+    save(home / "node.json", (config.model_dump_json(indent=2) + "\n").encode())
     key = ec.generate_private_key(ec.SECP256R1())
     subject = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, node_id)])
     now = datetime.now(timezone.utc)
@@ -172,17 +173,14 @@ def initialize(home: Path, node_id: str, agents: list[str], *, human=None, hub=N
         .sign(key, hashes.SHA256())
     )
     pem = serialization.Encoding.PEM
-    (home / "node.key").write_bytes(
-        key.private_bytes(pem, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+    save(
+        home / "node.key",
+        key.private_bytes(pem, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()),
     )
     (home / f"{node_id}.crt").write_bytes(cert.public_bytes(pem))
-    (home / "node.key").chmod(0o600)
-    (home / "node.json").chmod(0o600)
     for name, agent in config.agents.items():
         if agent.human:
             continue
         profile = home / f"mcp-{name}.json"
-        profile.write_text(
-            json.dumps({"socket": str(home.resolve() / "node.sock"), "token": agent.token}) + "\n"
-        )
-        profile.chmod(0o600)
+        data = {"socket": str(home.resolve() / "node.sock"), "token": agent.token}
+        save(profile, (json.dumps(data) + "\n").encode())

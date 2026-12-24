@@ -1,6 +1,7 @@
 import asyncio
 import json
 import stat
+import sys
 from contextlib import AsyncExitStack, asynccontextmanager
 from urllib.parse import urlsplit
 
@@ -12,6 +13,7 @@ from link_hub.__main__ import Relay
 from link_node.__main__ import Node
 from link_node.config import Hub, initialize
 from link_node.contacts import update
+from link_node.local import require_private
 from link_node.pairing import Pairing
 
 TOKENS = {"east": "a" * 40, "west": "b" * 40}
@@ -55,7 +57,10 @@ async def lab(root, enabled=True):
 
 def client(node, *, authorized=True):
     path = node.home / "console.url"
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    if sys.platform == "win32":
+        require_private(path.parent)
+    else:
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
     url = urlsplit(path.read_text().strip())
     assert url.hostname == "127.0.0.1"
     headers = {"Authorization": "Bearer " + url.fragment} if authorized else {}
@@ -232,7 +237,10 @@ async def test_console_multi_identity_without_hub(tmp_path):
             await post(c, "send", name="robin", to="local/worker", text="hello")
             assert not (path / "mcp-user.json").exists()
             profile = path / "mcp-worker.json"
-            assert stat.S_IMODE(profile.stat().st_mode) == 0o600
+            if sys.platform == "win32":
+                require_private(profile.parent)
+            else:
+                assert stat.S_IMODE(profile.stat().st_mode) == 0o600
             token = json.loads(profile.read_text())["token"]
             assert node.call(token, "list_peers", {})["peers"][0]["path"] == "local"
             assert node.call(token, "read_inbox", {})["events"][0]["sender"] == "local/robin"

@@ -21,6 +21,13 @@ CHILD_GRACE = 1.0
 async def invoke(runner: Runner, work: Path, payload, *, servers=None):
     work.mkdir(parents=True, exist_ok=True, mode=0o700)
     env = {"PATH": os.environ.get("PATH", os.defpath), "HOME": str(work), "LANG": "C.UTF-8"}
+    if os.name == "nt":
+        # CreateProcess needs SystemRoot. Keep TEMP and the user profile scoped
+        # to the task unless the owner explicitly passes another value.
+        for name in ("SystemRoot", "ComSpec", "PATHEXT", "SystemDrive"):
+            if name in os.environ:
+                env[name] = os.environ[name]
+        env.update(USERPROFILE=str(work), TEMP=str(work), TMP=str(work), PYTHONUTF8="1")
     for name in runner.passEnv:
         if name in os.environ:
             env[name] = os.environ[name]
@@ -37,17 +44,24 @@ async def invoke(runner: Runner, work: Path, payload, *, servers=None):
                 "-",
             ]
         )
+    job = None
+    if os.name == "nt":
+        from .windows import attach_job, gated_command
+
+        argv = gated_command(argv)
     proc = await asyncio.create_subprocess_exec(
         *argv,
         env=env,
         cwd=work,
-        start_new_session=True,
+        start_new_session=os.name != "nt",
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.DEVNULL,
         limit=131072,
     )
     try:
+        if os.name == "nt":
+            job = attach_job(proc)
         if payload is None and runner.kind == "acp":
             return await acp(proc, work, None, [])
         data = json.dumps(payload, ensure_ascii=False)
@@ -91,9 +105,15 @@ async def invoke(runner: Runner, work: Path, payload, *, servers=None):
             raise ValueError("runner did not finish")
         return result
     finally:
-        # All children of this invocation share a dedicated process group.
-        with contextlib.suppress(ProcessLookupError):
-            os.killpg(proc.pid, signal.SIGKILL)
+        if job is not None:
+            job.Close()
+        elif os.name == "nt":
+            # Job setup failed before the launcher could start the runner.
+            with contextlib.suppress(ProcessLookupError):
+                proc.kill()
+        else:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(proc.pid, signal.SIGKILL)
         await proc.wait()
 
 

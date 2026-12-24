@@ -14,6 +14,7 @@ from link_node import runners
 from link_node.__main__ import Node
 from link_node.config import Agent, Config, Hub, LinkMcp, Runner, initialize
 from link_node.delegation import mcp_servers
+from link_node.local import console_ready, node_lock
 from link_node.store import Store
 from link_node.transport import accept, request
 
@@ -343,8 +344,16 @@ def test_sigterm_stops_runner(tmp_path):
             time.sleep(0.02)
         assert (work / "began").exists()
         proc.terminate()
-        assert proc.wait(timeout=5) == 0
-        assert not (home / "node.sock").exists()
+        status = proc.wait(timeout=5)
+        if sys.platform == "win32":
+            # Popen.terminate uses TerminateProcess, without Python cleanup.
+            assert status != 0
+            assert not console_ready(home)
+            with node_lock(home):
+                pass
+        else:
+            assert status == 0
+            assert not (home / "node.sock").exists()
         time.sleep(1.1)
         assert not (work / "finished").exists()
     finally:

@@ -8,6 +8,7 @@ import pytest
 from link_node.__main__ import Node
 from link_node.config import Agent, Config, LinkMcp, Runner, initialize
 from link_node.delegation import mcp_servers
+from link_node.local import require_private
 
 
 @pytest.fixture
@@ -39,7 +40,10 @@ def test_grant_scope_and_revocation(turn):
         (server,) = servers
         assert server["env"] == []
         path = Path(server["args"][-1])
-        assert path.stat().st_mode & 0o777 == 0o600
+        if sys.platform == "win32":
+            require_private(path.parent)
+        else:
+            assert path.stat().st_mode & 0o777 == 0o600
         token = json.loads(path.read_text())["token"]
         assert token not in json.dumps(servers) and token != node.cfg.agents["b"].token
         assert job["claim"] not in path.read_text()

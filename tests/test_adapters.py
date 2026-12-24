@@ -19,7 +19,7 @@ else:
 
 @pytest.mark.parametrize("client", CLIENTS)
 def test_native_mcp_config(client, tmp_path):
-    profile = tmp_path / 'agent "one".json'
+    profile = tmp_path / ("agent 一.json" if sys.platform == "win32" else 'agent "one".json')
     profile.write_text(json.dumps({"token": "private-test-only"}))
     snippet = client_config(client, profile)
     assert "private-test-only" not in snippet

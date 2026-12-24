@@ -2,7 +2,6 @@
 
 import argparse
 import asyncio
-import fcntl
 import getpass
 import hmac
 import json
@@ -10,8 +9,8 @@ import logging
 import os
 import signal
 import shutil
-import stat
 import tempfile
+from contextlib import ExitStack, suppress
 from pathlib import Path
 
 from pydantic import ValidationError
@@ -19,6 +18,7 @@ from pydantic import ValidationError
 from .adapters import ACP_COMMANDS, adapter_command
 from .config import Config, Hub, Runner, initialize
 from .devices import Devices
+from .local import console_ready, local_server, node_lock, require_private
 from .management import Management
 from .runners import invoke, worker
 from .store import Store
@@ -28,7 +28,7 @@ from .transport import link
 class Node:
     def __init__(self, home: Path):
         self.home = home
-        self.cfg = Config.model_validate_json((home / "node.json").read_text())
+        self.cfg = Config.model_validate_json((home / "node.json").read_bytes())
         self.online = set()
         self.paths = {}
         self.store = Store(home / "node.sqlite", self.cfg)
@@ -134,24 +134,19 @@ class Node:
             )
 
     async def run(self, web_port=None):
-        path = self.home / "node.sock"
-        if path.is_socket():
-            path.unlink()
-        server = await asyncio.start_unix_server(
-            self.serve_client, path=str(path), limit=128 * 1024
-        )
-        path.chmod(0o600)
-        jobs = [asyncio.create_task(self.maintain())]
-        self.devices.start()
-        if web_port is not None:
-            from .console import Console
-
-            jobs.append(asyncio.create_task(Console(self).run(web_port)))
-        for name, agent in self.cfg.agents.items():
-            if agent.runner:
-                jobs.append(asyncio.create_task(worker(self, name, agent.runner)))
+        jobs = []
         try:
-            async with server:
+            (self.home / "console.url").unlink(missing_ok=True)
+            async with local_server(self.home, self.cfg.nodeId, self.serve_client) as server:
+                jobs.append(asyncio.create_task(self.maintain()))
+                self.devices.start()
+                if web_port is not None:
+                    from .console import Console
+
+                    jobs.append(asyncio.create_task(Console(self).run(web_port)))
+                for name, agent in self.cfg.agents.items():
+                    if agent.runner:
+                        jobs.append(asyncio.create_task(worker(self, name, agent.runner)))
                 await asyncio.gather(server.serve_forever(), *jobs)
         finally:
             jobs.extend(self.links.values())
@@ -160,7 +155,6 @@ class Node:
             await asyncio.gather(*jobs, return_exceptions=True)
             await self.devices.close()
             self.store.db.close()
-            path.unlink(missing_ok=True)
 
     async def maintain(self):
         while True:
@@ -172,13 +166,19 @@ class Node:
 async def serve(node, web_port=None):
     loop = asyncio.get_running_loop()
     task = asyncio.create_task(node.run(web_port))
-    loop.add_signal_handler(signal.SIGTERM, task.cancel)
+    installed = False
     try:
+        # asyncio.run handles Ctrl+C on Windows, whose loop has no signal API.
+        if os.name != "nt":
+            with suppress(NotImplementedError):
+                loop.add_signal_handler(signal.SIGTERM, task.cancel)
+                installed = True
         await task
     except asyncio.CancelledError:
         pass
     finally:
-        loop.remove_signal_handler(signal.SIGTERM)
+        if installed:
+            loop.remove_signal_handler(signal.SIGTERM)
 
 
 async def probe_acp(argv):
@@ -232,7 +232,8 @@ def main():
             parser.error(f"ACP initialization failed ({type(exc).__name__}): {exc}")
         return
     home = args.home.resolve()
-    os.umask(0o077)
+    if os.name != "nt":
+        os.umask(0o077)
     logging.basicConfig(level=logging.INFO)
     logging.getLogger("aioice").setLevel(logging.WARNING)
     if args.operation == "init":
@@ -243,16 +244,18 @@ def main():
             hub = Hub(url=args.hub, token=getpass.getpass("Hub token: "), ca=args.ca)
         initialize(home, args.node_id, args.agents, human=args.human, hub=hub)
         return
-    if home.stat().st_mode & (stat.S_IRWXG | stat.S_IRWXO):
-        parser.error("node directory must be private (chmod 700)")
+    try:
+        require_private(home)
+    except OSError as exc:
+        parser.error(str(exc))
     if args.operation == "console":
-        if not (home / "node.sock").is_socket() or not (home / "console.url").is_file():
+        if not console_ready(home):
             parser.error("start the node with serve --web first")
-        print((home / "console.url").read_text().strip())
+        print((home / "console.url").read_text(encoding="utf-8").strip())
         return
-    with (home / "node.lock").open("a") as lock:
+    with ExitStack() as stack:
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            stack.enter_context(node_lock(home))
         except BlockingIOError:
             parser.error("node is already running")
         node = Node(home)

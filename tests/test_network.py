@@ -546,7 +546,7 @@ print(json.dumps({"text":"checked 2 of 2"}))
         node = Node(home)
         server = asyncio.create_task(node.run())
         try:
-            await until(lambda: (home / "node.sock").is_socket())
+            await until(lambda: (home / "node.sock").exists())
             sent = node.call(
                 requester["token"],
                 "request_task",
