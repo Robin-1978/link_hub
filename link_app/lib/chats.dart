@@ -7,41 +7,13 @@ import 'session.dart';
 import 'threads.dart';
 import 'ui.dart';
 
-/// A thread is scoped by the selected local identity and the peer, even when
-/// two contacts supply the same Link ID. The Node owns the complete archive.
-class ChatPreview {
-  ChatPreview(this.peer, this.id);
-  final String peer;
-  final String? id;
-  final events = <Json>[];
-  Json? get last => events.lastOrNull;
-  String get title => events.isEmpty || id == null ? peer : threadTitle(events);
-  int get order => last?['_seq'] ?? last?['createdAt'] ?? -1;
-}
-
-List<ChatPreview> recentThreads(NodeSession s) {
-  final groups = <(String, String?), ChatPreview>{};
-  for (final peer in s.conversations) {
-    final events = s.history[peer]?.events ?? const <Json>[];
-    if (events.isEmpty) groups[(peer, null)] = ChatPreview(peer, null);
-    for (final e in events) {
-      final id = s.supportsThreads && !peer.startsWith('#')
-          ? e['threadId'] as String
-          : null;
-      final group = groups.putIfAbsent((peer, id), () => ChatPreview(peer, id));
-      group.events.add(e);
-    }
-  }
-  return groups.values.toList()..sort((a, b) => b.order.compareTo(a.order));
-}
-
 String _path(NodeSession s, String peer) {
   if (!s.online) return '离线';
   if (peer.startsWith('#')) return '房间';
   final item = s.peers.where((e) => e['address'] == peer).firstOrNull;
   return switch (item?['chatActive']) {
     true => '自动回复',
-    false => '自动回复已关',
+    false => '对方未开启自动回复',
     _ => paths[item?['path']] ?? '',
   };
 }
@@ -53,45 +25,35 @@ class ChatHeader extends StatelessWidget {
   Future<void> choose(BuildContext context) async {
     final s = session;
     final identity = s.address;
-    final contacts = s.conversations.where((p) => !p.startsWith('#')).toList();
+    final contacts = s.conversations.where((p) => !p.startsWith('#'));
     final peer = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
+      useSafeArea: true,
       builder: (context) => SafeArea(
         child: ConstrainedBox(
           constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(context).height * .65,
+            maxHeight: MediaQuery.sizeOf(context).height * .7,
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+          child: ListView(
+            shrinkWrap: true,
             children: [
-              Text('新建会话', style: Theme.of(context).textTheme.titleLarge),
-              Padding(
-                padding: const EdgeInsets.only(top: 6, bottom: 12),
-                child: Text(
-                  '选择联系人 · 以 $identity 发送',
-                  style: const TextStyle(color: muted),
+              ListTile(
+                title: Text(
+                  '新建会话',
+                  style: Theme.of(context).textTheme.titleLarge,
                 ),
+                subtitle: Text('以 $identity 发送 · 新会话有独立的上下文'),
               ),
-              Flexible(
-                child: ListView(
-                  shrinkWrap: true,
-                  children: [
-                    for (final p in contacts)
-                      ListTile(
-                        leading: const CircleAvatar(
-                          backgroundColor: pale,
-                          child: Icon(Icons.chat_bubble_outline, color: teal),
-                        ),
-                        title: Text(p),
-                        subtitle: Text(_path(s, p)),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => Navigator.pop(context, p),
-                      ),
-                  ],
+              for (final p in contacts)
+                ListTile(
+                  leading: _Avatar(p),
+                  title: Text(p),
+                  subtitle: Text(_path(s, p)),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => Navigator.pop(context, p),
                 ),
-              ),
             ],
           ),
         ),
@@ -105,149 +67,311 @@ class ChatHeader extends StatelessWidget {
       return;
     }
     if (s.outstanding(peer) != null) return notice(context, '请先核对与该联系人的上次发送结果');
-    openConversation(context, s, peer, initialThread: 't-${randomToken()}');
+    openConversation(context, s, peer, initialThread: newThreadId());
   }
 
   @override
   Widget build(BuildContext context) {
     final s = session;
-    final create =
-        s.supportsThreads && s.conversations.any((p) => !p.startsWith('#'));
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    s.label,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 19,
-                    ),
-                    overflow: TextOverflow.ellipsis,
+    final canSwitch = s.identities.length > 1 && s.online;
+    final actor = s.identities.where((i) => i['self'] == s.address).firstOrNull;
+    final human = actor?['human'] ?? s.actor == s.device.endpoint.owner;
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: PopupMenuButton<String>(
+                  enabled: canSwitch,
+                  tooltip: '切换发件身份',
+                  position: PopupMenuPosition.under,
+                  initialValue: s.actor,
+                  onSelected: (name) async {
+                    try {
+                      await s.selectIdentity(name);
+                    } catch (e) {
+                      if (context.mounted) notice(context, e);
+                    }
+                  },
+                  itemBuilder: (_) => [
+                    for (final i in s.identities)
+                      PopupMenuItem<String>(
+                        value: i['name'],
+                        child: Text(
+                          '${i["self"]} · ${i["human"] == true ? "个人" : "Agent"}',
+                        ),
+                      ),
+                  ],
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              s.address,
+                              style: const TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w700,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          if (canSwitch)
+                            const Icon(
+                              Icons.expand_more_rounded,
+                              color: muted,
+                              size: 21,
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.circle,
+                            size: 8,
+                            color: s.online ? teal : muted,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              '${human ? "个人" : "Agent"} · ${s.online ? s.connectionPath : "离线"}${s.online && !s.writable ? " · 只读" : ""}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: muted,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
-                  Text(
-                    s.online
-                        ? '${s.connectionPath} · ${stamp(s.synced)}'
-                        : s.status,
-                    style: const TextStyle(color: muted, fontSize: 12),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (s.supportsThreads && s.peers.isNotEmpty)
+                FilledButton.icon(
+                  onPressed: s.canSend ? () => choose(context) : null,
+                  icon: const Icon(Icons.add_rounded, size: 20),
+                  label: const Text('新会话'),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(64, 42),
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
                   ),
-                ],
-              ),
-            ),
-            if (create)
-              FilledButton.icon(
-                onPressed: s.canSend ? () => choose(context) : null,
-                icon: const Icon(Icons.add, size: 19),
-                label: const Text('新会话'),
-              ),
-            if (s.admin != null)
-              IconButton(
-                tooltip: '管理联系人',
-                icon: const Icon(Icons.person_add_alt_1_outlined),
-                onPressed: s.online ? () => openAdmin(context, s) : null,
-              ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        if (s.admin != null)
-          IdentitySwitch(s)
-        else
-          Text(s.address, style: const TextStyle(color: muted)),
-        if (s.conversations.isEmpty)
-          const Padding(
-            padding: EdgeInsets.only(top: 16),
-            child: Text('暂无会话，请在节点中添加联系人。', style: TextStyle(color: muted)),
+                ),
+              if (s.admin != null)
+                IconButton(
+                  tooltip: '管理联系人',
+                  icon: const Icon(Icons.person_add_alt_1_outlined),
+                  onPressed: s.online ? () => openAdmin(context, s) : null,
+                ),
+            ],
           ),
-      ],
+          if (s.conversations.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 16),
+              child: Text('暂无联系人，打开节点管理即可添加。', style: TextStyle(color: muted)),
+            ),
+        ],
+      ),
     );
   }
 }
 
-List<Widget> recentChats(NodeSession s) => [
-  for (final t in recentThreads(s)) _ThreadTile(s, t),
-];
-
-class _ThreadTile extends StatelessWidget {
-  const _ThreadTile(this.s, this.thread);
-  final NodeSession s;
-  final ChatPreview thread;
+class _Avatar extends StatelessWidget {
+  const _Avatar(this.peer, {this.unread = 0});
+  final String peer;
+  final int unread;
   @override
   Widget build(BuildContext context) {
-    final peer = thread.peer;
-    final last = thread.last;
     final room = peer.startsWith('#');
-    final unread = thread.events.any(
-      (e) =>
-          e['sender'] != s.address &&
-          e['kind'] != 'started' &&
-          !s.seen(peer, e),
+    const colors = [
+      teal,
+      Color(0xff536099),
+      Color(0xff98522e),
+      Color(0xff5f518b),
+    ];
+    final color = room
+        ? muted
+        : colors[peer.split('/').last.codeUnitAt(0) % colors.length];
+    return Badge.count(
+      isLabelVisible: unread > 0,
+      count: unread,
+      backgroundColor: teal,
+      child: Container(
+        width: 46,
+        height: 46,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(15),
+          color: color.withValues(alpha: .10),
+        ),
+        alignment: Alignment.center,
+        child: room
+            ? Icon(Icons.tag_rounded, color: color)
+            : Text(
+                peer.split('/').last[0].toUpperCase(),
+                style: TextStyle(
+                  color: color,
+                  fontSize: 21,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+      ),
     );
-    final preview = last == null ? '开始对话' : last['text'] as String;
+  }
+}
+
+/// One entry per contact, regardless of how many rounds or topics it has.
+List<Widget> recentChats(NodeSession s) {
+  int order(String peer) {
+    final last = s.history[peer]?.events.lastOrNull;
+    return last?['_seq'] ?? last?['createdAt'] ?? -1;
+  }
+
+  final peers = s.conversations..sort((a, b) => order(b).compareTo(order(a)));
+  return [
+    for (final peer in peers)
+      _PeerTile(s, peer, key: ValueKey((s, s.address, peer))),
+  ];
+}
+
+class _PeerTile extends StatelessWidget {
+  const _PeerTile(this.s, this.peer, {super.key});
+  final NodeSession s;
+  final String peer;
+
+  Future<void> browse(BuildContext context, String? id) async {
+    final sender = s.address;
+    final choice = await pickThread(context, s, peer, id);
+    if (context.mounted &&
+        choice != null &&
+        sender == s.address &&
+        s.conversations.contains(peer)) {
+      openConversation(context, s, peer, initialThread: choice);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final page = s.history[peer];
+    final messages = page?.events ?? const <Json>[];
+    final threaded = s.supportsThreads && !peer.startsWith('#');
+    final topics = threaded ? cachedTopics(s, peer) : const <String, Topic>{};
+    final String? id = threaded
+        ? (s.draftThreads(peer).lastOrNull ?? messages.lastOrNull?['threadId'])
+        : null;
+    final draft = s.draft(peer, id);
+    final topic = topics[id];
+    final last = threaded ? topic?.last : messages.lastOrNull;
+    final unread = messages
+        .where(
+          (e) =>
+              e['sender'] != s.address &&
+              e['kind'] != 'started' &&
+              !s.seen(peer, e),
+        )
+        .length;
+    final partial = page?.before != null;
+    final count = topics.length;
+    final detail = threaded && (count > 0 || partial || draft != null);
+    final preview = draft != null
+        ? '草稿 · ${compactLine(draft.text)}'
+        : last == null
+        ? '发第一条消息'
+        : '${last["sender"] == s.address ? "我 · " : ""}${compactLine(last["text"])}';
     return Card(
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-        leading: Badge(
-          isLabelVisible: unread,
-          backgroundColor: teal,
-          child: CircleAvatar(
-            backgroundColor: pale,
-            foregroundColor: teal,
-            child: room
-                ? const Icon(Icons.tag)
-                : Text(peer.split('/').last[0].toUpperCase()),
-          ),
-        ),
-        title: Text(
-          thread.title,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: unread ? FontWeight.bold : FontWeight.w600,
-          ),
-        ),
-        subtitle: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (thread.id != null)
-              Text(
-                peer,
-                style: const TextStyle(color: teal, fontSize: 12),
-                overflow: TextOverflow.ellipsis,
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          InkWell(
+            onTap: () => openConversation(context, s, peer, initialThread: id),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 11),
+              child: Row(
+                children: [
+                  _Avatar(peer, unread: unread),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                peer,
+                                style: const TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            if (last != null)
+                              Text(
+                                eventTime(last),
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: muted,
+                                ),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 5),
+                        Text(
+                          preview,
+                          style: TextStyle(
+                            fontSize: 14,
+                            color: draft != null
+                                ? amber
+                                : unread > 0
+                                ? ink
+                                : muted,
+                          ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
-            if (thread.id == null || thread.events.length > 1)
-              Text(
-                preview,
-                style: const TextStyle(color: muted, fontSize: 13),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-          ],
-        ),
-        trailing: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            if (last != null)
-              Text(
-                eventTime(last),
-                style: const TextStyle(fontSize: 12, color: muted),
-              ),
-            Text(
-              _path(s, peer),
-              style: const TextStyle(fontSize: 12, color: teal),
             ),
-          ],
-        ),
-        onTap: () =>
-            openConversation(context, s, peer, initialThread: thread.id),
+          ),
+          if (detail)
+            const Divider(
+              height: 1,
+              indent: 14,
+              endIndent: 14,
+              color: Color(0xffecf0f2),
+            ),
+          if (detail)
+            Padding(
+              padding: const EdgeInsets.only(left: 16, right: 6),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      _path(s, peer),
+                      style: const TextStyle(fontSize: 12, color: muted),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  TextButton.icon(
+                    onPressed: () => browse(context, id),
+                    icon: const Icon(Icons.forum_outlined, size: 17),
+                    label: Text(partial || count == 0 ? '历史会话' : '$count 个会话'),
+                  ),
+                ],
+              ),
+            ),
+        ],
       ),
     );
   }

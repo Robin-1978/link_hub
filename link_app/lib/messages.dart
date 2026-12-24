@@ -1,0 +1,296 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import 'identity.dart';
+import 'session.dart';
+import 'ui.dart';
+
+class MessageBubble extends StatelessWidget {
+  const MessageBubble(
+    this.event, {
+    super.key,
+    required this.own,
+    this.showTime = true,
+    this.latest = true,
+    this.onReply,
+    this.onCase,
+    this.onTask,
+  });
+  final Json event;
+  final bool own, showTime, latest;
+  final VoidCallback? onReply, onCase;
+  final void Function(Json, bool)? onTask;
+
+  @override
+  Widget build(BuildContext context) {
+    final kind = event['kind'];
+    final task = event['task'] as Json?;
+    final failed = [
+      'rejected',
+      'expired',
+      'revoked',
+      'unknown',
+    ].contains(event['delivery']);
+    final plain =
+        kind == 'message' && event['room'] == null && event['caseId'] == null;
+    final receipt = own && (latest || event['delivery'] != 'delivered');
+    final hasActions = onCase != null || onReply != null || task != null;
+    final position = own ? Alignment.centerRight : Alignment.centerLeft;
+    if (kind == 'started' && onCase != null) {
+      return Center(
+        child: TextButton.icon(
+          icon: const Icon(Icons.play_circle_outline_rounded, size: 16),
+          onPressed: onCase,
+          label: Text('${event["sender"]} 已接手 · 协作记录'),
+        ),
+      );
+    }
+    return Column(
+      children: [
+        if (showTime)
+          Padding(
+            padding: const EdgeInsets.only(top: 6, bottom: 14),
+            child: Text(
+              eventTime(event),
+              style: const TextStyle(fontSize: 12, color: muted),
+            ),
+          ),
+        Align(
+          alignment: position,
+          child: FractionallySizedBox(
+            widthFactor: .88,
+            alignment: position,
+            child: Align(
+              alignment: position,
+              child: Container(
+                margin: const EdgeInsets.only(bottom: 12),
+                padding: EdgeInsets.fromLTRB(14, 11, 14, hasActions ? 4 : 11),
+                decoration: BoxDecoration(
+                  color: own ? pale : Colors.white,
+                  borderRadius: BorderRadius.circular(18).copyWith(
+                    topLeft: own ? null : const Radius.circular(5),
+                    topRight: own ? const Radius.circular(5) : null,
+                  ),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (kind != 'message' || event['room'] != null)
+                      Text(
+                        event['sender'],
+                        style: const TextStyle(
+                          color: teal,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    if (kind != 'message')
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: BadgeText(
+                          [
+                            kinds[kind] ?? kind,
+                            if (event['capability'] != null)
+                              event['capability'],
+                          ].join(' · '),
+                          color: kind == 'blocked' ? amber : teal,
+                        ),
+                      ),
+                    if (kind != 'message') const SizedBox(height: 6),
+                    SelectableText(
+                      event['text'],
+                      style: const TextStyle(
+                        fontSize: 16,
+                        color: ink,
+                        height: 1.45,
+                      ),
+                    ),
+                    if (task != null)
+                      Text(
+                        '任务状态 · ${task['status']}',
+                        style: const TextStyle(color: muted),
+                      ),
+                    if (hasActions || receipt || (!plain && own))
+                      Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 8,
+                        children: [
+                          if (receipt || (!plain && own))
+                            Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Text(
+                                deliveries[event['delivery']] ?? '待核对',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: failed ? amber : muted,
+                                ),
+                              ),
+                            ),
+                          if (onCase != null)
+                            TextButton(
+                              onPressed: onCase,
+                              child: const Text('协作记录'),
+                            ),
+                          if (onReply != null)
+                            TextButton(
+                              onPressed: onReply,
+                              child: const Text('回复'),
+                            ),
+                          if (!own && onTask != null && task != null) ...[
+                            if (task['status'] == 'ready')
+                              TextButton(
+                                onPressed: () => onTask!(task, true),
+                                child: const Text('提交结果'),
+                              ),
+                            if ([
+                              'ready',
+                              'running',
+                              'waiting',
+                              'waiting_children',
+                              'blocked',
+                            ].contains(task['status']))
+                              TextButton(
+                                onPressed: () => onTask!(task, false),
+                                child: const Text('取消任务'),
+                              ),
+                          ],
+                        ],
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class CasePage extends StatefulWidget {
+  const CasePage(this.node, this.caseId, this.peer, {super.key});
+  final NodeSession node;
+  final String caseId, peer;
+  @override
+  State<CasePage> createState() => _CasePageState();
+}
+
+class _CasePageState extends State<CasePage> {
+  final events = <Json>[];
+  int cursor = 0, revision = -1;
+  bool loading = false, finished = false;
+  String? error;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.node.addListener(changed);
+    unawaited(load());
+  }
+
+  @override
+  void dispose() {
+    widget.node.removeListener(changed);
+    super.dispose();
+  }
+
+  void changed() {
+    if (!mounted) return;
+    if (widget.node.online && widget.node.revision != revision && !loading) {
+      unawaited(load());
+    } else {
+      setState(() {});
+    }
+  }
+
+  Future<void> load({bool more = false}) async {
+    if (loading) return;
+    final node = widget.node;
+    setState(() {
+      revision = node.revision;
+      loading = true;
+      error = null;
+    });
+    try {
+      final collected = <Json>[];
+      var next = more ? cursor : 0;
+      // Re-read previously visible pages so receipt-only updates are reflected.
+      do {
+        final page = await node.readCase(widget.caseId, next);
+        if (!mounted) return;
+        final after = page['nextCursor'] as int;
+        collected.addAll((page['events'] as List).cast<Json>());
+        finished = after <= next;
+        next = after;
+      } while (!more && !finished && next < cursor);
+      if (!more) events.clear();
+      events.addAll(collected);
+      cursor = next;
+    } catch (e) {
+      error = e is LinkError ? e.message : '无法读取协作记录';
+    } finally {
+      if (mounted) {
+        setState(() => loading = false);
+        if (node.online && node.revision != revision) unawaited(load());
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: const Text('协作记录'),
+      actions: [
+        IconButton(
+          onPressed: loading ? null : () => load(),
+          tooltip: '刷新',
+          icon: const Icon(Icons.refresh),
+        ),
+      ],
+    ),
+    bottomNavigationBar: SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+        child: FilledButton.icon(
+          icon: const Icon(Icons.chat_bubble_outline_rounded),
+          onPressed: () => Navigator.pop(context, <String, dynamic>{}),
+          label: Text(widget.node.canDraft ? '回到会话发消息' : '返回会话'),
+        ),
+      ),
+    ),
+    body: SafeArea(
+      child: PageList(
+        children: [
+          Text(
+            '${widget.node.address} · ${widget.caseId}',
+            style: const TextStyle(color: muted),
+          ),
+          if (error case final String msg)
+            Text(msg, style: const TextStyle(color: amber)),
+          for (final e in events)
+            MessageBubble(
+              e,
+              own: e['sender'] == widget.node.address,
+              onReply:
+                  widget.node.canSend &&
+                      e['sender'] == widget.peer &&
+                      e['room'] == null
+                  ? () => Navigator.of(context).pop(e)
+                  : null,
+            ),
+          if (loading)
+            const LinearProgressIndicator()
+          else if (!finished && widget.node.online)
+            TextButton(
+              onPressed: () => load(more: true),
+              child: const Text('加载后续记录'),
+            )
+          else if (events.isEmpty && error == null)
+            const Text('暂无可见记录'),
+        ],
+      ),
+    ),
+  );
+}

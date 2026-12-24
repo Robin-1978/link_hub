@@ -14,6 +14,7 @@ import 'package:link_app/identity.dart';
 import 'package:link_app/main.dart';
 import 'package:link_app/session.dart';
 import 'package:link_app/ui.dart';
+import 'package:link_app/threads.dart';
 import 'package:link_app/wire.dart';
 import 'package:link_app/workspace.dart';
 
@@ -365,47 +366,69 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  test('switching identities isolates pending replies and history', () async {
-    final fake = FakeNode()
-      ..admin = {
-        'identities': [
-          for (final name in ['robin', 'bot'])
-            <String, dynamic>{
-              'name': name,
-              'self': 'east/$name',
-              'rooms': <String>[],
-              'peers': [
-                <String, dynamic>{'address': peer},
-              ],
-            },
-        ],
-      };
-    final session = createSession(fake, admin: true);
-    await session.start();
-    fake.pause = Completer<void>();
-    final sending = session.send(peer, 'from robin');
-    expect(session.awaitingReceipt, isTrue);
-    await expectLater(session.selectIdentity('bot'), throwsA(isA<LinkError>()));
-    await expectLater(
-      session.send(peer, 'duplicate'),
-      throwsA(isA<LinkError>()),
-    );
-    fake.pause!.complete();
-    await sending;
-    expect(session.awaitingReceipt, isFalse);
-    await Future<void>.delayed(Duration.zero);
-    fake.pause = Completer<void>();
-    final older = session.older(peer);
-    final caseResult = expectLater(
-      session.readCase('case1', 0),
-      throwsA(isA<LinkError>()),
-    );
-    await session.selectIdentity('bot');
-    fake.pause!.complete();
-    await Future.wait([older, caseResult]);
-    expect(session.history[peer]!.events.single['eventId'], 'q1');
-    expect(fake.writes.single['asIdentity'], isNull);
-  });
+  test(
+    'switching identities isolates drafts, pending replies and history',
+    () async {
+      final fake = FakeNode()
+        ..admin = {
+          'identities': [
+            for (final name in ['robin', 'bot'])
+              <String, dynamic>{
+                'name': name,
+                'self': 'east/$name',
+                'rooms': <String>[],
+                'peers': [
+                  <String, dynamic>{'address': peer},
+                ],
+              },
+          ],
+        };
+      final session = createSession(fake, admin: true);
+      await session.start();
+      fake.pause = Completer<void>();
+      final sending = session.send(peer, 'from robin');
+      expect(session.awaitingReceipt, isTrue);
+      await expectLater(
+        session.selectIdentity('bot'),
+        throwsA(isA<LinkError>()),
+      );
+      await expectLater(
+        session.send(peer, 'duplicate'),
+        throwsA(isA<LinkError>()),
+      );
+      fake.pause!.complete();
+      await sending;
+      expect(session.awaitingReceipt, isFalse);
+      await Future<void>.delayed(Duration.zero);
+      session.keepDraft(peer, 'th1', (
+        text: 'robin',
+        capability: null,
+        reply: question,
+      ));
+      fake.pause = Completer<void>();
+      final older = session.older(peer);
+      final caseResult = expectLater(
+        session.readCase('case1', 0),
+        throwsA(isA<LinkError>()),
+      );
+      await session.selectIdentity('bot');
+      fake.pause!.complete();
+      await Future.wait([older, caseResult]);
+      expect(session.history[peer]!.events.single['eventId'], 'q1');
+      expect(fake.writes.single['asIdentity'], isNull);
+      expect(session.draft(peer, 'th1'), isNull);
+      session.keepDraft(peer, 'th1', (
+        text: 'bot',
+        capability: 'review',
+        reply: null,
+      ));
+      await session.selectIdentity('robin');
+      expect(session.draft(peer, 'th1')?.text, 'robin');
+      expect(session.draft(peer, 'th1')?.reply?['eventId'], 'q1');
+      await session.selectIdentity('bot');
+      expect(session.draft(peer, 'th1')?.capability, 'review');
+    },
+  );
   test('invitation checks expiry, credentials, transport and profile', () {
     expect(
       Invitation.parse(jsonEncode(ticket())).endpoint.address,
@@ -459,6 +482,11 @@ void main() {
       expect(fake.methods.first, Wire.eventsSubscribe);
       await session.older(peer);
       expect(session.history[peer]!.events.length, 2);
+      session.keepDraft(peer, null, (
+        text: 'pending',
+        capability: null,
+        reply: null,
+      ));
       fake.writable = false;
       fake.revision++;
       fake.changed.add(null);
@@ -466,6 +494,8 @@ void main() {
       expect(session.history[peer]!.events.last['text'], '追问 2');
       expect(session.history[peer]!.events.first['eventId'], 'old');
       expect(session.canSend, isFalse);
+      expect(session.canDraft, isFalse);
+      expect(session.draft(peer, null), isNull);
       await expectLater(session.send(peer, 'no'), throwsA(isA<LinkError>()));
       expect(fake.writes, isEmpty);
     },
@@ -542,11 +572,7 @@ void main() {
         },
         {...question, 'text': '最新讨论', '_seq': 9},
       ], null);
-      expect(recentThreads(session).map((e) => e.id), [
-        'th1',
-        'previous',
-        null,
-      ]);
+      expect(cachedTopics(session, peer).keys, ['previous', 'th1']);
       await tester.pumpWidget(
         MaterialApp(
           theme: linkTheme(),
@@ -557,12 +583,16 @@ void main() {
           ),
         ),
       );
+      expect(find.text('之前的消息'), findsNothing);
+      expect(find.text(peer), findsOneWidget);
+      await tester.tap(find.text('2 个会话'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('之前的消息'));
       await tester.pumpAndSettle();
       expect(fake.reads.last['threadId'], 'previous');
       expect(find.text('最新讨论'), findsNothing);
       await tester.enterText(find.byType(TextField), 'continue');
-      await tester.tap(find.byTooltip('发送'));
+      await tester.tap(find.widgetWithText(FilledButton, '发送'));
       await tester.pumpAndSettle();
       expect(fake.writes.single['threadId'], 'previous');
       await tester.pageBack();
@@ -579,7 +609,7 @@ void main() {
       expect(find.text('之前的消息'), findsNothing);
       expect(fake.writes, hasLength(1));
       await tester.enterText(find.byType(TextField), 'hello');
-      await tester.tap(find.byTooltip('发送'));
+      await tester.tap(find.widgetWithText(FilledButton, '发送'));
       await tester.pumpAndSettle();
       final sent = fake.writes.last;
       expect(sent['to'], peer);
@@ -606,15 +636,23 @@ void main() {
       await tester.pumpAndSettle();
       expect(fake.reads.last['threadId'], 'th1');
       expect(find.byTooltip('取消回复'), findsOneWidget);
+      await tester.showKeyboard(find.byType(TextField));
+      final inputFocus = tester
+          .widget<TextField>(find.byType(TextField))
+          .focusNode!;
+      expect(inputFocus.hasFocus, isTrue);
+      expect(tester.testTextInput.isVisible, isTrue);
       await tester.tap(find.byTooltip('切换会话'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('以前的讨论'));
       await tester.pumpAndSettle();
-      expect(find.text('之前的消息'), findsOneWidget);
+      expect(tester.testTextInput.isVisible, isFalse);
+      expect(inputFocus.hasFocus, isFalse);
+      expect(find.text('之前的消息'), findsWidgets);
       expect(find.text('追问 1'), findsNothing);
       expect(find.byTooltip('取消回复'), findsNothing);
       await tester.enterText(find.byType(TextField), 'continue');
-      await tester.tap(find.byTooltip('发送'));
+      await tester.tap(find.widgetWithText(FilledButton, '发送'));
       await tester.pumpAndSettle();
       expect(fake.writes.single['threadId'], 'previous');
       expect(fake.writes.single.containsKey('replyTo'), isFalse);
@@ -630,7 +668,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField).first, 'review');
       await tester.enterText(find.byType(TextField).last, 'new job');
-      await tester.tap(find.byTooltip('提交任务'));
+      await tester.tap(find.widgetWithText(FilledButton, '提交任务'));
       await tester.pumpAndSettle();
       expect(fake.writes.last['threadId'], fresh);
       expect(fake.writes.last.containsKey('caseId'), isFalse);
@@ -657,16 +695,151 @@ void main() {
     await tester.tap(find.text('回复'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'B42');
-    await tester.tap(find.byTooltip('发送'));
+    await tester.tap(find.widgetWithText(FilledButton, '发送'));
     await tester.pumpAndSettle();
     expect(fake.writes.single['replyTo'], 'q1');
     await tester.tap(find.byTooltip('发起任务'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).first, 'build');
     await tester.enterText(find.byType(TextField).last, 'compile');
-    await tester.tap(find.byTooltip('提交任务'));
+    await tester.tap(find.widgetWithText(FilledButton, '提交任务'));
     await tester.pumpAndSettle();
     expect(fake.writes.last['capability'], 'build');
     expect(tester.takeException(), isNull);
   });
+  testWidgets(
+    'case notifications land in a writable chat and keep the thread across turns',
+    (tester) async {
+      final fake = FakeNode()..threads = true;
+      final session = createSession(fake);
+      await session.start();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: linkTheme(),
+          home: Conversation(
+            session: session,
+            peer: peer,
+            focus: {...question, 'kind': 'result', 'eventId': 'result-id'},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(CasePage), findsNothing);
+      expect(fake.methods, isNot(contains(Wire.caseGet)));
+      for (final message in ['第一条消息', '继续讨论']) {
+        await tester.enterText(find.byType(TextField), message);
+        await tester.tap(find.widgetWithText(FilledButton, '发送'));
+        await tester.pumpAndSettle();
+        expect(fake.writes.last['text'], message);
+        expect(fake.writes.last['threadId'], 'th1');
+        expect(fake.writes.last.keys, isNot(contains('replyTo')));
+        expect(fake.writes.last.keys, isNot(contains('caseId')));
+      }
+      expect(fake.writes, hasLength(2));
+      await tester.tap(find.text('协作记录'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('回到会话发消息'));
+      await tester.pumpAndSettle();
+      expect(find.byType(CasePage), findsNothing);
+      expect(find.byType(TextField), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'offline draft survives leaving and reconnecting without automatic send',
+    (tester) async {
+      final fake = FakeNode()..threads = true;
+      final second = FakeNode()..threads = true;
+      final transports = [fake, second];
+      final session = NodeSession(
+        Device(Endpoint(ticket()), 'cert', 'key', 'route', pending: false),
+        connect: (_) async => transports.removeAt(0),
+      );
+      addTearDown(session.dispose);
+      await session.start();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: linkTheme(),
+          home: Scaffold(
+            body: ListenableBuilder(
+              listenable: session,
+              builder: (_, _) => PageList(children: recentChats(session)),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text(peer));
+      await tester.pumpAndSettle();
+      fake.close();
+      await tester.pumpAndSettle();
+      expect(session.online, isFalse);
+      await tester.enterText(find.byType(TextField), '写到一半的草稿');
+      expect(
+        tester
+            .widget<FilledButton>(find.widgetWithText(FilledButton, '发送'))
+            .onPressed,
+        isNull,
+      );
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.textContaining('草稿 ·'), findsOneWidget);
+      await tester.tap(find.text(peer));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        '写到一半的草稿',
+      );
+      await session.start();
+      await tester.pumpAndSettle();
+      expect(second.writes, isEmpty);
+      await tester.tap(find.widgetWithText(FilledButton, '发送'));
+      await tester.pumpAndSettle();
+      expect(second.writes.single['text'], '写到一半的草稿');
+      expect(second.writes.single['threadId'], 'th1');
+      expect(session.draft(peer, 'th1'), isNull);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'a new topic never inherits another draft and read-only users cannot send',
+    (tester) async {
+      final fake = FakeNode()..threads = true;
+      final session = createSession(fake);
+      await session.start();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: linkTheme(),
+          home: Conversation(session: session, peer: peer),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), '留在第一条会话');
+      await tester.tap(find.text('新会话'));
+      await tester.pumpAndSettle();
+      expect(find.text('留在第一条会话'), findsNothing);
+      expect(fake.writes, isEmpty);
+      await tester.tap(find.byTooltip('切换会话'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('当前主题'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        '留在第一条会话',
+      );
+      fake.writable = false;
+      await session.refresh();
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(find.byType(TextField)).enabled, isFalse);
+      expect(
+        tester
+            .widget<FilledButton>(find.widgetWithText(FilledButton, '发送'))
+            .onPressed,
+        isNull,
+      );
+      expect(fake.writes, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

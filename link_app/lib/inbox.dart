@@ -20,6 +20,7 @@ class Inbox {
               e['replyTo'],
         };
         final latest = <String, Activity>{};
+        final important = <String, Activity>{};
         for (final e in events) {
           final failed = failedDeliveries.contains(e['delivery']);
           if (!failed &&
@@ -39,12 +40,17 @@ class Inbox {
           }
           if (s.seen(entry.key, e)) continue;
           final item = (s, entry.key, e);
+          final String id = entry.key.startsWith('#') || !s.supportsThreads
+              ? entry.key
+              : e['threadId'];
           if (failed || e['kind'] == 'question' || e['kind'] == 'blocked') {
-            attention.add(item);
+            important[id] = item;
           } else {
-            latest[e['threadId']] = item;
+            latest[id] = item;
           }
         }
+        latest.removeWhere((id, _) => important.containsKey(id));
+        attention.addAll(important.values);
         unread.addAll(latest.values);
       }
     }

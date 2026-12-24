@@ -36,7 +36,7 @@ async def adb(*args, stdin=None):
     return result.stdout
 
 
-async def visible(label="", *, pin=None, field=False):
+async def visible(label="", *, pin=None, field=False, button=False):
     # Do not persist UI dumps or output the enrollment text, even on failure.
     for _ in range(6):
         xml = await adb("shell", "-tt", "uiautomator dump /dev/tty")
@@ -49,6 +49,12 @@ async def visible(label="", *, pin=None, field=False):
                 matches = el.get("class") == "android.widget.EditText"
             elif pin:
                 matches = pin.replace(":", "") == re.sub(r"[\s:]", "", text)
+            elif button:
+                matches = (
+                    text.partition("\n")[0] == label
+                    and el.get("class") == "android.widget.Button"
+                    and el.get("clickable") == "true"
+                )
             else:
                 matches = label in text
             if matches:
@@ -56,8 +62,8 @@ async def visible(label="", *, pin=None, field=False):
     pytest.fail(f"Android control not found: {label or ('fingerprint' if pin else 'text field')}")
 
 
-async def tap(label="", *, field=False):
-    el = await visible(label, field=field)
+async def tap(label="", *, field=False, button=False):
+    el = await visible(label, field=field, button=button)
     x, y, right, bottom = map(int, re.findall(r"\d+", el.get("bounds")))
     await adb("shell", "input", "tap", str((x + right) // 2), str((y + bottom) // 2))
 
@@ -182,7 +188,7 @@ async def test_agent_to_android_and_back(tmp_path, monkeypatch):
                     )
                     await tap("Check logs?")
                     await type_text("read-only")
-                    await tap("发送")
+                    await tap("发送", button=True)
                     await devices.wait(lambda: node.store.read("east/bot")["events"], 10)
                     (reply,) = (await call(agent, "read_inbox"))["events"]
                     assert reply["text"] == "read-only" and reply["sender"] == "east/owner"
@@ -191,7 +197,7 @@ async def test_agent_to_android_and_back(tmp_path, monkeypatch):
                     await tap("切换会话")
                     await tap("新建会话")
                     await type_text("Second")
-                    await tap("发送")
+                    await tap("发送", button=True)
                     await devices.wait(lambda: len(node.store.read("east/bot")["events"]) == 2, 10)
                     threads = await call(agent, "list_threads", peer="east/owner")
                     second, first = threads["threads"]
@@ -200,13 +206,14 @@ async def test_agent_to_android_and_back(tmp_path, monkeypatch):
                     await tap("切换会话")
                     await tap("Check logs?")
                     await visible("read-only")
+                    assert "mInputShown=true" not in await adb("shell", "dumpsys", "input_method")
                     if chat:
                         await adb("shell", "input", "keyevent", "BACK")
-                        await tap("会话\n")
-                        await tap("新会话")
+                        await tap("会话", button=True)
+                        await tap("新会话", button=True)
                         await tap("east/bot")
                         await type_text("Third")
-                        await tap("发送")
+                        await tap("发送", button=True)
 
                         def turns():
                             return node.store.recent("east/owner", "east/bot")
@@ -217,9 +224,10 @@ async def test_agent_to_android_and_back(tmp_path, monkeypatch):
                         assert result["replyTo"] == fresh["eventId"] and result["text"] == "1"
                         await visible("Third")
                         await adb("shell", "input", "keyevent", "BACK")
+                        await tap("3 个会话")
                         await tap("Second")
                         await type_text("Continue")
-                        await tap("发送")
+                        await tap("发送", button=True)
                         await devices.wait(lambda: len(turns()) == 8, 10)
                         latest = turns()[-1]
                         assert latest["threadId"] == second["threadId"] and latest["text"] == "2"

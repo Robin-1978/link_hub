@@ -182,4 +182,27 @@ void main() {
     expect(Inbox([s]).pending, 0);
     expect(Inbox([s]).unread, isEmpty);
   });
+
+  test(
+    'the inbox shows at most one preview per topic, including alerts',
+    () async {
+      final s = session(SyncNode(), cache());
+      await s.start();
+      final question = s.history[peer]!.events.single;
+      s.history[peer] = History([
+        question,
+        {...question, 'eventId': 'newer', 'kind': 'blocked'},
+        {...question, 'eventId': 'last', 'kind': 'message'},
+        {
+          ...question,
+          'eventId': 'other',
+          'threadId': 'other',
+          'kind': 'message',
+        },
+      ], null);
+      final inbox = Inbox([s]);
+      expect(inbox.attention.single.$3['eventId'], 'newer');
+      expect(inbox.unread.single.$3['eventId'], 'other');
+    },
+  );
 }

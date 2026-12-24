@@ -9,6 +9,8 @@ import 'direct.dart';
 import 'identity.dart';
 import 'wire.dart';
 
+typedef ChatDraft = ({String text, String? capability, Json? reply});
+
 class History {
   final List<Json> events;
   final int? before;
@@ -68,6 +70,9 @@ class NodeSession extends ChangeNotifier {
   bool writable = false;
   bool supportsThreads = false;
   bool get canSend => online && writable;
+  bool get canDraft =>
+      writable ||
+      (_ownerSnapshot == null && device.endpoint.writable && !device.pending);
   String get connectionPath => !online
       ? '离线'
       : _channel is AutoChannel && (_channel as AutoChannel).direct
@@ -80,6 +85,25 @@ class NodeSession extends ChangeNotifier {
     for (final room in rooms) '#$room',
   ];
   final history = <String, History>{};
+  // Only in memory, scoped to this binding and the active sender. A draft
+  // never enters the transport until the user explicitly presses Send.
+  final _drafts = <(String, String, String?), ChatDraft>{};
+  ChatDraft? draft(String peer, String? thread) =>
+      _drafts[(address, peer, thread)];
+  Iterable<String> draftThreads(String peer) sync* {
+    for (final (sender, target, id) in _drafts.keys) {
+      if (sender == address && target == peer && id != null) yield id;
+    }
+  }
+
+  void keepDraft(String peer, String? thread, ChatDraft? value) {
+    if (_disposed || !conversations.contains(peer)) return;
+    final key = (address, peer, thread);
+    final previous = _drafts.remove(key);
+    if (value != null) _drafts[key] = value;
+    if (previous != value) _notify();
+  }
+
   final _outstanding = <String, Json>{};
   final _sending = <String>{};
   bool get awaitingReceipt => _sending.isNotEmpty || _outstanding.isNotEmpty;
@@ -121,6 +145,7 @@ class NodeSession extends ChangeNotifier {
     local.days = days;
     if (clear || days == 0) {
       await local.clear();
+      if (clear) _drafts.clear();
       if (!online) history.clear();
     } else {
       await expireCache();
@@ -231,6 +256,16 @@ class NodeSession extends ChangeNotifier {
       _selected = null;
       history.clear();
     }
+    final visible = {
+      for (final i in [snapshot, ...identities]) i['self']: i,
+    };
+    _drafts.removeWhere((key, _) {
+      final actor = visible[key.$1];
+      if (actor == null || !writable) return true;
+      return key.$2.startsWith('#')
+          ? !(actor['rooms'] as List).contains(key.$2.substring(1))
+          : !(actor['peers'] as List).any((p) => p['address'] == key.$2);
+    });
     _setContacts(_identity!);
   }
 
