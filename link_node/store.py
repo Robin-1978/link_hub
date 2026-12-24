@@ -17,6 +17,7 @@ class Store:
     def __init__(self, path: Path, cfg: Config):
         self.cfg = cfg
         self.db = open_database(path)
+        self.prune_paths()
         with self.db:
             # A crash can leave effects outside SQLite. Do not silently run the task again.
             interrupted = self.db.execute("SELECT request FROM tasks WHERE status='running'")
@@ -29,6 +30,14 @@ class Store:
             for row in self.db.execute("SELECT * FROM events WHERE state='queued'").fetchall():
                 self._eligible(row)
         self.expire()
+
+    def prune_paths(self):
+        allowed = self.cfg.direct.peers if self.cfg.direct else []
+        with self.db:
+            self.db.execute(
+                "DELETE FROM direct_paths WHERE peer NOT IN (SELECT value FROM json_each(?))",
+                (json.dumps(allowed),),
+            )
 
     def _notify_blocked(self, req, text):
         try:

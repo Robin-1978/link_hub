@@ -8,9 +8,9 @@
 | [link_node](link_node/__main__.py) | 每台参与机器 | 提供本机控制台，校验证书与本地策略，管理个人和多个 Agent、SQLite 收发队列、共享进度、任务领取和运行器 |
 | [link_mcp](link_mcp/__main__.py) | 由 IDE 或 ACP 运行器启动 | 通过本机 Unix 套接字提供 MCP 工具。前台提供 10 个工具，后台按任务授权 4 个工具 |
 
-下文对应 `link_node` **0.5.0**、`link_hub` **0.2.0** 和 `link_mcp` **0.4.0**。静态配对仍可使用旧版中继。使用转委托时请同步升级参与节点和 MCP 桥。节点首次打开旧库会升级表结构，旧版缺少授权来源的待发转委托会暂停为 `unknown`，需人工核对。更完整的产品规划见[设计文档](DESIGN.md)。
+下文对应 `link_node` **0.6.0**、`link_hub` **0.2.0** 和 `link_mcp` **0.4.0**。静态配对仍可使用旧版中继。使用转委托时请同步升级参与节点和 MCP 桥。节点首次打开旧库会升级表结构，旧版缺少授权来源的待发转委托会暂停为 `unknown`，需人工核对。更完整的产品规划见[设计文档](DESIGN.md)。
 
-**默认经自建 `link_hub` 转发，双方可按节点开启 WebRTC 直连。** Hub 用 Bearer 令牌认证节点并校验配对表。两端节点各自验证对方的证书，在中继连接内建立双向 TLS，并按本机联系人策略受理 Agent 请求。Hub 能看到节点名、连接时间和经过它的流量大小，业务事件只在两端解密。直连成功后，业务数据绕过 Hub，初次连接和断线重连仍依赖 Hub。
+**默认经自建 `link_hub` 转发，双方可按节点开启 WebRTC 直连。** Hub 用 Bearer 令牌认证节点并校验配对表。两端节点各自验证对方的证书，在中继连接内建立双向 TLS，并按本机联系人策略受理 Agent 请求。Hub 能看到节点名、连接时间和经过它的流量大小，业务事件只在两端解密。首次建连依赖 Hub。直连成功后，业务数据绕过 Hub。断线或节点重启时，优先尝试上次验证过的 P2P 路径，失败后再连接 Hub。
 
 ## 快速体验
 
@@ -45,7 +45,11 @@ python examples/console.py
 
 ### 长期运行本机控制台
 
-节点由本机系统账号管理。一个节点可以有 `alpha/robin`、`alpha/codex`、`alpha/claude` 等身份。它们共享节点证书和网络连接，各自拥有联系人、来单权限和消息记录。所有者可以切换这些身份。个人身份不生成 MCP 配置，也不能挂后台运行器。Agent 名称只是标识，接入实际 IDE 还需按下文配置 MCP 或运行器。
+**用户属于各自的节点。** 下例在 `alpha` 创建本地用户 `alpha/robin` 和两个 Agent `alpha/codex`、`alpha/claude`。三者共享节点证书和网络连接，各自拥有联系人、来单权限和消息记录。即使另一台节点也创建了 `beta/robin`，两个同名用户也各自独立，无需在 Hub 注册个人账号。
+
+**当前由本机所有者统一操作。** 持有控制台链接的人可以切换本节点的全部身份。`--human` 创建个人协作身份，当前没有为每位用户提供独立登录或管理权限隔离。演示中的 `owner` 只是用户名。个人身份不生成 MCP 配置，也不能挂后台运行器。接入实际 IDE 还需按下文配置 MCP 或运行器。
+
+Owner、Admin、Member 分级授权和手机 App 绑定各节点本地用户属于[后续设计](DESIGN.md#2-用户怎样从手机和电脑接入)。联系人邀请码只能用于协作配对。请勿分享控制台链接。
 
 ```bash
 # 已有节点请跳过 init。纯本机协作可省略 --hub 参数
@@ -200,11 +204,12 @@ link_node init ~/.link/beta beta bot
 
 ### 4. 可选的 WebRTC 直连
 
-如果出口只允许访问中转机，保留默认配置即可。允许两端互发 UDP 时，在两个节点上安装直连依赖。以下命令从仓库根目录运行，第二条命令用本机三个临时节点测试，等直连就绪后关闭演示 Hub，再验证 ACP 转委托。
+如果出口只允许访问中转机，保留默认配置即可。允许两端互发 UDP 时，在两个节点上安装直连依赖。以下命令从仓库根目录运行，第二条命令会建立三个临时节点，等直连就绪后关闭演示 Hub，再验证 ACP 转委托。第三条命令还会在 Hub 离线时重启三个节点，验证它们能否重新直连并完成同一任务。
 
 ```bash
 python -m pip install './link_node[direct]'
 python examples/demo.py --direct --acp
+python examples/demo.py --reconnect --acp
 ```
 
 在 Alpha 的 `node.json` 顶层增加以下字段，Beta 将 `peers` 改成 `["alpha"]`。重启两个节点。仅向可信节点启用直连，双方会交换包含本机网络地址的 ICE 候选信息。
@@ -219,7 +224,9 @@ python examples/demo.py --direct --acp
 ```
 
 - 每个节点可指定一个 STUN 地址。示例使用 [Cloudflare 免费 STUN](https://developers.cloudflare.com/realtime/turn/faq/)，也可改用自建服务。省略 `stun` 时只尝试本机网络地址，不访问公共 STUN。可选服务见[连接说明](docs/connectivity.md#stun-与-hub-的分工)。
-- 两端先经 Hub 认证并交换连接信息，尝试直连期间照常通过 Hub 收发。直连通过证书校验后切换数据路径。直连中断时重新连接 Hub，未确认的事件按原编号补发。当前未接入 TURN。
+- **首次连接**时，双方经 Hub 认证并交换连接信息，尝试直连期间照常经 Hub 收发。直连通过证书校验后切换数据路径。
+- **断线或重启**时，若双方均支持 0.6.0 引入的重连协议，且距上次直连握手不到 24 小时，节点优先用上次的 UDP 地址和端口重新握手，最多尝试 2.5 秒。成功时无需访问 Hub 或 STUN。
+- **旧路径不可用**时，经 Hub 恢复收发，在后台重新协商 WebRTC。业务事件按原编号补发和去重。地址变化或 NAT 映射失效都可能触发回退。当前未接入 TURN。详见[选路与断线恢复](docs/connectivity.md#选路与断线恢复)。
 - 用 `list_peers` 的 `path` 核对实际路径。`direct` 表示直连，`relay` 表示 Hub 转发，`local` 表示同一节点，`offline` 表示当前未连接。单看 `connected` 无法区分直连和中继。
 
 ## 运行器和交接
@@ -315,9 +322,9 @@ ruff check link_hub link_node link_mcp examples tests
 ruff format --check link_hub link_node link_mcp examples tests
 ```
 
-- [适配器测试](tests/test_adapters.py)检查四种客户端配置与后台启动参数。直连测试覆盖双方授权、STUN 地址选择、关闭 Hub 后继续通信、回执丢失后经中继补发与重新直连。
+- [适配器测试](tests/test_adapters.py)检查四种客户端配置与后台启动参数。直连测试覆盖双方授权、STUN 地址选择、Hub 离线时断线和重启恢复、旧路径超时回退、撤销直连、证书变化、回执丢失后补发与去重。
 - [网络与进程测试](tests/test_network.py)覆盖本机 WSS、节点间双向 TLS、错误证书、未授权路由、中继重启补发、真实 MCP stdio 调用。另一个用例关闭前台 MCP 进程，验证后台完成交接任务，再启动新的前台读取结果。
 - [状态测试](tests/test_store.py)覆盖本机多 Agent、房间可见性、去重、领取与交接、撤销、过期、重启恢复。[运行器测试](tests/test_runners.py)用程序模拟 ACP 和 Codex 事件。
 - [转委托测试](tests/test_delegation.py)验证接收方、能力、私聊范围、消息预算、取消和失效。另有[模型循环测试](tests/test_api_demo.py)，常规测试不需要安装模型。
 - [控制台测试](tests/test_console.py)覆盖独立所有者凭据、本机多身份、邀请确认与拒绝、过期和重用、证书固定、任务授权和重启恢复。
-- 尚未在两个真实内网联合验收。初次连接与断线重连依赖单中继，两个节点须有同时在线的时段。节点间使用私有 `linkhub.case.v1` 消息约定，借用 A2A 的 `SendMessage` 结构，暂未提供完整 A2A HTTP 互通。手机应用、外部写操作审批均属于[后续设计](DESIGN.md)。
+- 尚未在两个真实内网联合验收。首次连接、重新交换地址和中继投递依赖同一台 Hub，两个节点须有同时在线的时段。节点间使用私有 `linkhub.case.v1` 消息约定，借用 A2A 的 `SendMessage` 结构，暂未提供完整 A2A HTTP 互通。手机应用、外部写操作审批均属于[后续设计](DESIGN.md)。

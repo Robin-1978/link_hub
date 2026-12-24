@@ -131,6 +131,7 @@ def update(node, name, address, allowed, *, certificate=None):
         cfg.agents[other].contacts = change.agents[other].contacts
     cfg.direct = change.direct
     if allowed is None:
+        node.store.prune_paths()
         with node.store.db as db:
             for row in db.execute("SELECT * FROM events WHERE state='queued'").fetchall():
                 node.store._eligible(row)

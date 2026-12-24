@@ -220,7 +220,7 @@ async def authenticate(stream, home, local, peer, upgrade=None):
     return channel
 
 
-async def prefer_direct(relay, store, home, peer, paths, direct):
+async def prefer_direct(relay, store, home, peer, paths, direct, resume):
     local = store.cfg.nodeId
     signals = asyncio.Queue(maxsize=2)
     forwarding = asyncio.create_task(exchange(relay, store, peer, signals))
@@ -231,17 +231,18 @@ async def prefer_direct(relay, store, home, peer, paths, direct):
             store.cfg.direct,
             local < peer,
             peer,
-            lambda pipe: authenticate(pipe, home, local, peer),
+            lambda pipe: authenticate(pipe, home, local, peer, resume.METHOD),
         )
     )
     try:
         done, _ = await asyncio.wait([forwarding, upgrade], return_when=asyncio.FIRST_COMPLETED)
         if upgrade not in done:
             return forwarding.result()
-        _, channel = upgrade.result()
+        pipe, channel = upgrade.result()
         # Stop the old sender before the new sender reads the persistent outbox.
         forwarding.cancel()
         await asyncio.gather(forwarding, return_exceptions=True)
+        resume.remember(store, home, peer, pipe, channel)
         paths[peer] = "direct"
         log.info("peer authenticated: %s via direct", peer)
         await exchange(channel, store, peer)
@@ -275,12 +276,31 @@ async def link(store: Store, home: Path, peer: str, online: set[str], paths=None
     direct = None
     if cfg.direct and peer in cfg.direct.peers:
         try:
-            from . import direct
+            from . import direct, resume
         except (ImportError, AttributeError, OSError) as exc:
+            direct = None
             log.warning("direct transport unavailable (%s), using relay", type(exc).__name__)
     retry = 0.5
     while True:
         try:
+            if direct:
+                cached = await resume.reconnect(
+                    store,
+                    home,
+                    peer,
+                    lambda pipe: authenticate(pipe, home, cfg.nodeId, peer, resume.METHOD),
+                )
+                if cached:
+                    pipe, channel = cached
+                    try:
+                        retry = 0.5
+                        online.add(peer)
+                        paths[peer] = "direct"
+                        log.info("peer reconnected: %s via cached direct path", peer)
+                        await exchange(channel, store, peer)
+                    finally:
+                        await pipe.close()
+                    continue
             async with connect_hub(cfg, peer) as ws:
                 channel = await authenticate(
                     ws, home, cfg.nodeId, peer, direct.METHOD if direct else None
@@ -290,8 +310,11 @@ async def link(store: Store, home: Path, peer: str, online: set[str], paths=None
                 paths[peer] = "relay"
                 log.info("peer authenticated: %s via relay", peer)
                 if direct and channel.tls.selected_alpn_protocol() == direct.METHOD:
-                    await prefer_direct(channel, store, home, peer, paths, direct)
+                    await prefer_direct(channel, store, home, peer, paths, direct, resume)
                 else:
+                    if direct:
+                        # A verified peer has disabled direct mode or downgraded.
+                        resume.forget(store, peer)
                     await exchange(channel, store, peer)
         except ConnectionClosedOK:
             log.debug("peer %s closed the connection", peer)

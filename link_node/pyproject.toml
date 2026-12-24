@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "link-node"
-version = "0.5.0"
+version = "0.6.0"
 requires-python = ">=3.10"
 dependencies = ["websockets>=15,<16","pydantic>=2.10,<3","cryptography>=43","aiohttp>=3.13.3,<4"]
 

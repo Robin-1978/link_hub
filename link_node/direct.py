@@ -1,4 +1,4 @@
-"""Optional ordered WebRTC data channel. Signaling stays inside the authenticated relay."""
+"""Negotiate an ordered WebRTC channel through the authenticated relay."""
 
 import asyncio
 import logging
@@ -12,24 +12,17 @@ TIMEOUT = 18
 RETRY = 30
 
 
-class Pipe:
+class DataPipe:
     """Bounded binary transport for the same pinned TLS channel used on the relay."""
 
-    def __init__(self, stun):
-        servers = [RTCIceServer(urls=stun)] if stun else []
-        self.pc = RTCPeerConnection(RTCConfiguration(iceServers=servers))
-        self.dc = self.pc.createDataChannel("link", negotiated=True, id=0)
+    def __init__(self, channel):
+        self.dc = channel
         self.inbox = asyncio.Queue(maxsize=32)
         self.ready = asyncio.Event()
         self.done = False
         self.dc.on("open", self.ready.set)
         self.dc.on("close", self.end)
         self.dc.on("message", self.receive)
-
-        @self.pc.on("connectionstatechange")
-        def state_changed():
-            if self.pc.connectionState in {"failed", "closed"}:
-                self.end()
 
     def end(self):
         self.done = True
@@ -55,6 +48,30 @@ class Pipe:
         if self.done or self.dc.readyState != "open" or self.dc.bufferedAmount > 512 * 1024:
             raise ConnectionError("direct channel unavailable")
         self.dc.send(data)
+
+    async def wait_open(self):
+        await self.ready.wait()
+        if self.done:
+            raise ConnectionError("direct path closed during negotiation")
+
+
+class Pipe(DataPipe):
+    def __init__(self, stun):
+        servers = [RTCIceServer(urls=stun)] if stun else []
+        self.pc = RTCPeerConnection(RTCConfiguration(iceServers=servers))
+        super().__init__(self.pc.createDataChannel("link", negotiated=True, id=0))
+
+        @self.pc.on("connectionstatechange")
+        def state_changed():
+            if self.pc.connectionState in {"failed", "closed"}:
+                self.end()
+
+    def selected_pair(self):
+        # aiortc 1.15 doesn't expose the nominated pair through getStats().
+        # Never substitute an arbitrary address advertised by the remote SDP.
+        ice = self.pc.sctp.transport.transport
+        pair = ice._connection._nominated[1]
+        return pair.local_addr, pair.remote_addr
 
     async def negotiate(self, relay, signals, offer):
         async def send(description, ident):
@@ -84,9 +101,7 @@ class Pipe:
                 RTCSessionDescription(sdp=offer["params"]["sdp"], type="offer")
             )
             await send(await self.pc.createAnswer(), offer["id"])
-        await self.ready.wait()
-        if self.done:
-            raise ConnectionError("direct path closed during negotiation")
+        await self.wait_open()
 
 
 async def probe(relay, signals, config, initiator, peer, authenticate):

@@ -15,6 +15,11 @@ def open_database(path):
             UNIQUE(owner, id, peer));
         CREATE INDEX IF NOT EXISTS thread ON events(owner,thread,seq);
         CREATE INDEX IF NOT EXISTS pending ON events(state,peer,seq);
+        CREATE TABLE IF NOT EXISTS direct_paths(
+            peer TEXT PRIMARY KEY, verified INTEGER NOT NULL,
+            local_pin BLOB NOT NULL, remote_pin BLOB NOT NULL,
+            local_ip TEXT NOT NULL, local_port INTEGER NOT NULL,
+            remote_ip TEXT NOT NULL, remote_port INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS tasks(
             id TEXT PRIMARY KEY, owner TEXT NOT NULL, request TEXT NOT NULL,
             version INTEGER DEFAULT 1, status TEXT DEFAULT 'ready',

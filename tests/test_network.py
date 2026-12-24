@@ -211,12 +211,18 @@ async def test_direct_requires_both_peers_to_opt_in(homes, direct, monkeypatch):
 
 
 async def test_lost_direct_receipt_retries_once_via_relay(homes, direct, monkeypatch):
+    from link_node import resume
     from link_node.transport import Channel
 
     paths = {}
     down = asyncio.Event()
     original_send = Channel.send
     original_negotiate = direct.Pipe.negotiate
+    retries = []
+
+    async def unavailable(*args):
+        retries.append("direct")
+        raise OSError("UDP unavailable on the previous port")
 
     async def negotiate(pipe, *args):
         if down.is_set():
@@ -232,6 +238,7 @@ async def test_lost_direct_receipt_retries_once_via_relay(homes, direct, monkeyp
 
     monkeypatch.setattr(Channel, "send", send)
     monkeypatch.setattr(direct.Pipe, "negotiate", negotiate)
+    monkeypatch.setattr(resume.FixedUDP, "open", unavailable)
     monkeypatch.setattr(direct, "RETRY", 0.25)
     async with (
         start(homes) as server,
@@ -248,10 +255,203 @@ async def test_lost_direct_receipt_retries_once_via_relay(homes, direct, monkeyp
             return events[0]["delivery"] == "delivered"
 
         await until(lambda: down.is_set() and delivered())
+        assert len(retries) >= 2
         assert paths == {"east": "relay", "west": "relay"}
         assert [e["eventId"] for e in west.read("west/user")["events"]] == [task["eventId"]]
         down.clear()
         await until(lambda: paths == {"east": "direct", "west": "direct"})
+
+
+async def test_direct_reconnect_without_hub_or_ice_then_restart(homes, direct, monkeypatch):
+    from link_node import resume, transport
+
+    paths, calls, pipes = {}, [], []
+    active = {"east": "direct", "west": "direct"}
+    original = transport.authenticate
+
+    async def observe(stream, *args, **kwargs):
+        channel = await original(stream, *args, **kwargs)
+        if isinstance(stream, direct.DataPipe):
+            pipes.append(stream)
+        return channel
+
+    def forbidden(*args, **kwargs):
+        calls.append("hub or fresh ICE")
+        raise OSError("unavailable")
+
+    monkeypatch.setattr(transport, "authenticate", observe)
+    async with start(homes) as server:
+        port = server.sockets[0].getsockname()[1]
+        async with pair(homes, port, paths, ("east", "west")) as ((east, _), (west, _)):
+            await until(lambda: paths == active)
+            assert len(pipes) == 2
+            server.close()
+            await server.wait_closed()
+            monkeypatch.setattr(transport, "connect_hub", forbidden)
+            monkeypatch.setattr(direct.Pipe, "negotiate", forbidden)
+            await pipes[0].pc.close()
+            await until(lambda: len(pipes) == 4 and paths == active)
+            assert isinstance(pipes[-1], resume.ReconnectedPipe)
+            east.send("east/user", "west/user", "retry", "message")
+            await until(lambda: not east.pending("west"))
+            assert west.read("west/user")["events"][0]["text"] == "retry"
+            await pipes[-1].dtls.stop()
+            await until(lambda: len(pipes) == 6 and paths == active)
+            assert not calls
+    assert not paths
+    # A new store and new peer loops must use the durable path, not a live channel.
+    async with pair(homes, port, paths, ("east", "west")) as ((east, _), (west, _)):
+        await until(lambda: paths == active)
+        west.send("west/user", "east/user", "restarted", "message")
+        await until(lambda: not west.pending("east"))
+        assert east.read("east/user")["events"][0]["text"] == "restarted"
+        assert not calls
+
+
+async def test_direct_first_even_with_hub_available(homes, direct, monkeypatch):
+    from link_node import transport
+
+    paths, hubs = {}, []
+    original = transport.connect_hub
+
+    def track(*args):
+        hubs.append(args[1])
+        return original(*args)
+
+    monkeypatch.setattr(transport, "connect_hub", track)
+    async with start(homes) as server:
+        port = server.sockets[0].getsockname()[1]
+        async with pair(homes, port, paths, ("east", "west")):
+            await until(lambda: paths == {"east": "direct", "west": "direct"})
+            assert sorted(hubs) == ["east", "west"]
+        hubs.clear()
+        async with pair(homes, port, paths, ("east", "west")):
+            await until(lambda: paths == {"east": "direct", "west": "direct"})
+            assert not hubs
+
+
+async def test_direct_retry_detects_idle_udp_loss(homes, direct, monkeypatch):
+    from link_node import resume
+
+    paths, sockets = {}, []
+    active = {"east": "direct", "west": "direct"}
+    original = resume.FixedUDP.open
+
+    async def observe(sock, *args):
+        sockets.append(sock)
+        await original(sock, *args)
+
+    monkeypatch.setattr(resume.FixedUDP, "open", observe)
+    monkeypatch.setattr(resume, "HEARTBEAT", 0.1)
+    async with start(homes) as server:
+        port = server.sockets[0].getsockname()[1]
+        async with pair(homes, port, paths, ("east", "west")):
+            await until(lambda: paths == active)
+    async with pair(homes, port, paths, ("east", "west")) as ((east, _), (west, _)):
+        await until(lambda: paths == active)
+        await asyncio.sleep(0.5)
+        assert len(sockets) == 2 and paths == active
+        for sock in sockets:
+            monkeypatch.setattr(sock, "datagram_received", lambda *_: None)
+        await until(lambda: len(sockets) == 4 and paths == active)
+        east.send("east/user", "west/user", "recovered", "message")
+        await until(lambda: not east.pending("west"))
+        assert west.read("west/user")["events"][0]["text"] == "recovered"
+
+
+async def test_peer_disabling_direct_clears_both_paths(homes, direct, monkeypatch):
+    from link_node import resume
+
+    paths = {}
+    async with start(homes) as server:
+        port = server.sockets[0].getsockname()[1]
+        async with pair(homes, port, paths, ("east", "west")):
+            await until(lambda: paths == {"east": "direct", "west": "direct"})
+        monkeypatch.setattr(resume, "TIMEOUT", 0.2)
+        async with pair(homes, port, paths, ("east",)) as ((east, _), (west, _)):
+            await until(lambda: paths == {"east": "relay", "west": "relay"})
+            for store in (east, west):
+                assert not store.db.execute("SELECT * FROM direct_paths").fetchall()
+
+
+@pytest.mark.parametrize("failure", ["timeout", "wrong_certificate"])
+async def test_cached_path_failure_restores_relay_then_ice(homes, direct, monkeypatch, failure):
+    from link_node import resume, transport
+
+    paths, attempts = {}, []
+    direct_paths = {"east": "direct", "west": "direct"}
+    original_hub = transport.connect_hub
+    original_negotiate = direct.Pipe.negotiate
+    original_open = resume.FixedUDP.open
+    allow_ice = asyncio.Event()
+
+    async def wait_ice(pipe, *args):
+        await allow_ice.wait()
+        return await original_negotiate(pipe, *args)
+
+    def track_hub(cfg, peer):
+        attempts.append("hub")
+        return original_hub(cfg, peer)
+
+    async def retry(*args):
+        attempts.append("retry")
+        if failure == "timeout":
+            await asyncio.Future()
+        await original_open(*args)
+
+    async with start(homes) as server:
+        port = server.sockets[0].getsockname()[1]
+        async with pair(homes, port, paths, ("east", "west")):
+            await until(lambda: paths == direct_paths)
+        if failure == "timeout":
+            monkeypatch.setattr(resume, "TIMEOUT", 0.2)
+        else:
+            # A different endpoint answers at the remembered address.
+            generate = resume.RTCCertificate.generateCertificate
+            monkeypatch.setattr(resume, "RTCCertificate", lambda **_: generate())
+        monkeypatch.setattr(resume.FixedUDP, "open", retry)
+        monkeypatch.setattr(transport, "connect_hub", track_hub)
+        monkeypatch.setattr(direct.Pipe, "negotiate", wait_ice)
+        async with pair(homes, port, paths, ("east", "west")) as ((east, _), (west, _)):
+            await until(lambda: paths == {"east": "relay", "west": "relay"})
+            assert attempts == ["retry", "retry", "hub", "hub"]
+            east.send("east/user", "west/user", "via relay", "message")
+            await until(lambda: not east.pending("west"))
+            assert west.read("west/user")["events"][0]["text"] == "via relay"
+            allow_ice.set()
+            await until(lambda: paths == direct_paths)
+
+
+@pytest.mark.parametrize("change", ["policy", "expired", "local_pin", "remote_pin"])
+async def test_unusable_path_does_not_send_udp(homes, direct, monkeypatch, change):
+    from link_node import resume
+
+    paths = {}
+    async with start(homes) as server:
+        port = server.sockets[0].getsockname()[1]
+        async with pair(homes, port, paths, ("east", "west")) as ((east, _), _):
+            await until(lambda: paths == {"east": "direct", "west": "direct"})
+            assert east.db.execute("SELECT count(*) FROM direct_paths").fetchone()[0] == 1
+            if change == "expired":
+                with east.db:
+                    east.db.execute("UPDATE direct_paths SET verified=0")
+            cfg = east.cfg
+    if change == "policy":
+        cfg.direct = None
+    elif change in {"local_pin", "remote_pin"}:
+        path = "east.crt" if change == "local_pin" else "peers/west.crt"
+        shutil.copyfile(homes / "localhost/localhost.crt", homes / "east" / path)
+
+    def unexpected(*args):
+        pytest.fail("an expired or unauthorized path must not send UDP")
+
+    monkeypatch.setattr(resume.FixedUDP, "open", unexpected)
+    reloaded = Store(homes / "east/db", cfg)
+    try:
+        assert await resume.reconnect(reloaded, homes / "east", "west", unexpected) is None
+        assert not reloaded.db.execute("SELECT * FROM direct_paths").fetchall()
+    finally:
+        reloaded.db.close()
 
 
 @pytest.mark.parametrize(

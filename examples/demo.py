@@ -266,6 +266,11 @@ def main():
         action="store_true",
         help="enable direct WebRTC, then stop the relay before sending",
     )
+    parser.add_argument(
+        "--reconnect",
+        action="store_true",
+        help="also restart every node with the relay offline (implies --direct)",
+    )
     models = parser.add_mutually_exclusive_group()
     models.add_argument(
         "--model", metavar="MODEL", help="run Beta and Gamma against local llama.cpp"
@@ -280,6 +285,10 @@ def main():
     )
     parser.add_argument("--model-port", type=int, default=8192)
     args = parser.parse_args()
+    if args.reconnect:
+        if args.init:
+            parser.error("--reconnect requires the temporary demo")
+        args.direct = True
     if args.opencode_go:
         if args.init:
             parser.error("--opencode-go only runs in the temporary demo")
@@ -302,14 +311,24 @@ def main():
             stack.callback(p.terminate)
             return p
 
+        def start_nodes():
+            return [start("link_node", "serve", path / name) for name in nodes]
+
         hub = start("link_hub", path / "hub.json")
-        for name in nodes:
-            start("link_node", "serve", path / name)
+        processes = start_nodes()
         if args.direct:
             asyncio.run(wait_direct(path))
             hub.terminate()
             hub.wait(timeout=5)
             print("Direct connections ready, relay stopped")
+        if args.reconnect:
+            for node in processes:
+                node.terminate()
+            for node in processes:
+                node.wait(timeout=5)
+            start_nodes()
+            asyncio.run(wait_direct(path))
+            print("PASS: all nodes restarted and reconnected with relay offline")
         if acp:
             asyncio.run(exercise_acp(path, timeout=375 if use_model else 30))
             return
