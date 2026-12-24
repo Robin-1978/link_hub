@@ -109,14 +109,17 @@ class Management:
     def messages(self, name, peer, limit=50):
         return self.history(name, peer, limit)["events"]
 
-    def history(self, name, peer, limit, before=None):
+    def threads(self, name, peer, limit=25, before=None):
+        return self.node.store.threads(f"{self.node.cfg.nodeId}/{name}", peer, limit, before)
+
+    def history(self, name, peer, limit, before=None, thread_id=None):
         cfg = self.node.cfg
         owner = f"{cfg.nodeId}/{name}"
         if peer not in cfg.agents[name].contacts and not (
             peer.startswith("#") and owner in cfg.rooms.get(peer[1:], [])
         ):
             raise ValueError("未知联系人")
-        return self.node.store.history(owner, peer, limit, before)
+        return self.node.store.history(owner, peer, limit, before, thread_id)
 
     def send(self, name, data, client_key=None):
         params = data.model_dump(include=set(Content.model_fields), exclude_none=True)
@@ -125,7 +128,7 @@ class Management:
         method = "request_task" if data.capability else "send_message"
         return self.node.operate(name, method, params)
 
-    def owner_snapshot(self, name=None, peer=None):
+    def owner_snapshot(self, name=None, peer=None, thread_id=None):
         node = self.node
         cfg = node.cfg
         identities = [self.identity(user) for user in cfg.agents]
@@ -141,7 +144,12 @@ class Management:
         }
         if name and peer and name in cfg.agents:
             try:
-                response["messages"] = self.messages(name, peer)
+                if not peer.startswith("#"):
+                    latest = self.messages(name, peer, limit=1)
+                    response["latestThreadId"] = latest[0]["threadId"] if latest else None
+                    thread_id = thread_id or response["latestThreadId"]
+                response["messages"] = self.history(name, peer, 50, thread_id=thread_id)["events"]
+                response["threadId"] = thread_id
             except ValueError:
                 pass  # The console may still have a removed contact selected.
         return response

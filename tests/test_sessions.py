@@ -1,0 +1,187 @@
+"""Run a fresh adapter process per turn, with actual SQLite restarts and two wire endpoints."""
+
+import asyncio
+import json
+import sys
+
+import pytest
+
+from link_node.__main__ import Node
+from link_node.config import Hub, Runner, initialize
+from link_node.runners import worker
+from link_node.store import Store
+from link_node.transport import accept, request
+
+A, B = "east/agent", "west/agent"
+
+# A local provider substitute keeps its private, opaque session ID and turn count
+# inside the execution directory. It cannot continue from a Link thread ID.
+ADAPTER = r"""
+import json, sys, uuid
+from pathlib import Path
+mode = sys.argv[1]
+state = Path("state")
+sid, n = json.loads(state.read_text()) if state.exists() else (str(uuid.uuid4()), 0)
+def emit(**event):
+    print(json.dumps(event), flush=True)
+def update(text):
+    emit(method="session/update", params={"sessionId":sid,"update":{
+        "sessionUpdate":"agent_message_chunk","content":{"type":"text","text":text}}})
+if mode == "codex":
+    assert "--ephemeral" not in sys.argv and "--last" not in sys.argv
+    assert sys.argv[2:7] == ["exec","--json","--sandbox","read-only","--skip-git-repo-check"]
+    assert sys.argv[7:] == (["resume", sid, "-"] if n else ["-"])
+    prompt = sys.stdin.read()
+    emit(type="thread.started", thread_id=sid)
+else:
+    assert json.loads(input())["method"] == "initialize"
+    caps = {"loadSession":True} if mode != "fresh" else {}
+    if mode == "resume":
+        caps["sessionCapabilities"] = {"resume": {}}
+    emit(id=1, result={"protocolVersion":1,"agentCapabilities":caps})
+    setup = json.loads(input())
+    assert setup["params"]["mcpServers"] == []
+    if n:
+        assert setup["method"] == "session/" + mode
+        assert setup["params"]["sessionId"] == sid
+        if Path("unavailable").exists():
+            emit(id=2, error={"code":-32603, "message":"not found"})
+            Path("retry").write_text(sys.stdin.read())
+            sys.exit()
+        if mode == "load":
+            update("replayed text must never appear")
+        emit(id=2, result=None)
+    else:
+        assert setup["method"] == "session/new"
+        emit(id=2, result={"sessionId":sid})
+    packet = json.loads(input())
+    assert packet["method"] == "session/prompt" and packet["params"]["sessionId"] == sid
+    prompt = packet["params"]["prompt"][0]["text"]
+assert "history" not in prompt and "hidden-evidence" not in prompt and sid not in prompt
+assert "prior-prompt" not in prompt or not n
+state.write_text(json.dumps([sid,n+1]))
+if mode == "codex":
+    emit(type="item.completed",item={"type":"agent_message","text":str(n+1)})
+    emit(type="turn.completed")
+else:
+    update(str(n+1))
+    emit(id=3,result={"stopReason":"end_turn"})
+"""
+
+
+@pytest.fixture
+def pair(tmp_path):
+    nodes = []
+    for name in ("east", "west"):
+        home = tmp_path / name
+        initialize(home, name, ["agent"], hub=Hub(url="wss://relay.example/link", token=name * 10))
+        nodes.append(Node(home))
+    east, west = nodes
+    east.cfg.agents["agent"].contacts = {B: []}
+    west.cfg.agents["agent"].contacts = {A: ["review", "other"]}
+    try:
+        yield east, west
+    finally:
+        for node in nodes:
+            node.store.db.close()
+
+
+def transfer(src, dst):
+    while pending := src.store.pending(dst.cfg.nodeId):
+        seq, event = pending
+        wire = request(event)
+        assert "result" in accept(dst.store, src.cfg.nodeId, wire)
+        src.store.ack(seq, True)
+
+
+def restart(node):
+    node.store.db.close()
+    node.store = Store(node.home / "node.sqlite", node.cfg)
+
+
+def configure(node, mode):
+    node.cfg.agents["agent"].runner = Runner(
+        kind="codex" if mode == "codex" else "acp",
+        argv=[sys.executable, "-c", ADAPTER, mode],
+        auto=["review", "other"],
+    )
+
+
+async def run(pair, text="next", *, expected="1", skill="review", **opts):
+    east, west = pair
+    sent = east.operate("agent", "request_task", dict(to=B, text=text, capability=skill, **opts))
+    east.store.send(
+        A, B, "hidden-evidence", "evidence", threadId=sent["threadId"], caseId=sent["caseId"]
+    )
+    transfer(east, west)
+    task = asyncio.create_task(worker(west, "agent", west.cfg.agents["agent"].runner))
+    try:
+
+        async def wait():
+            while west.store.task(B, sent["eventId"])["status"] in ("ready", "running"):
+                await asyncio.sleep(0.02)
+
+        await asyncio.wait_for(wait(), 10)
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    transfer(west, east)
+    result = east.store.read(A, caseId=sent["caseId"])["events"][-1]
+    assert result["threadId"] == sent["threadId"]
+    if expected is None:
+        assert result["kind"] == "blocked"
+    else:
+        assert result["kind"] == "result" and result["text"] == expected
+    return sent["threadId"]
+
+
+@pytest.mark.parametrize("mode", ["resume", "load", "codex", "fresh"])
+async def test_native_session_round_trip_and_restart(pair, mode):
+    east, west = pair
+    configure(west, mode)
+    first = await run(pair, "prior-prompt")
+    restart(west)
+    second = await run(pair, expected="1" if mode == "fresh" else "2")
+    assert first == second
+    other = await run(pair, newThread=True)
+    assert other != first
+    await run(pair, threadId=first, expected="1" if mode == "fresh" else "3")
+    for node, peer in [(east, B), (west, A)]:
+        page = node.operate("agent", "list_threads", {"peer": peer})
+        assert [t["threadId"] for t in page["threads"]] == [first, other]
+    rows = west.store.db.execute("SELECT native_id FROM native_sessions").fetchall()
+    assert len(rows) == (0 if mode == "fresh" else 2)
+    for row in rows:
+        for node in pair:
+            assert not node.store.db.execute(
+                "SELECT 1 FROM events WHERE instr(body,?)", (row["native_id"],)
+            ).fetchone()
+    assert not east.store.db.execute("SELECT 1 FROM native_sessions").fetchone()
+
+
+async def test_revocation_and_runner_changes_invalidate_old_context(pair):
+    _, west = pair
+    configure(west, "resume")
+    thread = await run(pair)
+    await run(pair, threadId=thread, skill="other")
+    await run(pair, threadId=thread, expected="2")
+    agent = west.cfg.agents["agent"]
+    agent.contacts[A] = []
+    restart(west)
+    assert not west.store.db.execute("SELECT 1 FROM native_sessions").fetchone()
+    agent.contacts[A] = ["review", "other"]
+    await run(pair, threadId=thread)
+    configure(west, "load")
+    restart(west)
+    await run(pair, threadId=thread)
+
+
+async def test_failed_restore_does_not_repeat_a_prompt(pair):
+    _, west = pair
+    configure(west, "resume")
+    await run(pair)
+    (state,) = (west.home / "work").rglob("state")
+    state.with_name("unavailable").touch()
+    await run(pair, expected=None)
+    assert json.loads(state.read_text())[1] == 1
+    await run(pair, newThread=True)

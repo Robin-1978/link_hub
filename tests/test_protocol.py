@@ -200,7 +200,10 @@ async def test_device_wire_contract(site, monkeypatch):
             await client.call(channel, "message.send", **msg)
             task = msg | {"capability": "review", "clientRequestId": "t1"}
             reply = await client.call(channel, "task.create", **task)
-            await client.call(channel, "message.list", peer="east/bot")
+            page = await client.call(channel, "thread.list", peer="east/bot")
+            (thread,) = page["result"]["threads"]
+            assert thread["count"] == 2 and thread["threadId"] == reply["result"]["threadId"]
+            await client.call(channel, "message.list", peer="east/bot", threadId=thread["threadId"])
             await client.call(channel, "case.get", caseId=reply["result"]["caseId"])
 
         session = Session(node, {"owner": "robin", "writable": False})

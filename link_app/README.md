@@ -6,6 +6,8 @@
 
 Agent 通过 MCP 的 `send_message` 发给已授权的个人地址，如 `east/robin`。使用 `kind=question` 提问时，在线 App 的工作台会显示待核对项。手机点开回复后，Agent 可在 `read_inbox` 里用 `replyTo` 和 `threadId` 对照原问题。手机离线时由 Node 保存消息，重新连接后同步近期记录，更早的内容可从会话中加载。
 
+**多会话**　[App 0.0.2](https://github.com/Robin-1978/link_hub/releases/tag/link-app-v0.0.2) 连接 Node 0.10.0 后，在单聊右上角点「切换会话」图标，选择历史话题或「新建会话」。消息和任务都会沿用所选编号。标题下方显示短编号，便于与对方核对。圆点表示最近活动在其他会话。工作台仍汇总所有话题，点开追问时自动回到相应会话。旧节点沿用合并时间线。更换手机或升级应用无需迁移模型会话。
+
 ## 第一次连接
 
 1. 给节点配置手机能访问的 WSS 中继地址。手机需要信任中继的 TLS 证书。电脑上的 `127.0.0.1` 从手机访问时指向手机自身。
@@ -85,4 +87,4 @@ emulator -avd Link_API35 -port 5580 -camera-back "imagefile:$LINK_ANDROID_CAMERA
 LINK_ANDROID_SERIAL=emulator-5580 python -m pytest -q tests/test_android.py
 ```
 
-测试通过 ADB 回环端口连接隔离的 Hub 和 Node，核实双向指纹、MCP 主动追问、App 回复、停止后补收、撤销和移除绑定。设置 `LINK_ANDROID_UPGRADE_APK` 为同签名新版 APK 的绝对路径时，会在停止期间执行覆盖安装。测试无需访问生产服务，也不会自动清空现有 App 数据。
+测试通过 ADB 回环端口连接隔离的 Hub 和 Node，核实双向指纹、MCP 主动追问、App 回复、新建及切换会话、停止后补收、撤销和移除绑定。设置 `LINK_ANDROID_UPGRADE_APK` 为同签名新版 APK 的绝对路径时，会在停止期间执行覆盖安装。测试无需访问生产服务，也不会自动清空现有 App 数据。

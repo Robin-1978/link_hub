@@ -390,6 +390,7 @@ async def test_app_admin_authority_is_bound_to_device_not_qr_fields(site):
         async with attach(site, old, old_token, "tablet") as tablet:
             for method, args in [
                 ("admin.action", {"operation": "local", "data": {"name": "robin", "other": "bot"}}),
+                ("thread.list", {"asIdentity": "bot", "peer": "east/robin"}),
                 ("message.list", {"asIdentity": "bot", "peer": "east/robin"}),
                 (
                     "message.send",

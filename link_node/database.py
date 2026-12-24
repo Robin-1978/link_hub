@@ -14,7 +14,12 @@ def open_database(path):
             body TEXT NOT NULL, state TEXT NOT NULL,
             UNIQUE(owner, id, peer));
         CREATE INDEX IF NOT EXISTS thread ON events(owner,thread,seq);
+        CREATE INDEX IF NOT EXISTS conversation ON events(owner,peer,seq);
         CREATE INDEX IF NOT EXISTS pending ON events(state,peer,seq);
+        CREATE TABLE IF NOT EXISTS native_sessions(
+            owner TEXT NOT NULL, peer TEXT NOT NULL, scope TEXT NOT NULL,
+            policy TEXT NOT NULL, workspace TEXT NOT NULL, native_id TEXT NOT NULL,
+            PRIMARY KEY(owner,peer,scope));
         CREATE TABLE IF NOT EXISTS devices(
             id TEXT PRIMARY KEY, owner TEXT NOT NULL, owner_pin BLOB NOT NULL,
             certificate BLOB UNIQUE NOT NULL, slot TEXT UNIQUE NOT NULL,

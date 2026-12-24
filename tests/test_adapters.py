@@ -64,6 +64,17 @@ async def test_opencode_projects_share_only_the_selected_identity(tmp_path):
                 assert (await call(client, "list_peers"))["self"] == f"lab/{agent}"
                 inbox = (await call(client, "read_inbox"))["events"]
                 assert [e["text"] for e in inbox] == (["app only"] if agent == "app" else [])
+                if project == "one":
+                    old = inbox[0]["threadId"]
+                    sent = await call(client, "send_message", to="lab/owner", text="continue")
+                    assert sent["threadId"] == old
+                    new = await call(
+                        client, "send_message", to="lab/owner", text="fresh", newThread=True
+                    )
+                    assert new["threadId"] != old
+                elif project == "three":
+                    page = await call(client, "list_threads", peer="lab/owner")
+                    assert [t["title"] for t in page["threads"]] == ["fresh", "app only"]
 
 
 @pytest.mark.parametrize(

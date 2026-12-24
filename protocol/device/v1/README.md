@@ -100,14 +100,17 @@ sequenceDiagram
 
 | 方法 | 参数 | 返回值或说明 |
 |---|---|---|
-| `sync.snapshot` | `{}` | 当前身份、联系人、路径、房间和 `writable` |
+| `sync.snapshot` | `{}` | 当前身份、联系人、路径、房间和 `writable`。`threads=true` 表示支持单聊会话列表与筛选 |
 | `events.subscribe` | `{}` | 返回同样的快照，并在当前连接订阅刷新通知 |
-| `message.list` | `peer`，可选 `limit`、`before` | `events` 和 `nextBefore`。从最新一页开始，页内按时间正序。用非空 `nextBefore` 取更早记录 |
+| `thread.list` | `peer`，可选 `limit`、`before` | 单聊会话按本机最近活动排序。每项包含 `threadId`、首条记录前 80 字、最近事件时间和记录数。用 `nextBefore` 翻页 |
+| `message.list` | `peer`，可选 `threadId`、`limit`、`before` | `events` 和 `nextBefore`。省略会话编号时返回该联系人或房间的全部时间线。从最新一页开始，页内按时间正序 |
 | `case.get` | `caseId`，可选 `limit`、`cursor` | 从旧到新返回当前用户可见的 `events` 和 `nextCursor`。同一协作单中的其他私聊保持隔离 |
 | `message.send` | `to`、`text`、`clientRequestId` | 需要收发权限。目标可为联系人或已加入的 `#房间名` |
 | `task.create` | 同上，另需 `capability` | 需要收发权限。只支持一个联系人，接收方独立检查任务能力 |
 
 查询联系人时使用完整地址，如 `west/bot`。查询房间时给快照中的房间名加上 `#`。分页默认 25 条，最多 50 条。节点可为满足字节限制缩小单页。回复追问时，在 `message.send` 中携带原 `threadId`、`caseId` 和指向问题事件的 `replyTo`。
+
+**会话选择**　快照未声明 `threads` 时，客户端继续使用合并时间线。支持该能力时，单聊使用 `thread.list` 列出旧会话，发送消息和任务时携带选定的 `threadId`。新建时生成符合 [ID 格式](../../common/v1/types.json) 的随机编号，例如 UUID，首条发送前无需发起网络请求。重试沿用原请求编号和会话编号。单聊未指定会话或引用时，Node 0.10.0 默认继续最近活动的会话。两端只需交换 Link 编号。
 
 ```json
 {"jsonrpc":"2.0","id":"m1","method":"message.send","params":{"to":"beta/bot","text":"请核对当前构建版本","clientRequestId":"r-001"}}
@@ -119,7 +122,7 @@ sequenceDiagram
 
 ### 节点管理
 
-管理员的 `sync.snapshot` 和 `events.subscribe` 额外返回 `admin`，包括 `identities`、`membership`、`pairing` 和 `devices`。快照不包含 Hub 令牌、MCP 令牌、设备私钥、一次性邀请码或网页所有者凭据。管理员在 `message.list`、`message.send`、`case.get` 和 `task.create` 中可以用 `asIdentity` 指定本机身份名称。省略时使用绑定的默认收件箱。旧绑定指定其他身份会被拒绝。
+管理员的 `sync.snapshot` 和 `events.subscribe` 额外返回 `admin`，包括 `identities`、`membership`、`pairing` 和 `devices`。快照不包含 Hub 令牌、MCP 令牌、设备私钥、一次性邀请码或网页所有者凭据。管理员在 `thread.list`、`message.list`、`message.send`、`case.get` 和 `task.create` 中可以用 `asIdentity` 指定本机身份名称。省略时使用绑定的默认收件箱。旧绑定指定其他身份会被拒绝。
 
 `admin.action` 接收 `operation` 和 `data`，外层参数由 [OpenRPC](openrpc.json) 定义，操作字段与 [Node 管理接口](../../../link_node/management.py) 一致。
 

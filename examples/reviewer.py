@@ -32,7 +32,13 @@ async def delegate(server, prompt):
 
             return await review(client, *sys.argv[1:], prompt)
         tools = {t.name for t in (await client.list_tools()).tools}
-        assert tools == {"list_peers", "request_task", "send_message", "read_inbox"}
+        assert tools == {
+            "list_peers",
+            "request_task",
+            "send_message",
+            "read_inbox",
+            "read_evidence",
+        }
         peers = (await client.call_tool("list_peers", {})).structured_content
         assert peers["self"] == "beta/bot" and len(peers["peers"]) == 1
         peer = peers["peers"][0]

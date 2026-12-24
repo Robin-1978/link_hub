@@ -68,6 +68,25 @@ def test_grant_scope_and_revocation(turn):
         node.call(token, "list_peers", {})
 
 
+def test_background_evidence_is_opt_in_and_scoped(turn):
+    node, runner, job = turn
+    r = job["request"]
+    scope = dict(threadId=r["threadId"], caseId=r["caseId"])
+    node.store.send("lab/a", "lab/b", "ok", "evidence", **scope)
+    node.store.send("lab/a", "lab/b", "chat", "message", **scope)
+    node.store.send("lab/b", "lab/a", "outgoing", "evidence", **scope)
+    node.store.send("lab/c", "lab/b", "other", "evidence", **scope)
+    node.store.send("lab/a", "lab/b", "other", "evidence", **(scope | {"caseId": "x"}))
+    node.store.send("lab/a", "lab/b", "other", "evidence", **(scope | {"threadId": "x"}))
+    with mcp_servers(node, job, runner, 30):
+        (token,) = node.turns
+        page = node.call(token, "read_evidence", {})
+        assert [e["text"] for e in page["events"]] == ["ok"]
+        assert not node.call(token, "read_evidence", {"cursor": page["nextCursor"]})["events"]
+        with pytest.raises(ValueError):
+            node.call(token, "read_evidence", {"caseId": "x"})
+
+
 def test_correlated_replies_and_no_forwarding_loop(turn):
     node, runner, job = turn
     r = job["request"]

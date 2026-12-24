@@ -43,6 +43,8 @@ class FakeNode implements Channel {
   final methods = <String>[];
   Completer<void>? pause;
   Json? admin;
+  bool threads = false;
+  final reads = <Json>[];
   bool writable = true, dropReceipt = false;
   String self = 'east/robin';
   int revision = 1;
@@ -67,6 +69,7 @@ class FakeNode implements Channel {
           'self': self,
           'human': true,
           'writable': writable,
+          'threads': threads,
           'admin': ?admin,
           'rooms': ['team'],
           'peers': [
@@ -78,7 +81,37 @@ class FakeNode implements Channel {
             },
           ],
         };
+      case Wire.threadList:
+        return {
+          'threads': [
+            for (final id in ['th1', 'previous'])
+              <String, dynamic>{
+                'threadId': id,
+                'title': id == 'th1' ? '当前主题' : '以前的讨论',
+                'updatedAt': 1700000000,
+                'count': 1,
+              },
+          ],
+          'nextBefore': null,
+        };
       case Wire.messageList:
+        reads.add(params);
+        if (params['threadId'] == 'previous') {
+          return {
+            'events': [
+              {
+                ...question,
+                'threadId': 'previous',
+                'eventId': 'other',
+                'text': '之前的消息',
+              },
+            ],
+            'nextBefore': null,
+          };
+        }
+        if (params['threadId'] != null && params['threadId'] != 'th1') {
+          return {'events': [], 'nextBefore': null};
+        }
         if (params['peer'] != 'west/bot') {
           return {'events': [], 'nextBefore': null};
         }
@@ -375,6 +408,54 @@ void main() {
     expect(find.text('查看绑定信息'), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'select, continue, and start a thread without changing the inbox',
+    (tester) async {
+      final fake = FakeNode()..threads = true;
+      final session = createSession(fake);
+      await session.start();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: linkTheme(),
+          home: Conversation(session: session, peer: peer, focus: question),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(fake.reads.last['threadId'], 'th1');
+      expect(find.byTooltip('取消回复'), findsOneWidget);
+      await tester.tap(find.byTooltip('切换会话'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('以前的讨论'));
+      await tester.pumpAndSettle();
+      expect(find.text('之前的消息'), findsOneWidget);
+      expect(find.text('追问 1'), findsNothing);
+      expect(find.byTooltip('取消回复'), findsNothing);
+      await tester.enterText(find.byType(TextField), 'continue');
+      await tester.tap(find.byTooltip('发送'));
+      await tester.pumpAndSettle();
+      expect(fake.writes.single['threadId'], 'previous');
+      expect(fake.writes.single.containsKey('replyTo'), isFalse);
+      await tester.tap(find.byTooltip('切换会话'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('新建会话'));
+      await tester.pumpAndSettle();
+      expect(fake.writes.length, 1);
+      expect(find.text('之前的消息'), findsNothing);
+      final fresh = fake.reads.last['threadId'];
+      expect(fresh, startsWith('t-'));
+      await tester.tap(find.byTooltip('发起任务'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, 'review');
+      await tester.enterText(find.byType(TextField).last, 'new job');
+      await tester.tap(find.byTooltip('提交任务'));
+      await tester.pumpAndSettle();
+      expect(fake.writes.last['threadId'], fresh);
+      expect(fake.writes.last.containsKey('caseId'), isFalse);
+      expect(session.history[peer]!.events.single['threadId'], 'th1');
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('conversation uses same identity for an answer and a task', (
     tester,

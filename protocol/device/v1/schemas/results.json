@@ -2,6 +2,29 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "History, case and submission results",
   "definitions": {
+    "Threads": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["threads", "nextBefore"],
+      "properties": {
+        "threads": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["threadId", "title", "updatedAt", "count"],
+            "properties": {
+              "threadId": {"$ref": "../../../common/v1/types.json#/definitions/ID"},
+              "title": {"type": "string", "maxLength": 80},
+              "updatedAt": {"type": "integer", "minimum": 0},
+              "count": {"type": "integer", "minimum": 1}
+            }
+          }
+        },
+        "nextBefore": {"anyOf": [{"type": "integer", "minimum": 1}, {"type": "null"}]}
+      }
+    },
     "History": {
       "type": "object",
       "additionalProperties": false,

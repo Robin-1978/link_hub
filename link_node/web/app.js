@@ -5,6 +5,7 @@ if (location.hash) history.replaceState(null, "", "/");
 let snapshot,
   name,
   peer,
+  threadId,
   reply,
   toastTimer,
   dialogKind,
@@ -114,7 +115,9 @@ async function modify(path, data) {
 }
 async function refresh() {
   const stamp = ++serial;
-  const params = name && peer ? "?" + new URLSearchParams({ name, peer }) : "";
+  const params = name && peer
+    ? "?" + new URLSearchParams({ name, peer, ...(threadId && { threadId }) })
+    : "";
   const result = await (await request("state" + params)).json();
   if (stamp !== serial) return;
   snapshot = result;
@@ -123,6 +126,7 @@ async function refresh() {
   $("locked").hidden = true;
   if (!active()) name = (snapshot.identities.find((i) => i.human) || snapshot.identities[0]).name;
   if (!targets().find((p) => p.address === peer)) peer = null;
+  threadId = peer ? result.threadId : null;
   const membership = snapshot.membership;
   $("node").textContent = snapshot.nodeId + (membership.number ? " · " + membership.number : "");
   $("hub-state").textContent = !snapshot.hub ? "仅本机" : membership.online ? "Hub 在线" : "识别号服务未连接";
@@ -220,6 +224,7 @@ async function select(identity, target) {
   if (name === identity && peer === target) return;
   name = identity;
   peer = target;
+  threadId = null;
   lastMessages = null;
   $("query").value = "";
   $("text").value = "";
@@ -227,6 +232,51 @@ async function select(identity, target) {
   $("mode").value = "message";
   setReply(null);
   await refresh();
+}
+async function showThreads() {
+  openDialog("threads", "与 " + peer + " 的会话");
+  const target = peer, identity = name;
+  const list = el("div");
+  $("content").append(list);
+  const current = () => list.isConnected && target === peer && identity === name;
+  async function choose(id) {
+    if (!current()) return;
+    if (id === threadId) return closeDialog();
+    if ($("submit").disabled || $("text").value.trim())
+      return report("请先发送或清空当前草稿");
+    threadId = id;
+    $("mode").value = "message";
+    $("skill").value = "";
+    setReply(null);
+    lastMessages = null;
+    $("messages").replaceChildren();
+    await refresh();
+    closeDialog();
+    $("text").focus();
+  }
+  async function page(before) {
+    const params = new URLSearchParams({ name, peer });
+    if (before) params.set("before", before);
+    const data = await (await request("threads?" + params)).json();
+    if (!current()) return;
+    for (const t of data.threads) {
+      const selected = t.threadId === threadId;
+      const b = button(t.title, () => choose(t.threadId), "thread" + (selected ? " selected" : ""));
+      const time = new Date(t.updatedAt * 1000).toLocaleString("zh-CN");
+      b.append(el("small", (selected ? "当前 · " : "") + time + " · " + t.count + " 条 · #" + t.threadId.slice(0, 8)));
+      b.title = t.threadId;
+      list.append(b);
+    }
+    if (data.nextBefore) {
+      const more = button("更早的会话", async () => {
+        await page(data.nextBefore);
+        more.remove();
+      });
+      list.append(more);
+    } else if (!list.childElementCount) explain("发送第一条消息或任务后，会话将出现在这里。");
+  }
+  action("新建会话", () => choose(crypto.randomUUID()));
+  await page();
 }
 function setReply(e) {
   reply = e;
@@ -286,11 +336,17 @@ function renderChat() {
   }
   const contact = targets().find((p) => p.address === peer);
   $("peer-name").textContent = peer;
-  $("path").textContent = route[contact.path] || "多人房间";
-  $("permissions").hidden = peer.startsWith("#");
+  const room = peer.startsWith("#");
+  const topic = threadId && snapshot.messages?.length ? "#" + threadId.slice(0, 8) : "新会话";
+  $("path").textContent = room ? "多人房间" : route[contact.path] + " · " + topic;
+  $("path").title = threadId || "";
+  const elsewhere = snapshot.latestThreadId && snapshot.latestThreadId !== threadId;
+  $("threads").classList.toggle("elsewhere", !!elsewhere);
+  $("threads").title = elsewhere ? "最新活动在其他会话" : "查看或新建会话";
+  $("threads").hidden = $("permissions").hidden = room;
   $("sender").textContent = "以 " + active().self + " 发送";
   const list = snapshot.messages || [];
-  const version = JSON.stringify([name, peer, list]);
+  const version = JSON.stringify([name, peer, threadId, list]);
   if (version === lastMessages) return;
   const box = $("messages");
   const bottom = !lastMessages || box.scrollHeight - box.scrollTop - box.clientHeight < 72;
@@ -663,14 +719,16 @@ $("composer").onsubmit = async (ev) => {
   }
   if (reply)
     Object.assign(data, { replyTo: reply.eventId, threadId: reply.threadId, caseId: reply.caseId });
-  else if (snapshot.messages?.length && !data.capability) {
+  else if (threadId) data.threadId = threadId;
+  else if (peer.startsWith("#") && snapshot.messages?.length) {
     const last = snapshot.messages.at(-1);
     if (!last.caseId) data.threadId = last.threadId;
   }
   $("submit").disabled = true;
   try {
-    await request("send", data);
+    const sent = await (await request("send", data)).json();
     if (peer === to && name === from) {
+      if (!to.startsWith("#")) threadId = sent.threadId;
       if ($("text").value.trim() === text) $("text").value = "";
       $("mode").value = "message";
       $("skill").value = "";
@@ -698,6 +756,7 @@ $("clear").onclick = () => setReply(null);
 $("network-info").onclick = network;
 $("device-info").onclick = renderDevices;
 $("permissions").onclick = permissions;
+$("threads").onclick = () => showThreads().catch((e) => report(e.message));
 $("query").oninput = renderContacts;
 $("add").onclick = addIdentity;
 $("local-chat").onclick = localChat;

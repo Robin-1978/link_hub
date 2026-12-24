@@ -58,7 +58,17 @@ class Console:
 
     async def state(self, request):
         return web.json_response(
-            self.management.owner_snapshot(request.query.get("name"), request.query.get("peer"))
+            self.management.owner_snapshot(
+                request.query.get("name"), request.query.get("peer"), request.query.get("threadId")
+            )
+        )
+
+    async def threads(self, request):
+        before = request.query.get("before")
+        return web.json_response(
+            self.management.threads(
+                request.query["name"], request.query["peer"], before=int(before) if before else None
+            )
         )
 
     async def changes(self, request):
@@ -105,6 +115,7 @@ class Console:
         for path in ["/", "/app.js", "/app.css"]:
             app.router.add_get(path, self.asset)
         app.router.add_get("/api/state", self.state)
+        app.router.add_get("/api/threads", self.threads)
         app.router.add_get("/api/events", self.changes, allow_head=False)
         app.router.add_post("/api/{operation}", self.action)
         runner = web.AppRunner(app, access_log=None, shutdown_timeout=1, handler_cancellation=True)

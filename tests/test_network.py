@@ -116,10 +116,10 @@ async def test_duplex_encryption_and_relay_restart(homes):
                     "east/user", "west/user", "denied", "request_task", capability="deploy"
                 )
                 await until(lambda: not east.pending("west"))
-                assert (
-                    east.read("east/user", threadId=bad["threadId"])["events"][0]["delivery"]
-                    == "rejected"
-                )
+                timeline = east.read("east/user", threadId=bad["threadId"])["events"]
+                assert [e["delivery"] for e in timeline if e["eventId"] == bad["eventId"]] == [
+                    "rejected"
+                ]
                 assert len(west.read("west/user")["events"]) == 2
 
 
@@ -553,9 +553,8 @@ async def test_local_foreground_exit_and_background_handoff():
 from pathlib import Path
 import time
 data = json.load(sys.stdin)
-assert data["checkpoint"] == "checked 1 of 2"
-assert any(e["text"]=="source v2" for e in data["history"])
-assert all(e["text"]!="unrelated" for e in data["history"])
+assert data["checkpoint"] == "checked 1 of 2, source v2"
+assert data["history"] == [] and "unrelated" not in json.dumps(data)
 while not (Path.home() / "resume").exists():
     time.sleep(0.02)
 print(json.dumps({"text":"checked 2 of 2"}))
@@ -587,12 +586,15 @@ print(json.dumps({"text":"checked 2 of 2"}))
                 )
             async with client(home.parent, "lab", agent="reviewer") as ide:
                 claim = await call(ide, "claim_task", taskId=task_id, expectedVersion=1)
+                case = await call(ide, "get_case", caseId=sent["caseId"])
+                (evidence,) = [e["text"] for e in case["events"] if e["kind"] == "evidence"]
+                assert evidence == "source v2"
                 await call(
                     ide,
                     "handoff_task",
                     taskId=task_id,
                     claim=claim["claim"],
-                    checkpoint="checked 1 of 2",
+                    checkpoint=f"checked 1 of 2, {evidence}",
                     background=True,
                 )
             work = home / "work" / "reviewer" / task_id

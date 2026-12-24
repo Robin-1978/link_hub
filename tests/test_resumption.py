@@ -230,14 +230,14 @@ def test_each_question_keeps_its_own_answer(lab):
         lab.store.send(A, B, "notes", "evidence", **scope)
     resumed = lab.store.next_auto(B)
     assert resumed["answerId"] == reply["eventId"]
-    assert lab.store.context(B, req)[-1]["text"] == "text"
+    assert lab.store.answer(B, req, resumed["answerId"])["text"] == "text"
     second = question(resumed)
     for ref in (first, task):
         lab.store.send(A, B, "late", "message", replyTo=ref, **scope)
         assert lab.store.next_auto(B) is None
     lab.store.send(A, B, "right", "message", replyTo=second, **scope)
-    assert lab.store.next_auto(B)
-    assert lab.store.context(B, req)[-1]["text"] == "right"
+    resumed = lab.store.next_auto(B)
+    assert lab.store.answer(B, req, resumed["answerId"])["text"] == "right"
 
 
 def test_takeover_and_expired_claim(lab, monkeypatch):
@@ -275,7 +275,7 @@ async def test_simultaneous_reverse_requests_do_not_hold_both_workers(lab, monke
     lookups = set()
     both_released = asyncio.Event()
 
-    async def invoke(runner, work, payload, *, servers):
+    async def invoke(runner, work, payload, *, servers, session):
         req = payload["request"]
         if req["capability"] == "lookup":
             assert not servers

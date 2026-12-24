@@ -5,6 +5,7 @@ import contextlib
 import json
 import logging
 import os
+import re
 import signal
 import time
 from pathlib import Path
@@ -13,12 +14,13 @@ from .adapters import acp
 from .config import Runner
 from .delegation import mcp_servers
 from .events import Event
+from .sessions import NativeSession
 
 log = logging.getLogger(__name__)
 CHILD_GRACE = 1.0
 
 
-async def invoke(runner: Runner, work: Path, payload, *, servers=None):
+async def invoke(runner: Runner, work: Path, payload, *, servers=None, session=None):
     work.mkdir(parents=True, exist_ok=True, mode=0o700)
     env = {"PATH": os.environ.get("PATH", os.defpath), "HOME": str(work), "LANG": "C.UTF-8"}
     if os.name == "nt":
@@ -33,17 +35,12 @@ async def invoke(runner: Runner, work: Path, payload, *, servers=None):
             env[name] = os.environ[name]
     argv = runner.command()
     if runner.kind == "codex":
-        argv.extend(
-            [
-                "exec",
-                "--json",
-                "--ephemeral",
-                "--sandbox",
-                "read-only",
-                "--skip-git-repo-check",
-                "-",
-            ]
-        )
+        argv.extend(["exec", "--json", "--sandbox", "read-only", "--skip-git-repo-check"])
+        if session and session.id:
+            if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}", session.id):
+                raise ValueError("invalid Codex thread")
+            argv.extend(["resume", session.id])
+        argv.append("-")
     job = None
     if os.name == "nt":
         from .windows import attach_job, gated_command
@@ -74,6 +71,7 @@ async def invoke(runner: Runner, work: Path, payload, *, servers=None):
             if servers:
                 prompt = (
                     "Use the link MCP tools only for authorized collaboration. "
+                    "Call read_evidence only if you need this requester's evidence or proposals. "
                     "If subtasks are present, use their existing results or answer their "
                     "questions. Do not request the same work again. "
                     "Share only necessary task data, never private history or credentials. "
@@ -83,7 +81,7 @@ async def invoke(runner: Runner, work: Path, payload, *, servers=None):
                     "the requested answer, without a progress summary. If no result is available, "
                     "explicitly report the missing evidence.\n" + prompt
                 )
-            return await acp(proc, work, prompt, servers or [])
+            return await acp(proc, work, prompt, servers or [], session)
         proc.stdin.write(((data if runner.kind == "json" else prompt) + "\n").encode())
         await proc.stdin.drain()
         proc.stdin.close()
@@ -95,6 +93,8 @@ async def invoke(runner: Runner, work: Path, payload, *, servers=None):
                 if result is not None:
                     raise ValueError("expected one result")
                 result = event
+            elif event["type"] == "thread.started" and session:
+                session.remember(event["thread_id"])
             elif event["type"] == "item.completed" and event["item"]["type"] == "agent_message":
                 result = {"text": event["item"]["text"]}
             elif event["type"] == "turn.completed":
@@ -117,7 +117,7 @@ async def invoke(runner: Runner, work: Path, payload, *, servers=None):
         await proc.wait()
 
 
-async def run_turn(node, job, runner, work, data, timeout):
+async def run_turn(node, job, runner, work, data, timeout, session=None):
     """Give quick replies a chance, then let the node wait without holding a process."""
     requested = asyncio.Event()
 
@@ -149,7 +149,7 @@ async def run_turn(node, job, runner, work, data, timeout):
                 }
                 for child in children
             ]
-        run = asyncio.create_task(invoke(runner, work, data, servers=servers))
+        run = asyncio.create_task(invoke(runner, work, data, servers=servers, session=session))
         node.running[job["taskId"]] = run
         tasks = [run]
         if servers:
@@ -191,18 +191,27 @@ async def worker(node, name, runner):
             continue
         task_id = job["taskId"]
         req = job["request"]
-        data = {
-            "request": req,
-            "checkpoint": job["checkpoint"],
-            "history": node.store.context(owner, req),
-        }
-        if job["answerId"]:
-            data["answerId"] = job["answerId"]
-        work = node.home / "work" / name / task_id
         try:
+            data = {"request": req, "checkpoint": job["checkpoint"]}
+            if job["answerId"]:
+                data["answerId"] = job["answerId"]
+                data["answer"] = node.store.answer(owner, req, job["answerId"])
+            session = None
+            if runner.kind == "json":
+                # Keep the original JSON adapter shape for question/answer scripts.
+                data["history"] = [data["answer"]] if "answer" in data else []
+                work = node.home / "work" / name / task_id
+            else:
+                session = NativeSession(node, req)
+                work = session.work
             timeout = min(runner.timeout, req["expiresAt"] - time.time())
-            outcome = await run_turn(node, job, runner, work, data, timeout)
+            outcome = await run_turn(node, job, runner, work, data, timeout, session)
             if outcome is None and node.store.task(owner, task_id)["version"] != job["version"]:
+                if session and node.store.task(owner, task_id)["status"] in {
+                    "waiting_children",
+                    "ready",
+                }:
+                    session.save()
                 continue
             if not isinstance(outcome, dict) or set(outcome) not in ({"text"}, {"question"}):
                 raise ValueError("expected text or question")
@@ -218,6 +227,8 @@ async def worker(node, name, runner):
                 status="waiting" if question else "completed",
                 background=question,
             )
+            if session:
+                session.save()
         except asyncio.CancelledError:
             if node.store.task(owner, task_id)["status"] != "canceled":
                 raise

@@ -19,6 +19,7 @@ INVALID_EVENT = {'code': -32602, 'message': 'invalid or unauthorized event'}
 DEVICE_BIND = 'device.bind'
 SYNC_SNAPSHOT = 'sync.snapshot'
 EVENTS_SUBSCRIBE = 'events.subscribe'
+THREAD_LIST = 'thread.list'
 MESSAGE_LIST = 'message.list'
 CASE_GET = 'case.get'
 MESSAGE_SEND = 'message.send'
@@ -73,9 +74,17 @@ class DeviceBind(Model):
     certificate: Annotated[str, Field(max_length=8192)]
 
 
+class ThreadList(Model):
+    asIdentity: Name = None
+    peer: Address
+    limit: Annotated[int, Field(ge=1, le=50)] = 25
+    before: Annotated[int, Field(ge=1, le=9223372036854775807)] | None = None
+
+
 class MessageList(Model):
     asIdentity: Name = None
     peer: Address | Room
+    threadId: ID = None
     limit: Annotated[int, Field(ge=1, le=50)] = 25
     before: Annotated[int, Field(ge=1, le=9223372036854775807)] | None = None
 

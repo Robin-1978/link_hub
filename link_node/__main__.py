@@ -77,6 +77,8 @@ class Node:
                 ],
                 "rooms": [room for room, roster in cfg.rooms.items() if owner in roster],
             }
+        if method == "list_threads":
+            return store.threads(owner, **params)
         if method == "send_message":
             if params.get("kind", "message") not in {"message", "evidence", "question", "proposal"}:
                 raise ValueError("invalid message kind")

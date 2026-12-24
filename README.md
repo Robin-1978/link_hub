@@ -7,9 +7,9 @@
 | 组件 | 当前版本 | 在哪里运行 | 主要职责 |
 |---|---|---|---|
 | [link_hub](link_hub/__main__.py) | 0.4.0 | 双方可达的中转机 | 核对接入凭据、匹配节点或设备通道、转发密文 |
-| [link_node](link_node/__main__.py) | 0.9.0 | 每台参与机器 | 本地用户和 Agent、设备授权、消息、任务与运行器 |
-| [link_mcp](link_mcp/__main__.py) | 0.5.0 | 由 IDE 或 ACP 运行器启动 | 通过本机通道提供工具，前台 10 个，后台按任务授权 4 个 |
-| [link_app](link_app/README.md) | [0.0.1](https://github.com/Robin-1978/link_hub/releases/tag/link-app-v0.0.1) | Android 10 及以上 | 扫码绑定、管理节点、切换身份、参与会话与处理任务 |
+| [link_node](link_node/__main__.py) | 0.10.0 | 每台参与机器 | 本地用户和 Agent、设备授权、会话、任务与运行器 |
+| [link_mcp](link_mcp/__main__.py) | 0.6.0 | 由 IDE 或 ACP 运行器启动 | 通过本机通道提供工具，前台 11 个，后台按任务授权 5 个 |
+| [link_app](link_app/README.md) | [0.0.2](https://github.com/Robin-1978/link_hub/releases/tag/link-app-v0.0.2) | Android 10 及以上 | 扫码绑定、管理节点、切换身份与会话、处理任务 |
 
 **节点之间**默认通过自建 Hub 建连，双方可选 WebRTC 直连。直连中断或节点重启后，优先重试上次验证的 UDP 路径。**个人设备**通过 Hub 访问绑定的节点，当前只走中继。两条路径都在通信端点间建立独立的 TLS 会话。Hub 可观察路由、连接时间和流量大小。
 
@@ -99,7 +99,7 @@ if (-not (Test-Path -LiteralPath $nodeHome)) {
 
 将输出中的 `mcp.servers.link` 合并到对应项目根目录的 `opencode.json` 或 `opencode.jsonc`，保留已有配置。只在本机保存这些路径，勿把含令牌的 `mcp-*.json` 复制进项目。分别在两个项目目录运行 `opencode mcp list`。首次加载可能暂时显示空列表或 `pending`，等几秒在同一服务上重查。看到 `link connected` 后，让每个项目中的 OpenCode 调用 `link` 的 `list_peers`，确认 `self` 符合上表。
 
-共享 Link 身份只共享该身份的协作记录。OpenCode 的项目文件、私有会话和工作目录仍由各项目管理。后台 ACP 运行器默认在每个任务的独立目录运行，不会根据消息自动切换到某个项目或部署代码。
+共享 Link 身份的项目可见同一份协作记录。需要隔离项目时，给每个项目配置独立的 Link 身份和运行器。后台 ACP 运行器按会话和授权范围分配工作目录，不会根据消息自动切换到某个项目或部署代码。
 
 ### 长期运行本机控制台
 
@@ -317,6 +317,21 @@ python examples/demo.py --reconnect --acp
 - **旧路径不可用**时，经 Hub 恢复收发，在后台重新协商 WebRTC。业务事件按原编号补发和去重。地址变化或 NAT 映射失效都可能触发回退。当前未接入 TURN。详见[选路与断线恢复](docs/connectivity.md#选路与断线恢复)。
 - 用 `list_peers` 的 `path` 核对实际路径。`direct` 表示直连，`relay` 表示 Hub 转发，`local` 表示同一节点，`offline` 表示当前未连接。单看 `connected` 无法区分直连和中继。
 
+## 选择会话和接续上下文
+
+在 App 或本机网页中选中身份和联系人，打开「切换会话」。可以返回旧话题，也可以点「新建会话」。发出第一条消息或任务后，双方的节点各自保存记录。标题取自首条记录，短编号来自同一个 `threadId` 的前 8 位。切换按钮上的圆点表示最近活动在另一条会话。多人房间仍按房间查看。
+
+| 你想做什么 | Link 的行为 |
+|---|---|
+| 接着上次聊 | 打开联系人时默认显示最近活动的单聊。发送和委托时沿用选中的 `threadId`。每项新委托默认生成独立的 `caseId` |
+| 从头开始 | 发起端生成新的 `threadId`，接收端从首条事件取得它。已授权的联系人无需重新配对。旧会话和任务保留 |
+| 在 IDE 指定会话 | 用前台 MCP 的 `list_threads(peer)` 查询，给 `send_message` 或 `request_task` 传入完整 `threadId`。省略时默认继续最近的单聊。新开时单独传 `newThread=true` |
+| 查看旧证据 | 前台按需调用 `sync_session` 或 `get_case`。启用任务级 MCP 的后台 ACP 可用 `read_evidence` 读取该请求者在当前会话、当前协作单中发送的证据和方案 |
+
+**模型上下文由各自的 Agent 管理。** Node 保存消息、任务和回执。普通消息不启动模型。授权任务首次运行时，执行节点将 Link 会话与本机原生会话关联。下次同一身份、联系人、会话、任务能力及委托来源的任务可沿用该关联。原生编号保存在执行端的 SQLite 中，Hub、对方和 App 都不需要它。前台仅使用 MCP 时，IDE 自己选择原生会话，Node 无法切换 IDE 窗口。
+
+更换运行器配置、登录环境变量或联系人授权会使原映射失效。历史记录仍可查看。升级前的会话从下一次授权任务起建立原生关联。恢复报错时任务进入 `blocked`，请核查已产生的效果后再决定是否新开。原生会话的历史存储、压缩和模型计费由运行器决定。
+
 ## 运行器和交接
 
 如需让 Beta 自动处理计数，将其 `agents.bot.runner` 设为以下对象，替换为实际路径。只有联系人获准申请、且在 `auto` 中的能力才允许后台执行。每个 Agent 同时运行一个后台任务。
@@ -337,10 +352,10 @@ python examples/demo.py --reconnect --acp
 | kind | 本机启动方式 | 行为 |
 |---|---|---|
 | `json` | 固定的程序及参数 | 标准输入读取一行 JSON，包含 `request`、`checkpoint`、`history`。标准输出只写一行 `{"text":"结果"}` 或 `{"question":"需要补充什么"}` |
-| `acp` | 例如 `["opencode", "acp"]` | 通过 ACP v1 建立新会话，发送一次提示并收集文本。拒绝权限请求，不提供文件或终端接口 |
-| `codex` | 例如 `["codex"]` | 追加 `exec --json --ephemeral --sandbox read-only --skip-git-repo-check -`，读取本轮完成的消息 |
+| `acp` | 例如 `["opencode", "acp"]` | 首次使用 `session/new`。根据 [ACP 能力声明](https://agentclientprotocol.com/protocol/v1/overview)，后续优先 `session/resume`，其次 `session/load`，两者都不支持时每轮新建。忽略加载时的回放，拒绝权限请求 |
+| `codex` | 例如 `["codex"]` | 追加 `exec --json --sandbox read-only --skip-git-repo-check -`，记录本机 `thread.started`，后续用 [指定编号恢复](https://developers.openai.com/codex/noninteractive/) 的 `resume <id> -`，不使用 `--last` |
 
-`history` 最多传入同一对端、线程和协作单的最近 8 条私聊事件。后台程序使用独立工作目录和精简环境，按 `passEnv` 显式继承变量。真实模型所需的登录、网络权限和费用由本机配置。运行器输出会发回请求者，启用前应核对能披露的材料。
+后台输入只带当前请求、交接进度及必要的本次回答或子任务结果，不再自动附带最近 8 条历史。JSON 程序保留兼容字段 `history`，默认是空数组，追问恢复时只有唤醒它的那条回答，也可直接读 `answer`。后台程序使用独立工作目录和精简环境，按 `passEnv` 显式继承变量。真实模型所需的登录、网络权限和费用由本机配置。运行器输出会发回请求者，启用前应核对能披露的材料。
 
 **仅登记受信任的本机程序。** 节点不会把远端文本拼成命令。独立工作目录和环境变量过滤没有提供操作系统级隔离，进程仍能使用所属账号的权限。接入有文件、终端或网络工具的程序时，在系统层限制可用资源。当前版本适用于受信环境中的只读任务。
 
@@ -376,17 +391,18 @@ python examples/demo.py --reconnect --acp
 
 转委托会将原请求者地址作为 `origin` 传给下一跳。Gamma 可在 `agents.bot` 设置 `"origins": {"alpha/bot": ["lookup"]}`，同时校验直接联系人和原请求者。该字段由 Beta 声明，Gamma 仍需信任 Beta。仅向可知晓原请求者身份的节点开放此能力。
 
-- 节点在 [ACP 的 session/new](https://agentclientprotocol.com/protocol/v1/session-setup) 中注入名为 `link` 的 stdio MCP 服务。命令行只带本机配置路径，临时令牌绑定本轮任务和版本。结束、取消、超时或节点重启后失效。
-- 后台只提供 `list_peers`、`send_message`、`request_task` 和 `read_inbox`。节点绑定身份、线程和协作单。收件限本轮消息及该父任务已授权的子任务回复。子任务的 `replyTo` 为父任务编号。
+- 节点在 [ACP 会话创建或恢复](https://agentclientprotocol.com/protocol/v1/session-setup) 时传入名为 `link` 的 stdio MCP 服务。每轮都会重新授权。命令行只带本机配置路径，临时令牌绑定本轮任务和版本。结束、取消、超时或节点重启后失效。
+- 后台只提供 `list_peers`、`send_message`、`request_task`、`read_inbox` 和 `read_evidence`。节点绑定身份、线程和协作单。收件限本轮消息及该父任务已授权的子任务回复。子任务的 `replyTo` 为父任务编号。
 - 子任务约一秒内未返回时，节点会将父任务保存为 `waiting_children` 并释放运行器。收到依赖的回复后，节点复查授权并启动新一轮，输入中的 `subtasks` 提供已有证据。收到追问时用 `send_message` 回复，`replyTo` 指向追问编号。
 - 每个父任务最多外发 8 次，每个联系人最多委托一次。当前只允许一层自动转委托，带 `replyTo` 的任务不会再注入 MCP。取消父任务会停止补发，已经送达的子任务独立执行。
-- [OpenCode ACP](https://opencode.ai/docs/cli/acp/) 等运行器还需要自己的模型配置和工具权限。节点默认给每个任务独立的 HOME，通常不会继承个人登录态。后台令牌约束来自 MCP 的调用，宿主进程本身仍需系统隔离。
+- [OpenCode ACP](https://opencode.ai/docs/cli/acp/) 等运行器还需要自己的模型配置和工具权限。节点默认给每个原生会话独立的 HOME，通常不会继承个人登录态。后台令牌约束来自 MCP 的调用，宿主进程本身仍需系统隔离。
 
 ### 工具与任务状态
 
 | 工具 | 约定 |
 |---|---|
 | `list_peers` | 查看自己的身份、联系人、允许对方申请的能力、连接状态和房间 |
+| `list_threads` | 列出与指定联系人的单聊会话，按最近活动排序，用 `nextBefore` 翻页 |
 | `send_message` | 向地址或房间发送 `message`、`question`、`evidence`、`proposal`，正文最多 8192 个字符 |
 | `request_task` | 向一个地址委托一项能力。返回的 `eventId` 是任务编号，`threadId` 标识会话，`caseId` 可关联多次委托。前台重试同一请求时复用可选的 `clientRequestId`。有效期默认 3600 秒，最长 7 天 |
 | `read_inbox`、`sync_session`、`get_case` | 分别读取收件箱、会话和协作单。每个客户端保存自己的 `nextCursor`，从游标 0 重读可刷新已有事件的状态 |

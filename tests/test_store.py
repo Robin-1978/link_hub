@@ -35,6 +35,36 @@ def task(db):
     ]
 
 
+def test_thread_selection_retries_and_history_scope(local):
+    a, b = "lab/one", "lab/two"
+    first = local.send(a, b, "one", "request_task", capability="check")
+    again = local.send(a, b, "two", "request_task", capability="check")
+    assert again["threadId"] == first["threadId"] and again["caseId"] != first["caseId"]
+    new = local.send(a, b, "three", "message", newThread=True, clientRequestId="new")
+    assert new["threadId"] != first["threadId"]
+    with pytest.raises(ValueError):
+        local.send(a, b, "ambiguous", "message", newThread=True, replyTo=first["eventId"])
+    reply = local.send(b, a, "four", "message", replyTo=first["eventId"])
+    assert reply["threadId"] == first["threadId"] and reply["caseId"] == first["caseId"]
+    assert local.send(a, b, "three", "message", newThread=True, clientRequestId="new") == new
+    local.send(a, "lab/three", "other contact", "message", threadId=first["threadId"])
+    local.send(a, "#team", "room", "message", threadId=first["threadId"])
+    for owner, peer in [(a, b), (b, a)]:
+        page = local.threads(owner, peer, limit=1)
+        (item,) = page["threads"]
+        assert item["threadId"] == first["threadId"] and item["title"] == "one"
+        assert item["count"] == 3
+        older = local.threads(owner, peer, before=page["nextBefore"])
+        assert older["nextBefore"] is None and older["threads"][0]["title"] == "three"
+        page = local.history(owner, peer, 2, threadId=first["threadId"])
+        assert [e["text"] for e in page["events"]] == ["two", "four"]
+        page = local.history(owner, peer, 2, page["nextBefore"], first["threadId"])
+        assert [e["text"] for e in page["events"]] == ["one"]
+    del local.cfg.agents["one"].contacts[b]
+    with pytest.raises(ValueError):
+        local.threads(a, b)
+
+
 def test_ownership_handoff_and_stale_claim(local):
     t = task(local)
     with pytest.raises(ValueError):

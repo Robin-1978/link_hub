@@ -152,6 +152,18 @@ async def test_agent_to_android_and_back(tmp_path):
                     assert reply["text"] == "read-only" and reply["sender"] == "east/owner"
                     assert reply["replyTo"] == question["eventId"]
                     assert reply["threadId"] == question["threadId"]
+                    await tap("切换会话")
+                    await tap("新建会话")
+                    await type_text("Second")
+                    await tap("发送")
+                    await devices.wait(lambda: len(node.store.read("east/bot")["events"]) == 2, 10)
+                    threads = await call(agent, "list_threads", peer="east/owner")
+                    second, first = threads["threads"]
+                    assert second["threadId"] != first["threadId"] == question["threadId"]
+                    assert second["title"] == "Second" and first["count"] == 2
+                    await tap("切换会话")
+                    await tap("Check logs?")
+                    await visible("read-only")
                     await adb("shell", "am", "force-stop", PACKAGE)
                     await devices.wait(lambda: not node.devices.online, 10)
                     await call(

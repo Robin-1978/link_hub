@@ -62,8 +62,14 @@ Future<void> main(List<String> args) async {
   }
   final reconnected = await attach();
   try {
+    final threads = await reconnected.call(Wire.threadList, {
+      'peer': 'east/bot',
+    });
+    final thread = threads['threads'].single;
+    if (thread['count'] != 2) throw StateError('thread continuation');
     final history = await reconnected.call(Wire.messageList, {
       'peer': 'east/bot',
+      'threadId': thread['threadId'],
     });
     stdout.writeln(
       jsonEncode(history['events'].map((v) => v['kind']).toList()),

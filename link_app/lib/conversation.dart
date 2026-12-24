@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'identity.dart';
 import 'session.dart';
+import 'threads.dart';
 import 'ui.dart';
 import 'wire.dart';
 
@@ -42,11 +43,30 @@ class _ConversationState extends State<Conversation> {
   final keyboard = FocusNode();
   bool task = false, sending = false, loading = false;
   Json? reply;
+  String? threadId;
+  History? thread;
+  late final String identity = node.address;
+  bool get member =>
+      node.address == identity && node.conversations.contains(peer);
+  int revision = -1, generation = 0;
+  bool get threaded => node.supportsThreads && !peer.startsWith('#');
 
   @override
   void initState() {
     super.initState();
     final event = widget.focus;
+    if (threaded) {
+      threadId =
+          node.outstanding(peer)?['threadId'] ??
+          event?['threadId'] ??
+          node.history[peer]?.events.lastOrNull?['threadId'];
+      final visible = node.history[peer]?.events.where(
+        (e) => e['threadId'] == threadId,
+      );
+      thread = History(visible?.toList() ?? [], null);
+    }
+    node.addListener(changed);
+    changed();
     if (event != null && event['kind'] == 'question' && node.canSend) {
       reply = event;
     } else if (event?['caseId'] case final String id) {
@@ -58,10 +78,68 @@ class _ConversationState extends State<Conversation> {
 
   @override
   void dispose() {
+    node.removeListener(changed);
     message.dispose();
     skill.dispose();
     keyboard.dispose();
     super.dispose();
+  }
+
+  // Keep the home inbox across all threads. Only the open conversation loads
+  // its own history, with an independent cursor and protection from late pages.
+  void changed() {
+    if (!member) {
+      generation++;
+      thread = null;
+      threadId = null;
+      reply = null;
+      return;
+    }
+    if (!threaded || !node.online || node.revision == revision) return;
+    revision = node.revision;
+    threadId ??= node.history[peer]?.events.lastOrNull?['threadId'];
+    if (threadId != null) {
+      unawaited(loadThread());
+    }
+  }
+
+  Future<void> loadThread({bool older = false}) async {
+    final ticket = ++generation;
+    try {
+      final page = await node.readThread(
+        peer,
+        threadId!,
+        before: older ? thread?.before : null,
+      );
+      if (!mounted || ticket != generation) return;
+      setState(() {
+        thread = older ? thread!.prepend(page) : page.refreshed(thread);
+      });
+    } catch (e) {
+      if (mounted && ticket == generation) {
+        setState(() => thread ??= History([], null));
+        notice(context, e);
+      }
+    }
+  }
+
+  Future<void> chooseThread() async {
+    if (message.text.trim().isNotEmpty) return notice(context, '请先发送或清空当前草稿');
+    final id = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => ThreadPicker(node, peer, threadId),
+    );
+    if (!mounted || !member || id == null || id == threadId) return;
+    setState(() {
+      threadId = id;
+      thread = null;
+      reply = null;
+      task = false;
+      skill.clear();
+    });
+    await loadThread();
   }
 
   Future<void> showCase(String id) async {
@@ -72,6 +150,11 @@ class _ConversationState extends State<Conversation> {
   }
 
   void answer(Json event) {
+    if (threaded && event['threadId'] != threadId) {
+      threadId = event['threadId'];
+      thread = null;
+      unawaited(loadThread());
+    }
     setState(() {
       reply = event;
       task = false;
@@ -128,10 +211,12 @@ class _ConversationState extends State<Conversation> {
       if (retry) {
         await node.retry(peer);
       } else {
+        if (threaded) threadId ??= 't-${randomToken()}';
         await node.send(
           peer,
           message.text.trim(),
           capability: task ? skill.text.trim() : null,
+          threadId: threadId,
           reply: reply,
         );
       }
@@ -150,7 +235,11 @@ class _ConversationState extends State<Conversation> {
   Future<void> more() async {
     setState(() => loading = true);
     try {
-      await node.older(peer);
+      if (threaded) {
+        await loadThread(older: true);
+      } else {
+        await node.older(peer);
+      }
     } catch (e) {
       if (mounted) notice(context, e);
     } finally {
@@ -162,11 +251,18 @@ class _ConversationState extends State<Conversation> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: node,
     builder: (context, _) {
-      final page = node.history[peer];
+      final page = !member
+          ? null
+          : threaded
+          ? thread
+          : node.history[peer];
       final events = page?.events ?? const <Json>[];
-      final member = node.conversations.contains(peer);
+      final latestId = node.history[peer]?.events.lastOrNull?['threadId'];
+      final subject = threadId == null || events.isEmpty
+          ? '新会话'
+          : shortThreadId(threadId!);
       final enabled = node.canSend && member;
-      final pending = node.outstanding(peer);
+      final pending = member ? node.outstanding(peer) : null;
       return Scaffold(
         appBar: AppBar(
           title: Column(
@@ -178,13 +274,27 @@ class _ConversationState extends State<Conversation> {
                 overflow: TextOverflow.ellipsis,
               ),
               Text(
-                '以 ${node.address} 的身份',
+                threaded
+                    ? '${node.address} · $subject'
+                    : '以 ${node.address} 的身份',
                 style: const TextStyle(fontSize: 12, color: muted),
+                maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
             ],
           ),
           actions: [
+            if (threaded)
+              IconButton(
+                onPressed: node.online && member && !sending && pending == null
+                    ? chooseThread
+                    : null,
+                icon: Badge(
+                  isLabelVisible: latestId != null && latestId != threadId,
+                  child: const Icon(Icons.forum_outlined),
+                ),
+                tooltip: '切换会话',
+              ),
             IconButton(
               onPressed: node.connecting ? null : node.refresh,
               icon: const Icon(Icons.refresh),
@@ -211,7 +321,9 @@ class _ConversationState extends State<Conversation> {
                       ),
                     ),
                   Expanded(
-                    child: events.isEmpty && page?.before == null
+                    child: member && threaded && page == null && node.online
+                        ? const Center(child: CircularProgressIndicator())
+                        : events.isEmpty && page?.before == null
                         ? const Center(
                             child: Hint(
                               Icons.chat_bubble_outline,
@@ -220,6 +332,7 @@ class _ConversationState extends State<Conversation> {
                             ),
                           )
                         : ListView.builder(
+                            key: ValueKey(threadId),
                             reverse: true,
                             keyboardDismissBehavior:
                                 ScrollViewKeyboardDismissBehavior.onDrag,

@@ -26,6 +26,7 @@
     },
     "rooms": {"type": "array", "items": {"$ref": "../../../common/v1/types.json#/definitions/Name"}},
     "writable": {"type": "boolean"},
+    "threads": {"type": "boolean"},
     "admin": {
       "type": "object",
       "required": ["identities", "membership", "pairing", "devices"],

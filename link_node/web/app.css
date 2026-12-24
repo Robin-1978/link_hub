@@ -75,6 +75,12 @@ header {display:flex;align-items:center;justify-content:space-between;gap:10px}
 #chat-view {height:100%}
 #chat-view header {padding:18px 26px;background:white;border-bottom:1px solid var(--line)}
 #chat-view header>div {min-width:0;overflow-wrap:anywhere}
+.chat-tools {display:flex;flex:none;gap:6px}
+.chat-tools button {white-space:nowrap;padding:8px 10px}
+#threads.elsewhere::after {content:"";width:7px;height:7px;border-radius:50%;background:var(--accent)}
+#path {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.thread {width:100%;margin:4px 0;align-items:flex-start;flex-direction:column;gap:3px;text-align:left;overflow-wrap:anywhere}
+.thread.selected {background:var(--mint);border-color:#94d3be}
 #messages {overflow:auto;flex:1;padding:20px clamp(15px,4vw,64px);scrollbar-gutter:stable}
 .message {margin:0 0 20px;display:flex;align-items:flex-start;flex-direction:column;gap:5px}
 .message.mine {align-items:flex-end}

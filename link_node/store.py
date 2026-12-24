@@ -8,6 +8,7 @@ from pathlib import Path
 from .config import Config
 from .database import open_database
 from .events import Event, new_id
+from .sessions import prune_sessions
 
 ON_REQUEST = 1
 HANDOFF = 2
@@ -17,6 +18,7 @@ class Store:
     def __init__(self, path: Path, cfg: Config):
         self.cfg = cfg
         self.db = open_database(path)
+        prune_sessions(self.db, cfg, path.parent)
         self.prune_paths()
         with self.db:
             # A crash can leave effects outside SQLite. Do not silently run the task again.
@@ -172,9 +174,12 @@ class Store:
         clientRequestId=None,
         parent=None,
         origin=None,
+        newThread=False,
     ):
         if not isinstance(to, str):
             raise TypeError("invalid recipient")
+        if type(newThread) is not bool or (newThread and (threadId or caseId or replyTo)):
+            raise ValueError("a new thread cannot be a reply or reuse an existing case")
         room = to[1:] if to.startswith("#") else None
         targets = [to]
         if room is not None:
@@ -212,6 +217,21 @@ class Store:
                     "caseId": prev.caseId,
                     "recipients": [row["peer"] for row in recipients],
                 }
+        if not room and not newThread and threadId is None:
+            sql = """SELECT thread,body FROM events WHERE owner=? AND peer=?
+                     AND json_extract(body,'$.room') IS NULL"""
+            args = [sender, to]
+            if replyTo:
+                sql += " AND id=?"
+                args.append(replyTo)
+            if caseId:
+                sql += " AND json_extract(body,'$.caseId')=?"
+                args.append(caseId)
+            previous = self.db.execute(sql + " ORDER BY seq DESC LIMIT 1", args).fetchone()
+            if previous:
+                threadId = previous["thread"]
+                if replyTo and not caseId:
+                    caseId = json.loads(previous["body"]).get("caseId")
         if kind == "request_task":
             caseId = caseId or new_id()
         ident, thread = new_id(), threadId or new_id()
@@ -327,8 +347,44 @@ class Store:
         """The console requests the latest window including sent messages and receipts."""
         return self.history(owner, conversation, limit)["events"]
 
-    def history(self, owner, conversation, limit, before=None):
-        page = self._events(owner, 0, None, None, limit, conversation, before)
+    def threads(self, owner, peer, limit=25, before=None):
+        """Group the existing direct event log, including pre-upgrade messages."""
+        if peer not in self.cfg.agents[owner.split("/")[1]].contacts:
+            raise ValueError("unknown contact")
+        if (
+            type(limit) is not int
+            or not 1 <= limit <= 50
+            or (before is not None and (type(before) is not int or not 0 < before < 2**63))
+        ):
+            raise ValueError("invalid thread page")
+        rows = self.db.execute(
+            """WITH grouped AS (
+                   SELECT thread,MIN(seq) first,MAX(seq) last,COUNT(*) n FROM events
+                   WHERE owner=? AND peer=? AND json_extract(body,'$.room') IS NULL
+                   GROUP BY thread HAVING (? IS NULL OR MAX(seq) < ?)
+                   ORDER BY last DESC LIMIT ?
+               )
+               SELECT g.thread,g.last,g.n,substr(json_extract(f.body,'$.text'),1,80) title,
+                      json_extract(l.body,'$.createdAt') updated
+               FROM grouped g JOIN events f ON f.seq=g.first JOIN events l ON l.seq=g.last
+               ORDER BY g.last DESC""",
+            (owner, peer, before, before, limit + 1),
+        ).fetchall()
+        return {
+            "threads": [
+                {
+                    "threadId": r["thread"],
+                    "title": r["title"],
+                    "count": r["n"],
+                    "updatedAt": r["updated"],
+                }
+                for r in rows[:limit]
+            ],
+            "nextBefore": rows[limit - 1]["last"] if len(rows) > limit else None,
+        }
+
+    def history(self, owner, conversation, limit, before=None, threadId=None):
+        page = self._events(owner, 0, threadId, None, limit, conversation, before)
         return {"events": page["events"][::-1], "nextBefore": page["nextCursor"] or None}
 
     def _events(self, owner, cursor, threadId, caseId, limit, conversation=None, before=None):
@@ -562,26 +618,36 @@ class Store:
             )
         return {"status": "canceled", "taskId": taskId}
 
-    def context(self, owner, req):
+    def answer(self, owner, req, answer_id):
+        """The exact incoming answer that woke a waiting task, independent of log size."""
+        row = self.db.execute(
+            """SELECT body FROM events WHERE owner=? AND peer=? AND thread=? AND id=?
+               AND state='received' AND json_extract(body,'$.caseId')=?
+               AND json_extract(body,'$.room') IS NULL""",
+            (owner, req["sender"], req["threadId"], answer_id, req["caseId"]),
+        ).fetchone()
+        if not row:
+            raise ValueError("missing task answer")
+        return Event.model_validate_json(row["body"]).model_dump(exclude_none=True)
+
+    def evidence(self, req, cursor=0):
+        """Only evidence explicitly shared by this requester in this task's case."""
+        if type(cursor) is not int or not 0 <= cursor < 2**63:
+            raise ValueError("invalid cursor")
         rows = self.db.execute(
-            """SELECT body FROM events WHERE owner=? AND peer=? AND thread=?
-              AND json_extract(body,'$.caseId') IS ? AND json_extract(body,'$.room') IS NULL
-              ORDER BY seq DESC LIMIT 8""",
-            (owner, req["sender"], req["threadId"], req.get("caseId")),
-        )
-        history = [
-            Event.model_validate_json(r["body"]).model_dump(exclude_none=True) for r in rows
-        ][::-1]
-        task = self.task(owner, req["eventId"])
-        if task["answer"]:
-            # The event that woke us is required input, even outside the history window.
-            row = self.db.execute(
-                "SELECT body FROM events WHERE owner=? AND peer=? AND id=?",
-                (owner, req["sender"], task["answer"]),
-            ).fetchone()
-            answer = Event.model_validate_json(row["body"]).model_dump(exclude_none=True)
-            history = [e for e in history if e["eventId"] != task["answer"]][-7:] + [answer]
-        return history
+            """SELECT seq,body FROM events WHERE owner=? AND peer=? AND thread=? AND seq>?
+               AND state='received' AND json_extract(body,'$.caseId')=?
+               AND json_extract(body,'$.room') IS NULL
+               AND json_extract(body,'$.kind') IN ('evidence','proposal')
+               ORDER BY seq LIMIT 10""",
+            (req["to"], req["sender"], req["threadId"], cursor, req["caseId"]),
+        ).fetchall()
+        return {
+            "events": [
+                Event.model_validate_json(r["body"]).model_dump(exclude_none=True) for r in rows
+            ],
+            "nextCursor": rows[-1]["seq"] if rows else cursor,
+        }
 
     def recover(self, owner, taskId, expectedVersion):
         # Manual reconciliation only. Never retry a possibly completed run at startup.

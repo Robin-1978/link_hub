@@ -9,6 +9,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 
 from .config import Agent, Config
 from .local import save
+from .sessions import prune_sessions
 
 
 def checked_pin(node, peer, pem):
@@ -117,6 +118,7 @@ def update(node, name, address, allowed, *, certificate=None):
     if peer == cfg.nodeId:
         cfg.agents[other].contacts = change.agents[other].contacts
     cfg.direct = change.direct
+    prune_sessions(node.store.db, cfg, node.home)
     if allowed is None:
         node.store.prune_paths()
         with node.store.db as db:

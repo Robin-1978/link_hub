@@ -17,7 +17,7 @@ def adapter_command(adapter, executable=None):
     return command
 
 
-async def acp(proc, cwd, prompt, servers):
+async def acp(proc, cwd, prompt, servers, session=None):
     async def write(obj):
         proc.stdin.write(json.dumps({"jsonrpc": "2.0", **obj}).encode() + b"\n")
         await proc.stdin.drain()
@@ -77,11 +77,30 @@ async def acp(proc, cwd, prompt, servers):
             "version": info.get("version"),
             "authMethods": [m["id"] for m in init.get("authMethods", [])],
         }
-    session = await rpc(2, "session/new", {"cwd": str(cwd), "mcpServers": servers})
+    capabilities = init.get("agentCapabilities") or {}
+    methods = capabilities.get("sessionCapabilities") or {}
+    restore = None
+    if isinstance(methods.get("resume"), dict):
+        restore = "session/resume"
+    elif capabilities.get("loadSession") is True:
+        restore = "session/load"
+    options = {"cwd": str(cwd), "mcpServers": servers}
+    if session and session.id and restore:
+        # session/load can replay old session/update notifications. rpc ignores
+        # them until the prompt. Never retry a failed turn as a new prompt.
+        session_id = session.id
+        await rpc(2, restore, {**options, "sessionId": session_id})
+    else:
+        session_id = (await rpc(2, "session/new", options))["sessionId"]
+        if session:
+            if restore:
+                session.remember(session_id)
+            else:
+                session.id = None
     result = await rpc(
         3,
         "session/prompt",
-        {"sessionId": session["sessionId"], "prompt": [{"type": "text", "text": prompt}]},
+        {"sessionId": session_id, "prompt": [{"type": "text", "text": prompt}]},
     )
     if result["stopReason"] != "end_turn":
         raise ValueError("ACP turn incomplete")

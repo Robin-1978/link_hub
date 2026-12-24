@@ -52,6 +52,10 @@ class Turn:
             }
         if method == "read_inbox":
             return store.replies(owner, r, self.sent, params.get("cursor", 0))
+        if method == "read_evidence":
+            if params.keys() - {"cursor"}:
+                raise ValueError("task scope is fixed")
+            return store.evidence(r, params.get("cursor", 0))
 
         to = params.get("to")
         if to not in self.contacts:

@@ -22,6 +22,16 @@ class History {
       ...events,
     ], older.before);
   }
+
+  History refreshed(History? prior) {
+    if (prior == null || events.isEmpty) return this;
+    final first = prior.events.indexWhere(
+      (e) => e['eventId'] == events.first['eventId'],
+    );
+    return first > 0
+        ? prepend(History(prior.events.take(first).toList(), prior.before))
+        : this;
+  }
 }
 
 class NodeSession extends ChangeNotifier {
@@ -43,6 +53,7 @@ class NodeSession extends ChangeNotifier {
   bool online = false;
   bool connecting = false;
   bool writable = false;
+  bool supportsThreads = false;
   bool get canSend => online && writable;
   List<Json> peers = [];
   List<String> rooms = [];
@@ -135,6 +146,7 @@ class NodeSession extends ChangeNotifier {
       throw const LinkError('节点返回的身份与本机绑定不一致');
     }
     writable = snapshot['writable'] == true && device.endpoint.writable;
+    supportsThreads = snapshot['threads'] == true;
     admin = device.endpoint.admin ? snapshot['admin'] as Json? : null;
     if (device.endpoint.admin && admin == null) {
       throw const LinkError('节点未确认管理员绑定，请检查授权');
@@ -213,22 +225,7 @@ class NodeSession extends ChangeNotifier {
                 await channel.call(Wire.messageList, {..._scope, 'peer': peer}),
               );
               if (_channel != channel || identity != address) return;
-              final prior = history[peer];
-              if (prior == null || page.events.isEmpty) {
-                history[peer] = page;
-              } else {
-                final first = prior.events.indexWhere(
-                  (e) => e['eventId'] == page.events.first['eventId'],
-                );
-                history[peer] = first > 0
-                    ? page.prepend(
-                        History(
-                          prior.events.take(first).toList(),
-                          prior.before,
-                        ),
-                      )
-                    : page;
-              }
+              history[peer] = page.refreshed(history[peer]);
             }),
           );
           if (_channel != channel) return;
@@ -264,15 +261,26 @@ class NodeSession extends ChangeNotifier {
     _notify();
   }
 
-  Future<Json> readCase(String caseId, int cursor) async {
+  Future<Json> listThreads(String peer, {int? before}) =>
+      _read(Wire.threadList, {'peer': peer, 'before': ?before});
+
+  Future<History> readThread(String peer, String id, {int? before}) async =>
+      History.read(
+        await _read(Wire.messageList, {
+          'peer': peer,
+          'threadId': id,
+          'before': ?before,
+        }),
+      );
+
+  Future<Json> readCase(String caseId, int cursor) =>
+      _read(Wire.caseGet, {'caseId': caseId, 'cursor': cursor});
+
+  Future<Json> _read(String method, Json params) async {
     final channel = _channel;
     final identity = address;
     if (channel == null || !online) throw const LinkError('节点离线');
-    final page = await channel.call(Wire.caseGet, {
-      ..._scope,
-      'caseId': caseId,
-      'cursor': cursor,
-    });
+    final page = await channel.call(method, {..._scope, ...params});
     if (channel != _channel || identity != address) {
       throw const LinkError('连接或身份已更换，请重新加载');
     }
@@ -283,6 +291,7 @@ class NodeSession extends ChangeNotifier {
     String peer,
     String text, {
     String? capability,
+    String? threadId,
     Json? reply,
   }) async {
     if (_outstanding.containsKey(peer)) throw const LinkError('请先核对上次提交的结果');
@@ -299,6 +308,7 @@ class NodeSession extends ChangeNotifier {
       'text': text,
       'clientRequestId': 'app-${randomToken()}',
       'capability': ?capability,
+      if (reply == null) 'threadId': ?threadId,
       if (reply != null) ...{
         'replyTo': reply['eventId'],
         'threadId': reply['threadId'],

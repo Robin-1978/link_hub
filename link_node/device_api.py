@@ -67,14 +67,21 @@ class Session:
             if method == rpc.EVENTS_SUBSCRIBE:
                 self.subscribed = True
                 self.previous = version
-            return version[1] | {"writable": bool(self.binding["writable"])}
+            return version[1] | {"writable": bool(self.binding["writable"]), "threads": True}
+        if method == rpc.THREAD_LIST:
+            query = rpc.ThreadList.model_validate(args)
+            return management.threads(
+                self.actor(query.asIdentity), query.peer, query.limit, query.before
+            )
         if method in {rpc.MESSAGE_LIST, rpc.CASE_GET}:
             model = rpc.MessageList if method == rpc.MESSAGE_LIST else rpc.CaseGet
             query = model.model_validate(args)
             name = self.actor(query.asIdentity)
             while True:
                 if isinstance(query, rpc.MessageList):
-                    page = management.history(name, query.peer, query.limit, query.before)
+                    page = management.history(
+                        name, query.peer, query.limit, query.before, query.threadId
+                    )
                 else:
                     page = self.node.store.read(
                         f"{self.node.cfg.nodeId}/{name}", **query.model_dump(exclude={"asIdentity"})

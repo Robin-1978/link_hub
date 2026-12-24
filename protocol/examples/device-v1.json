@@ -99,12 +99,26 @@
         "jsonrpc": "2.0",
         "id": "t1",
         "method": "task.create",
-        "params": {"to": "west/bot", "text": "请复核发布清单", "capability": "review", "clientRequestId": "mobile-2"}
+        "params": {"to": "west/bot", "text": "请复核发布清单", "threadId": "thread-2", "capability": "review", "clientRequestId": "mobile-2"}
       },
       "response": {
         "jsonrpc": "2.0",
         "id": "t1",
         "result": {"eventId": "t-2", "threadId": "thread-2", "caseId": "case-42", "recipients": ["west/bot"]}
+      }
+    },
+    {
+      "request": {"jsonrpc": "2.0", "id": "l1", "method": "thread.list", "params": {"peer": "west/bot"}},
+      "response": {
+        "jsonrpc": "2.0",
+        "id": "l1",
+        "result": {
+          "threads": [
+            {"threadId": "thread-2", "title": "请复核发布清单", "count": 1, "updatedAt": 1800000010},
+            {"threadId": "thread-1", "title": "请核对当前构建版本", "count": 1, "updatedAt": 1800000000}
+          ],
+          "nextBefore": null
+        }
       }
     },
     {
