@@ -19,6 +19,7 @@ INVALID_EVENT = {'code': -32602, 'message': 'invalid or unauthorized event'}
 DEVICE_BIND = 'device.bind'
 SYNC_SNAPSHOT = 'sync.snapshot'
 EVENTS_SUBSCRIBE = 'events.subscribe'
+SYSTEM_SNAPSHOT = 'system.snapshot'
 DEVICE_OFFER = 'device.offer'
 DEVELOPMENT_LIST = 'development.list'
 DEVELOPMENT_FOLDERS = 'development.folders'

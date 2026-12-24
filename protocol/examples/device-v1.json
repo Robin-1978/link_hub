@@ -116,6 +116,28 @@
     {
       "request": {
         "jsonrpc": "2.0",
+        "id": "sys1",
+        "method": "system.snapshot",
+        "params": {}
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": "sys1",
+        "result": {
+          "schema": "linkhub.system.v1",
+          "capturedAt": 1800000000,
+          "platform": "linux",
+          "cpuCount": 8,
+          "load": {"one": 0.12, "five": 0.18, "fifteen": 0.2},
+          "memory": {"totalBytes": 16000000000, "availableBytes": 8000000000, "usedPercent": 50.0},
+          "disk": {"totalBytes": 1000000000000, "freeBytes": 500000000000, "usedPercent": 50.0},
+          "uptimeSeconds": 3600
+        }
+      }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
         "id": "m1",
         "method": "message.send",
         "params": {"to": "west/bot", "text": "请核对当前构建版本", "clientRequestId": "mobile-1"}

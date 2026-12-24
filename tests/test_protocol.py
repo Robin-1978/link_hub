@@ -213,6 +213,7 @@ async def test_device_wire_contract(site, monkeypatch):
             )
             await client.call(channel, "sync.snapshot")
             await client.call(channel, "events.subscribe")
+            await client.call(channel, "system.snapshot")
             await client.call(channel, "development.list", source="b1")
             await client.call(channel, "development.folders", source="b1")
             await client.call(channel, "development.open", source="b1", project="p1", session="n1")

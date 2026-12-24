@@ -59,6 +59,8 @@ class _ConversationState extends State<Conversation> {
   final keyboard = FocusNode();
   final timeline = ScrollController();
   bool sending = false, loading = false;
+  bool checkingHost = false;
+  Json? hostSnapshot;
   Json? reply;
   String? threadId;
   History? thread;
@@ -313,6 +315,91 @@ class _ConversationState extends State<Conversation> {
     }
   }
 
+  Future<void> inspectHost() async {
+    if (checkingHost || node.admin == null || !node.online) return;
+    setState(() => checkingHost = true);
+    try {
+      final result = await node.systemSnapshot();
+      if (mounted) setState(() => hostSnapshot = result);
+    } catch (e) {
+      if (mounted) notice(context, e);
+    } finally {
+      if (mounted) setState(() => checkingHost = false);
+    }
+  }
+
+  String bytes(Object? value) {
+    if (value is! num) return '—';
+    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    var amount = value.toDouble();
+    var index = 0;
+    while (amount >= 1024 && index < units.length - 1) {
+      amount /= 1024;
+      index++;
+    }
+    return '${amount.toStringAsFixed(index == 0 ? 0 : 1)} ${units[index]}';
+  }
+
+  Widget hostCard(Json data) {
+    final memory = data['memory'] as Json?;
+    final disk = data['disk'] as Json? ?? const <String, dynamic>{};
+    final load = data['load'] as Json? ?? const <String, dynamic>{};
+    final items = [
+      ('CPU', '${data['cpuCount'] ?? '—'} 核'),
+      ('负载', load['one'] == null ? '—' : '${load['one']} / 1m'),
+      (
+        '内存',
+        memory == null
+            ? '不可用'
+            : '${memory['usedPercent']}% · ${bytes(memory['availableBytes'])} 可用',
+      ),
+      ('磁盘', '${disk['usedPercent'] ?? '—'}% · ${bytes(disk['freeBytes'])} 可用'),
+    ];
+    return Card(
+      margin: const EdgeInsets.fromLTRB(14, 8, 14, 0),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.monitor_heart_outlined, color: teal, size: 19),
+                const SizedBox(width: 8),
+                const Text(
+                  '本机状态',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+                const Spacer(),
+                Text(
+                  data['platform'] ?? '',
+                  style: const TextStyle(color: muted, fontSize: 12),
+                ),
+                IconButton(
+                  onPressed: checkingHost ? null : inspectHost,
+                  icon: const Icon(Icons.refresh_rounded, size: 18),
+                  tooltip: '刷新状态',
+                  visualDensity: VisualDensity.compact,
+                ),
+              ],
+            ),
+            Wrap(
+              spacing: 18,
+              runSpacing: 6,
+              children: [
+                for (final item in items)
+                  Text(
+                    '${item.$1}  ${item.$2}',
+                    style: const TextStyle(color: muted),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: node,
@@ -394,6 +481,17 @@ class _ConversationState extends State<Conversation> {
               ],
             ),
             actions: [
+              if (node.admin != null)
+                IconButton(
+                  onPressed: checkingHost ? null : inspectHost,
+                  icon: checkingHost
+                      ? const SizedBox.square(
+                          dimension: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.monitor_heart_outlined),
+                  tooltip: '查看本机状态',
+                ),
               IconButton(
                 onPressed: node.connecting ? null : node.refresh,
                 icon: Icon(
@@ -420,6 +518,7 @@ class _ConversationState extends State<Conversation> {
                 constraints: const BoxConstraints(maxWidth: 760),
                 child: Column(
                   children: [
+                    if (hostSnapshot != null) hostCard(hostSnapshot!),
                     if (!enabled)
                       Padding(
                         padding: const EdgeInsets.symmetric(

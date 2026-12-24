@@ -155,6 +155,8 @@ class NodeSession extends ChangeNotifier {
     return _read(Wire.developmentModels, {'share': share}, project: true);
   }
 
+  Future<Json> systemSnapshot() => _read(Wire.systemSnapshot, {});
+
   Future<Json> project(
     String share, {
     String? text,

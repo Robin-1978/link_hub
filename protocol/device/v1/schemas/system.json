@@ -1,0 +1,17 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Node system snapshot",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "capturedAt", "platform", "cpuCount", "load", "disk"],
+  "properties": {
+    "schema": {"const": "linkhub.system.v1"},
+    "capturedAt": {"type": "integer", "minimum": 0},
+    "platform": {"type": "string", "minLength": 1, "maxLength": 32},
+    "cpuCount": {"type": "integer", "minimum": 1},
+    "load": {"type": "object"},
+    "memory": {"anyOf": [{"type": "object"}, {"type": "null"}]},
+    "disk": {"type": "object"},
+    "uptimeSeconds": {"type": "integer", "minimum": 0}
+  }
+}

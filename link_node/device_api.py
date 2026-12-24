@@ -131,6 +131,11 @@ class Session:
             if policy.devices:
                 snapshot["p2p"] = "cloudflare" if policy.stun == DEFAULT_STUN else "host"
             return snapshot
+        if method == rpc.SYSTEM_SNAPSHOT:
+            if not self.admin:
+                raise PermissionError()
+            Model.model_validate(args)
+            return self.node.system_resources()
         if method == rpc.THREAD_LIST:
             query = rpc.ThreadList.model_validate(args)
             return management.threads(

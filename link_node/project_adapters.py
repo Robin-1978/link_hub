@@ -188,7 +188,7 @@ class Codex:
             self._reader_task = asyncio.create_task(self._read_loop())
             await self.rpc(
                 "initialize",
-                clientInfo={"name": "link_node", "title": "Link", "version": "0.15.0"},
+                clientInfo={"name": "link_node", "title": "Link", "version": "0.16.0"},
                 capabilities={"experimentalApi": True},
             )
             await self.ws.send(json.dumps({"method": "initialized"}))

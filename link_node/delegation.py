@@ -122,6 +122,24 @@ class Turn:
         return sent
 
 
+class ChatTurn:
+    """Short-lived local capability scope for an automatic chat reply.
+
+    The chat runner gets one explicitly allowlisted read-only capability.  It
+    cannot address peers, create tasks, or open the host shell.
+    """
+
+    def __init__(self, node):
+        self.node = node
+
+    def call(self, method, params):
+        if params:
+            raise ValueError("chat capability does not accept arguments")
+        if method == "system_resources":
+            return self.node.system_resources()
+        raise ValueError("tool unavailable during chat")
+
+
 @contextmanager
 def mcp_servers(node, job, runner, timeout, on_request=None):
     config = runner.linkMcp
@@ -154,5 +172,41 @@ def mcp_servers(node, job, runner, timeout, on_request=None):
             ]
         finally:
             del node.turns[token]
+    finally:
+        Path(f.name).unlink(missing_ok=True)
+
+
+@contextmanager
+def chat_mcp_servers(node):
+    """Expose the bounded local status capability to a chat runner."""
+    command = shutil.which("link_mcp")
+    if not command:
+        # Keep ordinary chat working on a Node installation that deliberately
+        # omits the optional MCP package. The agent simply cannot inspect host
+        # resources in that configuration.
+        yield []
+        return
+    token = secrets.token_urlsafe(32)
+    profile = {
+        "socket": str(node.home.resolve() / "node.sock"),
+        "token": token,
+        "scope": "chat",
+    }
+    f = tempfile.NamedTemporaryFile(mode="w", dir=node.home, prefix=".chat-", delete=False)
+    try:
+        with f:
+            json.dump(profile, f)
+        node.turns[token] = ChatTurn(node)
+        try:
+            yield [
+                {
+                    "name": "link",
+                    "command": str(Path(command).absolute()),
+                    "args": [f.name],
+                    "env": [],
+                }
+            ]
+        finally:
+            node.turns.pop(token, None)
     finally:
         Path(f.name).unlink(missing_ok=True)

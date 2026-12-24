@@ -44,7 +44,11 @@ async def acp(proc, cwd, prompt, servers, session=None, *, chat_only=False):
                 ):
                     continue
                 update = packet["params"]["update"]
-                if chat_only and update["sessionUpdate"] in {"tool_call", "tool_call_update"}:
+                if (
+                    chat_only
+                    and not servers
+                    and update["sessionUpdate"] in {"tool_call", "tool_call_update"}
+                ):
                     # Never return a tool-assisted answer over a chat grant.
                     # The runner itself still needs a local sandbox.
                     raise ValueError("unexpected chat tool call")

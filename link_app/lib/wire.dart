@@ -8,6 +8,7 @@ abstract final class Wire {
   static const deviceBind = 'device.bind';
   static const syncSnapshot = 'sync.snapshot';
   static const eventsSubscribe = 'events.subscribe';
+  static const systemSnapshot = 'system.snapshot';
   static const deviceOffer = 'device.offer';
   static const developmentList = 'development.list';
   static const developmentFolders = 'development.folders';

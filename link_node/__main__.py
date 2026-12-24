@@ -19,6 +19,7 @@ from pydantic import ValidationError
 from . import owner_cli
 from .adapters import ACP_COMMANDS, adapter_command
 from .config import Config, Hub, Runner, initialize
+from .capabilities import system_snapshot
 from .devices import Devices
 from .local import console_ready, local_server, node_lock, require_private, save
 from .management import Management
@@ -44,6 +45,10 @@ class Node:
         self.devices = Devices(self)
         self.requests = Requests(self)
         self.owner_key = secrets.token_urlsafe(32)
+
+    def system_resources(self):
+        """Return the bounded, read-only host snapshot used by Link MCP."""
+        return system_snapshot(self.home)
 
     def call(self, token, method, params):
         if not isinstance(token, str) or not token.isascii() or not isinstance(params, dict):
@@ -79,6 +84,8 @@ class Node:
                 ],
                 "rooms": [room for room, roster in cfg.rooms.items() if owner in roster],
             }
+        if method == "system_resources":
+            return self.system_resources()
         if method == "list_threads":
             return store.threads(owner, **params)
         if method == "send_message":
