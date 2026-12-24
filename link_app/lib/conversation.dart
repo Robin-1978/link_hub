@@ -13,10 +13,22 @@ void openConversation(
   NodeSession session,
   String peer, {
   Json? focus,
+  String? initialThread,
 }) {
+  final pending = session.outstanding(peer)?['threadId'];
+  if (pending != null && pending != (initialThread ?? focus?['threadId'])) {
+    notice(context, '已打开上次发送结果未知的会话，请先核对。');
+    focus = null;
+    initialThread = pending;
+  }
   Navigator.of(context).push(
     MaterialPageRoute(
-      builder: (_) => Conversation(session: session, peer: peer, focus: focus),
+      builder: (_) => Conversation(
+        session: session,
+        peer: peer,
+        focus: focus,
+        initialThread: initialThread,
+      ),
     ),
   );
 }
@@ -27,10 +39,12 @@ class Conversation extends StatefulWidget {
     required this.session,
     required this.peer,
     this.focus,
+    this.initialThread,
   });
   final NodeSession session;
   final String peer;
   final Json? focus;
+  final String? initialThread;
   @override
   State<Conversation> createState() => _ConversationState();
 }
@@ -57,7 +71,7 @@ class _ConversationState extends State<Conversation> {
     final event = widget.focus;
     if (threaded) {
       threadId =
-          node.outstanding(peer)?['threadId'] ??
+          widget.initialThread ??
           event?['threadId'] ??
           node.history[peer]?.events.lastOrNull?['threadId'];
       final visible = node.history[peer]?.events.where(
@@ -275,8 +289,11 @@ class _ConversationState extends State<Conversation> {
       final latestId = node.history[peer]?.events.lastOrNull?['threadId'];
       final subject = threadId == null || events.isEmpty
           ? '新会话'
-          : shortThreadId(threadId!);
+          : threadTitle(events);
       final enabled = node.canSend && member;
+      final localChat = node.peers
+          .where((p) => p['address'] == peer)
+          .firstOrNull?['chatActive'];
       final pending = member ? node.outstanding(peer) : null;
       return Scaffold(
         appBar: AppBar(
@@ -323,6 +340,14 @@ class _ConversationState extends State<Conversation> {
               constraints: const BoxConstraints(maxWidth: 760),
               child: Column(
                 children: [
+                  if (enabled && !task && reply == null && localChat == false)
+                    const Padding(
+                      padding: EdgeInsets.all(8),
+                      child: Text(
+                        '该 Agent 未开启自动回复，消息会保存在收件箱。',
+                        style: TextStyle(color: muted),
+                      ),
+                    ),
                   if (!enabled)
                     Padding(
                       padding: const EdgeInsets.all(8),
@@ -376,7 +401,12 @@ class _ConversationState extends State<Conversation> {
                                     ? resolveTask
                                     : null,
                                 own: event['sender'] == node.address,
-                                onReply: enabled && !sending
+                                onReply:
+                                    enabled &&
+                                        !sending &&
+                                        (event['kind'] != 'message' ||
+                                            event['caseId'] != null ||
+                                            peer.startsWith('#'))
                                     ? () => answer(event)
                                     : null,
                                 onCase: event['caseId'] == null
@@ -564,14 +594,15 @@ class _Bubble extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  event['sender'],
-                  style: const TextStyle(
-                    color: teal,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
+                if (kind != 'message' || event['room'] != null)
+                  Text(
+                    event['sender'],
+                    style: const TextStyle(
+                      color: teal,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
-                ),
                 if (kind != 'message')
                   Padding(
                     padding: const EdgeInsets.only(top: 6),
@@ -583,7 +614,7 @@ class _Bubble extends StatelessWidget {
                       color: kind == 'blocked' ? amber : teal,
                     ),
                   ),
-                const SizedBox(height: 6),
+                if (kind != 'message') const SizedBox(height: 6),
                 SelectableText(
                   event['text'],
                   style: const TextStyle(

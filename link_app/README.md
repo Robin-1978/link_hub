@@ -6,7 +6,9 @@
 
 Agent 通过 MCP 的 `send_message` 发给已授权的个人地址，如 `east/robin`。使用 `kind=question` 提问时，在线 App 的工作台会显示待核对项。手机点开回复后，Agent 可在 `read_inbox` 里用 `replyTo` 和 `threadId` 对照原问题。手机离线时由 Node 保存消息，重新连接后同步近期记录，更早的内容可从会话中加载。
 
-**多会话**　[App 0.0.2](https://github.com/Robin-1978/link_hub/releases/tag/link-app-v0.0.2) 连接 Node 0.10.0 或更新版本后，在单聊右上角点「切换会话」图标，选择历史话题或「新建会话」。消息和任务都会沿用所选编号。标题下方显示短编号，便于与对方核对。圆点表示最近活动在其他会话。工作台仍汇总所有话题，点开追问时自动回到相应会话。旧节点沿用合并时间线。更换手机或升级应用无需迁移模型会话。
+**单聊和会话**　[App 0.0.3](https://github.com/Robin-1978/link_hub/releases/tag/link-app-v0.0.3) 的「会话」页按发件身份列出近期话题。点「新会话」选择收件人，直接输入消息。第一次发送才创建记录。点已有话题可继续聊。单聊右上角的「切换会话」可查找更早的记录和短编号。工作台点开追问时回到相应话题。话题筛选需要 Node 0.10.0 或更新版本，更早版本沿用合并时间线。
+
+**私信自动回复**　接收端 Node 0.12.0 支持按联系人唤醒 ACP 或 Codex。管理员在「节点 → 管理节点」切换到接收方 Agent，点联系人，启用「私信自动回复」并保存。切回个人身份后再发消息。同一节点会显示目标 Agent 是否开启自动回复。其他节点的权限由各自管理员配置。未开启时只投递消息。开启后仅处理新消息，使用接收方的模型额度。委托执行仍需单独授权。
 
 **自动直连**　App 0.0.2 与 Node 0.11.0 在已绑定设备的加密通道中协商 WebRTC，重新核验证书后切换。节点页显示「P2P 直连」或「Hub 中继」。打洞失败时继续使用中继。已建立的直连可在 Hub 离线时继续使用，重新启动 App 需要 Hub。无需重新扫码。直连双方会交换网络地址，默认的 Cloudflare STUN 会看到公网来源地址。要关闭手机直连，在所属节点设置 [`direct.devices`](../README.md#4-webrtc-自动选路) 为 `false` 并重启节点。
 
@@ -94,4 +96,4 @@ emulator -avd Link_API35 -port 5580 -camera-back "imagefile:$LINK_ANDROID_CAMERA
 LINK_ANDROID_SERIAL=emulator-5580 python -m pytest -q tests/test_android.py
 ```
 
-测试通过 ADB 回环端口连接隔离的 Hub 和 Node，核实双向指纹、MCP 主动追问、App 回复、新建及切换会话、停止后补收、撤销和移除绑定。设置 `LINK_ANDROID_UPGRADE_APK` 为同签名新版 APK 的绝对路径时，会在停止期间执行覆盖安装。测试无需访问生产服务，也不会自动清空现有 App 数据。
+设置 `LINK_ANDROID_CHAT=1` 时，测试节点会使用独立的 ACP 测试程序，验证新会话、续聊和自动回复。测试通过 ADB 回环端口连接隔离的 Hub 和 Node，核实双向指纹、MCP 主动追问、App 回复、新建及切换会话、停止后补收、撤销和移除绑定。设置 `LINK_ANDROID_UPGRADE_APK` 为同签名新版 APK 的绝对路径时，会在停止期间执行覆盖安装。测试无需访问生产服务，也不会自动清空现有 App 数据。

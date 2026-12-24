@@ -66,6 +66,22 @@ flowchart TB
 
 本机 Web 保留 `GET /api/state`、`GET /api/events` 和 `POST /api/{operation}`。Hub 不转发本机端口或所有者链接。设备通过[设备协议](../protocol/device/v1/README.md)按绑定取得视图，仅管理员可以切换发件身份。跨网投递由所属节点使用[节点协议](../protocol/node/v1/README.md)完成。
 
+### 私信自动回复
+
+从 Node 0.12.0 起，每个 Agent 的 `chatFrom` 可以列出获准用新私信唤醒它的联系人。默认空列表。配置好运行器后，管理员可在本机网页或 App 的联系人权限中调整名单。以下是一个已有 Agent 的配置片段，保留原有令牌和其他字段。
+
+```json
+{
+  "contacts": {"east/owner": []},
+  "chatFrom": ["east/owner"],
+  "runner": {"kind": "acp", "adapter": "codex", "onRequest": true, "auto": []}
+}
+```
+
+- `chatFrom` 必须是已有联系人的子集。支持 ACP 和 Codex，`onRequest=false` 会暂停私信唤醒。`auto` 可以为空，控制可自动执行的任务类型。聊天不会授予任何任务权限。
+- 收件时在同一事务中登记待回复消息。每个 Agent 串行执行，取出和发回时均复查授权。回复与原消息共享 `threadId` 并引用其 `eventId`。重复投递不会重复执行。中途重启时，未领取的消息留在队列，已领取的消息返回中断提示。关闭开关会清除该联系人的待回复标记和聊天绑定，保留历史。
+- 聊天只传入本次消息和双方身份，不提供任务级 MCP，不会切入当前 IDE 窗口。聊天进程具有 `LINK_CHAT_ONLY=1` 环境标记，可在本机启动脚本中禁用工具。运行器自身可能有独立的工具、插件和登录权限。应为其配置合适的系统沙箱和额度，仅向可信联系人开放。
+
 ### 管理请求怎样执行
 
 **后续设计**　以手机暂停开发机 `alpha` 上的 `reviewer` 后台运行器为例。

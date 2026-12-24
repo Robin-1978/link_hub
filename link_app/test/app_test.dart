@@ -7,6 +7,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:link_app/admin.dart';
 import 'package:link_app/channel.dart';
+import 'package:link_app/chats.dart';
 import 'package:link_app/conversation.dart';
 import 'package:link_app/direct.dart';
 import 'package:link_app/identity.dart';
@@ -314,6 +315,56 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+  testWidgets('chat grant is independent of the allowed task list', (
+    tester,
+  ) async {
+    final fake = FakeNode()
+      ..admin = {
+        'identities': [
+          for (final name in ['robin', 'bot'])
+            <String, dynamic>{
+              'name': name,
+              'self': 'east/$name',
+              'human': name == 'robin',
+              'rooms': <String>[],
+              'peers': [
+                <String, dynamic>{
+                  'address': peer,
+                  'allowedIncomingTasks': <String>[],
+                  if (name == 'bot') 'autoReply': false,
+                },
+              ],
+            },
+        ],
+        'devices': <Json>[],
+        'membership': <String, dynamic>{'online': true},
+      };
+    final session = createSession(fake, admin: true);
+    await session.start();
+    await session.selectIdentity('bot');
+    await tester.pumpWidget(
+      MaterialApp(theme: linkTheme(), home: AdminPage(session)),
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text(peer));
+    await tester.tap(find.text(peer));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('私信自动回复'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(fake.writes.single, {
+      'operation': 'contact',
+      'data': {
+        'name': 'bot',
+        'address': peer,
+        'allowed': [],
+        'autoReply': true,
+      },
+    });
+    expect(tester.takeException(), isNull);
+  });
+
   test('switching identities isolates pending replies and history', () async {
     final fake = FakeNode()
       ..admin = {
@@ -471,6 +522,74 @@ void main() {
     expect(find.text('查看绑定信息'), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'recent topics open the selected thread and new chats send ordinary messages',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 740);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final fake = FakeNode()..threads = true;
+      final session = createSession(fake);
+      await session.start();
+      session.history[peer] = History([
+        {
+          ...question,
+          'threadId': 'previous',
+          'text': '之前的消息',
+          'eventId': 'other',
+          '_seq': 7,
+        },
+        {...question, 'text': '最新讨论', '_seq': 9},
+      ], null);
+      expect(recentThreads(session).map((e) => e.id), [
+        'th1',
+        'previous',
+        null,
+      ]);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: linkTheme(),
+          home: Scaffold(
+            body: PageList(
+              children: [ChatHeader(session), ...recentChats(session)],
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('之前的消息'));
+      await tester.pumpAndSettle();
+      expect(fake.reads.last['threadId'], 'previous');
+      expect(find.text('最新讨论'), findsNothing);
+      await tester.enterText(find.byType(TextField), 'continue');
+      await tester.tap(find.byTooltip('发送'));
+      await tester.pumpAndSettle();
+      expect(fake.writes.single['threadId'], 'previous');
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('新会话'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.text(peer),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('之前的消息'), findsNothing);
+      expect(fake.writes, hasLength(1));
+      await tester.enterText(find.byType(TextField), 'hello');
+      await tester.tap(find.byTooltip('发送'));
+      await tester.pumpAndSettle();
+      final sent = fake.writes.last;
+      expect(sent['to'], peer);
+      expect(sent['threadId'], startsWith('t-'));
+      expect(sent.keys, isNot(contains('capability')));
+      expect(sent.keys, isNot(contains('replyTo')));
+      expect(fake.methods.where((m) => m == Wire.messageSend), hasLength(2));
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'select, continue, and start a thread without changing the inbox',

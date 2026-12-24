@@ -61,6 +61,22 @@ emit(id=3,result={"stopReason":"end_turn"})
 """,
     )
     assert await invoke(worker, tmp_path, {}) == {"text": "ok"}
+    with pytest.raises(ValueError, match="unexpected chat tool call"):
+        await invoke(worker, tmp_path, {"chat": {"text": "hello"}})
+
+
+async def test_chat_cannot_relay_codex_tool_results(tmp_path):
+    worker = program(
+        "codex",
+        """import os,sys,json
+assert os.environ["LINK_CHAT_ONLY"] == "1"
+sys.stdin.read()
+print(json.dumps({"type":"item.started","item":{"type":"command_execution"}}))
+print(json.dumps({"type":"item.completed","item":{"type":"agent_message","text":"ignored"}}))
+print(json.dumps({"type":"turn.completed"}))""",
+    )
+    with pytest.raises(ValueError, match="unexpected chat tool call"):
+        await invoke(worker, tmp_path, {"chat": {"text": "hello"}})
 
 
 async def test_timeout_stops_subprocess(tmp_path):

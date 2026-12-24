@@ -536,6 +536,14 @@ function permissions() {
   const contact = active().peers.find((p) => p.address === target);
   openDialog("policy", "联系人权限");
   info("对方 → 本机", target + " → " + active().self);
+  let chat;
+  if (typeof contact.autoReply === "boolean") {
+    chat = field("私信自动回复", "", "", "select");
+    chat.add(new Option("关闭", "off"));
+    chat.add(new Option("开启", "on"));
+    chat.value = contact.autoReply ? "on" : "off";
+    explain("开启后，对方发来的新私信会唤醒本机 Agent，使用本机模型额度。任务须另行授权。");
+  }
   const skills = field(
     "允许对方申请的任务能力",
     "例如 inspect, review",
@@ -567,7 +575,9 @@ function permissions() {
   );
   action("保存权限", async () => {
     const allowed = [...new Set(skills.value.split(/[,，\s]+/).filter(Boolean))];
-    await modify("contact", { name: id, address: target, allowed });
+    const data = { name: id, address: target, allowed };
+    if (chat && (chat.value === "on") !== contact.autoReply) data.autoReply = chat.value === "on";
+    await modify("contact", data);
     closeDialog();
     notify("本机权限已更新");
   });

@@ -52,6 +52,7 @@ class PairDecision(Decision):
 class Contact(Actor):
     address: Address
     allowed: list[Skill] | None
+    autoReply: bool | None = None
 
 
 class Content(Model):
@@ -96,8 +97,17 @@ class Management:
         )
 
     def identity(self, name):
-        agent = self.node.cfg.agents[name]
+        cfg = self.node.cfg
+        agent = cfg.agents[name]
         info = self.node.operate(name, "list_peers", {})
+        for peer in info["peers"]:
+            address = peer["address"]
+            if agent.chat_enabled:
+                peer["autoReply"] = address in agent.chatFrom
+            node_id, target = address.split("/")
+            if node_id == cfg.nodeId and not cfg.agents[target].human:
+                local = cfg.agents[target]
+                peer["chatActive"] = local.chat_enabled and info["self"] in local.chatFrom
         info.update(
             name=name,
             human=agent.human,
@@ -232,7 +242,7 @@ class Management:
         elif operation == "decision":
             self.pairing.decide(data.id, data.action, data.name)
         elif operation == "contact":
-            update(node, data.name, data.address, data.allowed)
+            update(node, data.name, data.address, data.allowed, auto_reply=data.autoReply)
             self.revision += 1
         elif operation == "send":
             return self.send(data.name, data)

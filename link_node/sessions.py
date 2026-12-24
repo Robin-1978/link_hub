@@ -42,6 +42,12 @@ def prune_sessions(db, cfg, home):
         for owner, peer, policy in rows:
             if _policy(cfg, home, owner, peer) != policy:
                 db.execute("DELETE FROM native_sessions WHERE owner=? AND peer=?", (owner, peer))
+            elif peer not in cfg.agents[owner.split("/")[1]].chatFrom:
+                db.execute(
+                    """DELETE FROM native_sessions WHERE owner=? AND peer=?
+                              AND json_extract(scope,'$[1]') IS NULL""",
+                    (owner, peer),
+                )
 
 
 class NativeSession:
@@ -52,7 +58,7 @@ class NativeSession:
         self.scope = json.dumps(
             [
                 request["threadId"],
-                request["capability"],
+                request.get("capability"),
                 request.get("origin"),
                 bool(request.get("replyTo")),
             ]

@@ -127,6 +127,7 @@ class _AdminPageState extends State<AdminPage> {
     };
     String value =
         (contact?['allowedIncomingTasks'] as List?)?.join(', ') ?? '';
+    bool? autoReply = contact?['autoReply'];
     String note = '';
     final result = await showDialog<String>(
       context: context,
@@ -140,6 +141,16 @@ class _AdminPageState extends State<AdminPage> {
               Text(
                 contact == null ? address : '${contact["address"]} → $address',
               ),
+              if (autoReply != null)
+                StatefulBuilder(
+                  builder: (context, rebuild) => SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('私信自动回复'),
+                    subtitle: const Text('新私信会唤醒本机 Agent，使用本机模型额度。任务须另行授权。'),
+                    value: autoReply!,
+                    onChanged: (v) => rebuild(() => autoReply = v),
+                  ),
+                ),
               const SizedBox(height: 18),
               TextFormField(
                 initialValue: value,
@@ -205,6 +216,8 @@ class _AdminPageState extends State<AdminPage> {
           'name': actor,
           'address': contact!['address'],
           'allowed': remove ? null : skills.toList(),
+          if (!remove && autoReply != contact['autoReply'])
+            'autoReply': autoReply,
         });
       }
     } else if (operation == 'identity') {
@@ -357,15 +370,19 @@ class _AdminPageState extends State<AdminPage> {
                     ),
                   ],
                 ),
-                const Section('联系人与任务权限'),
+                const Section('联系人权限'),
                 for (final peer in node.peers)
                   Card(
                     child: ListTile(
                       title: Text(peer['address']),
                       subtitle: Text(
-                        (peer['allowedIncomingTasks'] as List).isEmpty
-                            ? '仅消息'
-                            : '允许 ${(peer["allowedIncomingTasks"] as List).join(", ")}',
+                        [
+                          if (peer['autoReply'] == true) '私信自动回复',
+                          if ((peer['allowedIncomingTasks'] as List).isNotEmpty)
+                            '允许 ${(peer["allowedIncomingTasks"] as List).join(", ")}'
+                          else if (peer['autoReply'] != true)
+                            '仅消息',
+                        ].join(' · '),
                       ),
                       trailing: const Icon(Icons.tune),
                       onTap: ready

@@ -43,7 +43,7 @@ class Runner(Model):
     argv: list[str] | None = Field(default=None, min_length=1)
     adapter: str | None = None
     executable: str | None = Field(default=None, min_length=1)
-    auto: list[Skill] = Field(min_length=1)
+    auto: list[Skill] = []
     onRequest: bool = True
     timeout: int = Field(default=120, ge=1, le=3600)
     passEnv: list[str] = []
@@ -71,9 +71,15 @@ class Agent(Model):
     human: bool = False
     # Presence allows messages. Values grant incoming task types to this sender.
     contacts: dict[Address, list[Skill]] = {}
+    # Inbound conversation only. No task or delegation capability is implied.
+    chatFrom: list[Address] = []
     # If configured, require a permitted origin for forwarded tasks.
     origins: dict[Address, list[Skill]] | None = None
     runner: Runner | None = None
+
+    @property
+    def chat_enabled(self) -> bool:
+        return bool(self.runner and self.runner.onRequest and self.runner.kind in {"acp", "codex"})
 
 
 class Hub(Model):
@@ -141,6 +147,10 @@ class Config(Model):
         for name, agent in self.agents.items():
             if agent.human and agent.runner:
                 raise ValueError("a human identity cannot have a runner")
+            if not set(agent.chatFrom) <= agent.contacts.keys():
+                raise ValueError("chatFrom requires registered contacts")
+            if agent.chatFrom and (not agent.runner or agent.runner.kind not in {"acp", "codex"}):
+                raise ValueError("chatFrom requires an ACP or Codex runner")
             access = agent.runner.linkMcp if agent.runner else None
             if access and not access.contacts.keys() <= agent.contacts.keys():
                 raise ValueError("linkMcp requires registered contacts")

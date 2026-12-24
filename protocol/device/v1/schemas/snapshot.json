@@ -19,6 +19,8 @@
         "properties": {
           "address": {"$ref": "../../../common/v1/types.json#/definitions/Address"},
           "connected": {"type": "boolean"},
+          "autoReply": {"type": "boolean", "description": "This identity accepts direct chat from this contact. Omitted if no chat runner is enabled."},
+          "chatActive": {"type": "boolean", "description": "The local destination agent accepts direct chat from this identity. Unknown for remote nodes."},
           "path": {"type": "string", "enum": ["local", "direct", "relay", "offline"]},
           "allowedIncomingTasks": {"type": "array", "items": {"$ref": "../../../common/v1/types.json#/definitions/Skill"}}
         }

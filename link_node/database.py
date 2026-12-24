@@ -116,6 +116,11 @@ def open_database(path):
                 SELECT seq,owner,CAST(strftime('%s','now') AS INTEGER) FROM events
                 WHERE owner=NEW.owner AND id=NEW.id AND body=NEW.request;
             END""")
+        if "chat" not in {row["name"] for row in db.execute("PRAGMA table_info(events)")}:
+            # Old messages stay history. Enabling chat never replays an inbox.
+            db.execute("ALTER TABLE events ADD COLUMN chat TEXT")
+        db.execute("""CREATE INDEX IF NOT EXISTS chat_queue ON events(owner,seq)
+                      WHERE chat='ready'""")
         db.execute("""CREATE INDEX IF NOT EXISTS ready ON tasks(owner)
                       WHERE automatic!=0 AND status='ready'""")
         db.execute("""CREATE INDEX IF NOT EXISTS children ON events(owner,parent)

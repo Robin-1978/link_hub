@@ -140,6 +140,8 @@ sequenceDiagram
 
 管理员的 `sync.snapshot` 和 `events.subscribe` 额外返回 `admin`，包括 `identities`、`membership`、`pairing` 和 `devices`。快照不包含 Hub 令牌、MCP 令牌、设备私钥、一次性邀请码或网页所有者凭据。管理员在 `thread.list`、`message.list`、`message.sync`、`message.send`、`case.get` 和 `task.create` 中可以用 `asIdentity` 指定本机身份名称。省略时使用绑定的默认收件箱。旧绑定指定其他身份会被拒绝。
 
+从 Node 0.12.0 起，快照中的 `peers[].autoReply` 表示当前身份是否为该联系人开启私信自动回复。仅在本机运行器支持时返回，管理员可用 `contact` 修改。仅当联系人为同节点 Agent 时会提供反向状态 `peers[].chatActive`，表示发给该联系人的新私信能否唤醒它。字段缺失表示未知。普通聊天沿用 `message.send`，回复带 `replyTo`，沿用 `threadId`。
+
 `admin.action` 接收 `operation` 和 `data`，外层参数由 [OpenRPC](openrpc.json) 定义，操作字段与 [Node 管理接口](../../../link_node/management.py) 一致。
 
 | operation | data | 用途 |
@@ -148,7 +150,7 @@ sequenceDiagram
 | `local` | `name, other` | 两个本机身份互为联系人 |
 | `request` | `name, target, note?` | 按识别号、节点名或地址申请联系 |
 | `decision` | `id, action, name?` | 批准、拒绝或取消。批准未指定身份的申请时需选择本机身份 |
-| `contact` | `name, address, allowed` | 空数组仅允许消息，null 移除联系人 |
+| `contact` | `name, address, allowed, autoReply?` | `allowed` 空数组不授予任务能力，null 移除联系人。`autoReply` 单独控制私信唤醒，省略时保留原设置 |
 | `task` | `name, taskId, version, action, text?` | 按版本完成或取消任务 |
 | `device-revoke` | `id` | 撤销另一台设备 |
 | `invite-node` | `{}` | Hub 授权的邀请方获取一次性入网链接 |

@@ -105,6 +105,7 @@ async def test_agent_to_android_and_back(tmp_path, monkeypatch):
     assert re.fullmatch(r"emulator-\d+", SERIAL)
     assert (await adb("shell", "getprop", "ro.kernel.qemu")).strip() == "1"
     p2p = os.getenv("LINK_ANDROID_P2P") == "1"
+    chat = os.getenv("LINK_ANDROID_CHAT") == "1"
     if p2p:
         from link_node import direct
 
@@ -124,10 +125,21 @@ async def test_agent_to_android_and_back(tmp_path, monkeypatch):
         port = server.sockets[0].getsockname()[1]
         hub = Hub(url=f"ws://127.0.0.1:{port}/link", token=token)
         initialize(tmp_path / "east", "east", ["bot"], human="owner", hub=hub)
+        if chat:
+            devices.enable_chat_runner(tmp_path / "east")
         await adb("reverse", "--no-rebind", f"tcp:{port}", f"tcp:{port}")
         try:
             async with devices.running((relay, tmp_path)) as (node, owner):
                 await devices.post(owner, "local", name="owner", other="bot")
+                if chat:
+                    await devices.post(
+                        owner,
+                        "contact",
+                        name="bot",
+                        address="east/owner",
+                        allowed=[],
+                        autoReply=True,
+                    )
                 invite = await devices.post(owner, "app-invite")
                 await adb("shell", "pm", "grant", PACKAGE, "android.permission.CAMERA")
                 camera_image(invite["qr"])
@@ -188,6 +200,30 @@ async def test_agent_to_android_and_back(tmp_path, monkeypatch):
                     await tap("切换会话")
                     await tap("Check logs?")
                     await visible("read-only")
+                    if chat:
+                        await adb("shell", "input", "keyevent", "BACK")
+                        await tap("会话\n")
+                        await tap("新会话")
+                        await tap("east/bot")
+                        await type_text("Third")
+                        await tap("发送")
+
+                        def turns():
+                            return node.store.recent("east/owner", "east/bot")
+
+                        await devices.wait(lambda: len(turns()) == 6, 10)
+                        fresh, result = turns()[-2:]
+                        assert fresh["threadId"] not in (first["threadId"], second["threadId"])
+                        assert result["replyTo"] == fresh["eventId"] and result["text"] == "1"
+                        await visible("Third")
+                        await adb("shell", "input", "keyevent", "BACK")
+                        await tap("Second")
+                        await type_text("Continue")
+                        await tap("发送")
+                        await devices.wait(lambda: len(turns()) == 8, 10)
+                        latest = turns()[-1]
+                        assert latest["threadId"] == second["threadId"] and latest["text"] == "2"
+                        assert not node.store.db.execute("SELECT 1 FROM tasks").fetchone()
                     if p2p:
                         assert node.devices.direct and not relay.devices
                     await adb("shell", "am", "force-stop", PACKAGE)

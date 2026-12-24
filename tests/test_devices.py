@@ -298,6 +298,57 @@ async def test_messaging_scoped_refresh_and_idempotent_replay(site):
             assert node.store.db.execute("SELECT count(*) FROM tasks").fetchone()[0] == 1
 
 
+def enable_chat_runner(home):
+    from test_sessions import ADAPTER
+
+    path = home / "node.json"
+    cfg = json.loads(path.read_bytes())
+    cfg["agents"]["bot"]["runner"] = {
+        "kind": "acp",
+        "argv": [sys.executable, "-c", ADAPTER, "resume"],
+    }
+    path.write_text(json.dumps(cfg))
+
+
+async def test_phone_chat_grant_and_replay_without_task_access(site):
+    enable_chat_runner(site[1] / "east")
+    async with running(site) as (node, owner):
+        await post(owner, "local", name="robin", other="bot")
+        ticket, token, _ = await bind(site, node, owner, admin=True)
+        async with attach(site, ticket, token, "phone") as phone:
+            policy = dict(name="bot", address="east/robin", allowed=[])
+            msg = dict(to="east/bot", text="hello", threadId="t-one", clientRequestId="chat-1")
+            before = (await call(phone, "sync.snapshot"))["result"]
+            assert before["peers"][0]["chatActive"] is False
+            await call(phone, "message.send", **(msg | {"clientRequestId": "old"}))
+            grant = dict(operation="contact", data=policy | {"autoReply": True})
+            assert "result" in await call(phone, "admin.action", **grant)
+            # An earlier client editing the task list must not reset chat.
+            await post(owner, "contact", **policy)
+            after = (await call(phone, "sync.snapshot"))["result"]
+            assert after["peers"][0]["chatActive"] is True
+            bot = next(i for i in after["admin"]["identities"] if i["name"] == "bot")
+            assert bot["peers"][0]["autoReply"] is True
+            assert bot["peers"][0]["allowedIncomingTasks"] == []
+            first = (await call(phone, "message.send", **msg))["result"]
+            assert (await call(phone, "message.send", **msg))["result"] == first
+            await wait(lambda: node.store.read("east/robin")["events"])
+            page = (await call(phone, "message.list", peer="east/bot"))["result"]
+            old, sent, reply = page["events"]
+            assert old["eventId"] != sent["eventId"] == reply["replyTo"] == first["eventId"]
+            assert reply["text"] == "1" and reply["threadId"] == "t-one"
+            assert "error" in await call(
+                phone, "task.create", **(msg | {"clientRequestId": "bad", "capability": "review"})
+            )
+            assert not node.store.db.execute("SELECT 1 FROM tasks").fetchone()
+            assert node.store.db.execute("SELECT 1 FROM native_sessions").fetchone()
+            await post(owner, "contact", **policy, autoReply=False)
+            assert not node.store.db.execute("SELECT 1 FROM native_sessions").fetchone()
+            await post(owner, "contact", **policy, autoReply=True)
+            await post(owner, "contact", name="robin", address="east/bot", allowed=None)
+            assert node.cfg.agents["bot"].chatFrom == []
+
+
 async def test_approval_and_certificate_are_both_required(site):
     async with running(site) as (node, owner):
         await bind(site, node, owner, approve=False)

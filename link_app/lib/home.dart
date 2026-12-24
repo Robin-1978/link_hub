@@ -7,6 +7,7 @@ import 'binding_page.dart';
 import 'cache.dart';
 import 'inbox.dart';
 import 'conversation.dart';
+import 'chats.dart';
 import 'identity.dart';
 import 'session.dart';
 import 'ui.dart';
@@ -298,39 +299,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   }
 
   List<Widget> _chats(List<NodeSession> sessions) => [
-    for (final s in sessions) ...[
-      Section(s.address),
-      if (s.admin != null) IdentitySwitch(s),
-      Row(
-        children: [
-          BadgeText(
-            s.online ? (s.writable ? '可收发' : '只读') : '离线',
-            color: s.online ? teal : muted,
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              s.online
-                  ? '${s.connectionPath} · 最近同步 ${stamp(s.synced)}'
-                  : s.status,
-              style: const TextStyle(color: muted),
-            ),
-          ),
-        ],
-      ),
-      if (s.admin != null)
-        OutlinedButton.icon(
-          onPressed: () => openAdmin(context, s),
-          icon: const Icon(Icons.tune),
-          label: const Text('管理联系人'),
-        ),
-      if (s.conversations.isEmpty && s.admin == null)
-        Text(
-          s.online ? '暂无联系人或房间，请在节点上添加。' : '请在节点页检查设备连接。',
-          style: const TextStyle(color: muted),
-        ),
-      for (final peer in s.conversations) _Contact(s, peer),
-    ],
+    for (final s in sessions) ...[ChatHeader(s), ...recentChats(s)],
   ];
 }
 
@@ -497,63 +466,6 @@ class _Activity extends StatelessWidget {
           session.markRead(peer, [event]);
           openConversation(context, session, peer, focus: event);
         },
-      ),
-    );
-  }
-}
-
-class _Contact extends StatelessWidget {
-  const _Contact(this.session, this.peer);
-  final NodeSession session;
-  final String peer;
-  @override
-  Widget build(BuildContext context) {
-    final last = session.history[peer]?.events.lastOrNull;
-    final room = peer.startsWith('#');
-    final path = session.peers
-        .where((p) => p['address'] == peer)
-        .firstOrNull?['path'];
-    return Card(
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(vertical: 5, horizontal: 14),
-        leading: CircleAvatar(
-          backgroundColor: pale,
-          foregroundColor: teal,
-          child: room
-              ? const Icon(Icons.tag)
-              : Text(peer.split('/').last[0].toUpperCase()),
-        ),
-        title: Text(
-          peer,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontWeight: FontWeight.w600),
-        ),
-        subtitle: Text(
-          last?['text'] ?? '暂无消息',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-        trailing: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            if (last != null)
-              Text(
-                eventTime(last),
-                style: const TextStyle(fontSize: 12, color: muted),
-              ),
-            Text(
-              !session.online
-                  ? '离线'
-                  : room
-                  ? '房间'
-                  : paths[path] ?? '',
-              style: const TextStyle(fontSize: 12, color: teal),
-            ),
-          ],
-        ),
-        onTap: () => openConversation(context, session, peer),
       ),
     );
   }

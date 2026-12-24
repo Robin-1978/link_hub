@@ -21,6 +21,8 @@ class Store:
         prune_sessions(self.db, cfg, path.parent)
         self.prune_paths()
         with self.db:
+            for row in self.db.execute("SELECT seq FROM events WHERE chat='running'").fetchall():
+                self.finish_chat(row["seq"], "节点重启中断了这次回复，请重新发送。")
             # A crash can leave effects outside SQLite. Do not silently run the task again.
             interrupted = self.db.execute("SELECT request FROM tasks WHERE status='running'")
             for row in interrupted.fetchall():
@@ -65,7 +67,7 @@ class Store:
         return agent
 
     def _insert(self, owner, peer, e, state, parent=None, client_key=None):
-        self.db.execute(
+        return self.db.execute(
             """INSERT INTO events(owner,id,peer,thread,body,state,parent,client_key)
                VALUES (?,?,?,?,?,?,?,?)""",
             (owner, e.eventId, peer, e.threadId, e.model_dump_json(), state, parent, client_key),
@@ -116,7 +118,9 @@ class Store:
             )
             if not inserted.rowcount:
                 raise ValueError("conflicting task id")
-        self._insert(e.to, e.sender, e, "received")
+        inserted = self._insert(e.to, e.sender, e, "received")
+        if self.can_chat(e):
+            self.db.execute("UPDATE events SET chat='ready' WHERE seq=?", (inserted.lastrowid,))
         # A reply wakes only the matching task from the same requester and context.
         if e.replyTo and e.kind == "message" and not e.room:
             self.db.execute(
@@ -137,6 +141,53 @@ class Store:
                     time.time(),
                 ),
             )
+
+    def can_chat(self, event):
+        if (
+            event.kind != "message"
+            or event.replyTo
+            or event.room
+            or event.caseId
+            or event.to.split("/")[0] != self.cfg.nodeId
+        ):
+            return False
+        agent = self.cfg.agents.get(event.to.split("/")[1])
+        return bool(
+            agent
+            and event.sender in agent.contacts
+            and event.sender in agent.chatFrom
+            and agent.chat_enabled
+        )
+
+    def next_chat(self, owner):
+        row = self.db.execute(
+            "SELECT seq,body FROM events WHERE owner=? AND chat='ready' ORDER BY seq LIMIT 1",
+            (owner,),
+        ).fetchone()
+        if not row:
+            return None
+        event = Event.model_validate_json(row["body"])
+        with self.db:
+            if not self.can_chat(event):
+                self.db.execute("UPDATE events SET chat=NULL WHERE seq=?", (row["seq"],))
+                return None
+            self.db.execute("UPDATE events SET chat='running' WHERE seq=?", (row["seq"],))
+        return row["seq"], event
+
+    def finish_chat(self, seq, text):
+        # Commit the reply and consumption together. A reply always carries
+        # replyTo so even two auto-replying peers cannot trigger one another.
+        row = self.db.execute(
+            "SELECT body FROM events WHERE seq=? AND chat='running'", (seq,)
+        ).fetchone()
+        if not row:
+            return False
+        event = Event.model_validate_json(row["body"])
+        permitted = self.can_chat(event)
+        if permitted:
+            self._report(event, "message", text)
+        self.db.execute("UPDATE events SET chat=NULL WHERE seq=?", (seq,))
+        return permitted
 
     def receive(self, e: Event):
         with self.db:

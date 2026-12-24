@@ -79,7 +79,7 @@ def ensure_idle(node, name, address):
         raise ValueError("请先完成或取消与此联系人的进行中任务")
 
 
-def update(node, name, address, allowed, *, certificate=None):
+def update(node, name, address, allowed, *, certificate=None, auto_reply=None):
     cfg = node.cfg
     peer, other = address.split("/")
     contact = cfg.agents[name].contacts
@@ -94,13 +94,25 @@ def update(node, name, address, allowed, *, certificate=None):
             raise ValueError("不能与本节点配对")
         target, cert = checked_pin(node, peer, certificate)
         allowed = contact.get(address, [])  # Re-pairing must not change capability grants.
-    edited = change.agents[name].contacts
+    agent = change.agents[name]
+    edited = agent.contacts
+    if auto_reply is not None:
+        if allowed is None or certificate is not None or not agent.chat_enabled:
+            raise ValueError("请先配置可自动应答的 ACP 或 Codex 运行器")
+        if auto_reply and address not in agent.chatFrom:
+            agent.chatFrom.append(address)
+        elif not auto_reply:
+            agent.chatFrom = [p for p in agent.chatFrom if p != address]
     if allowed is None:
         del edited[address]
+        agent.chatFrom = [p for p in agent.chatFrom if p != address]
         if peer == cfg.nodeId:
             reverse = f"{peer}/{name}"
             ensure_idle(node, other, reverse)
             change.agents[other].contacts.pop(reverse, None)
+            change.agents[other].chatFrom = [
+                p for p in change.agents[other].chatFrom if p != reverse
+            ]
         if change.direct and change.direct.peers is not None and peer not in change.peers:
             # An empty allowlist must stay empty when the last peer is removed.
             change.direct.peers = [p for p in change.direct.peers if p != peer]
@@ -112,9 +124,23 @@ def update(node, name, address, allowed, *, certificate=None):
         save(target, cert.public_bytes(serialization.Encoding.PEM))
     save(path, (change.model_dump_json(indent=2) + "\n").encode())
     cfg.agents[name].contacts = change.agents[name].contacts
+    cfg.agents[name].chatFrom = change.agents[name].chatFrom
     if peer == cfg.nodeId:
         cfg.agents[other].contacts = change.agents[other].contacts
+        cfg.agents[other].chatFrom = change.agents[other].chatFrom
     cfg.direct = change.direct
+    # Revocation also invalidates a pending or in-flight turn, even if the
+    # contact is immediately allowed again before its process exits.
+    changes = [(name, address)]
+    if peer == cfg.nodeId:
+        changes.append((other, f"{peer}/{name}"))
+    with node.store.db as db:
+        for owner, source in changes:
+            if source not in cfg.agents[owner].chatFrom:
+                db.execute(
+                    "UPDATE events SET chat=NULL WHERE owner=? AND peer=? AND chat IS NOT NULL",
+                    (f"{cfg.nodeId}/{owner}", source),
+                )
     prune_sessions(node.store.db, cfg, node.home)
     if allowed is None:
         node.store.prune_paths()

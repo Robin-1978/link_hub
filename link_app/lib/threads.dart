@@ -9,6 +9,12 @@ import 'ui.dart';
 String shortThreadId(String id) =>
     '#${id.length > 8 ? id.substring(0, 8) : id}';
 
+String threadTitle(List<Json> events) {
+  final opening = events.where((e) => e['kind'] != 'started').firstOrNull;
+  if (opening == null) return '新会话';
+  return (opening['text'] as String).replaceAll(RegExp(r'\s+'), ' ').trim();
+}
+
 class ThreadPicker extends StatefulWidget {
   const ThreadPicker(this.node, this.peer, this.selected, {super.key});
   final NodeSession node;

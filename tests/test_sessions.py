@@ -3,11 +3,13 @@
 import asyncio
 import json
 import sys
+import time
 
 import pytest
 
 from link_node.__main__ import Node
 from link_node.config import Hub, Runner, initialize
+from link_node.events import Event
 from link_node.runners import worker
 from link_node.store import Store
 from link_node.transport import accept, request
@@ -185,3 +187,110 @@ async def test_failed_restore_does_not_repeat_a_prompt(pair):
     await run(pair, expected=None)
     assert json.loads(state.read_text())[1] == 1
     await run(pair, newThread=True)
+
+
+@pytest.mark.parametrize("mode", ["resume", "load", "codex"])
+async def test_direct_chat_is_opt_in_threaded_and_loop_free(pair, mode):
+    east, west = pair
+    for node, peer in [(east, B), (west, A)]:
+        configure(node, mode)
+        node.cfg.agents["agent"].contacts[peer] = []
+        node.cfg.agents["agent"].chatFrom = [peer]
+
+    async def turn(expected, **options):
+        sent = east.operate("agent", "send_message", dict(to=B, text="hello", **options))
+        transfer(east, west)
+        original = west.store.recent(B, A)[-1]
+        assert original["eventId"] == sent["eventId"]
+        # A duplicate delivery must not start a second turn.
+        row = west.store.db.execute(
+            "SELECT body FROM events WHERE owner=? AND id=?", (B, sent["eventId"])
+        ).fetchone()
+        west.store.receive(Event.model_validate_json(row[0]))
+        task = asyncio.create_task(worker(west, "agent", west.cfg.agents["agent"].runner))
+        try:
+
+            async def wait():
+                while not west.store.pending("east"):
+                    await asyncio.sleep(0.02)
+
+            await asyncio.wait_for(wait(), 10)
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        transfer(west, east)
+        reply = east.store.recent(A, B)[-1]
+        assert reply["text"] == expected
+        assert reply["kind"] == "message" and reply["threadId"] == sent["threadId"]
+        assert reply["replyTo"] == sent["eventId"]
+        assert west.store.next_chat(B) is None and east.store.next_chat(A) is None
+        assert not west.store.db.execute("select 1 from tasks").fetchone()
+        return sent["threadId"]
+
+    thread = await turn("1")
+    restart(west)
+    await turn("2", threadId=thread)
+    await turn("1", newThread=True)
+    await turn("3", threadId=thread)
+    with pytest.raises(ValueError):
+        west.store.receive(
+            Event(
+                kind="request_task",
+                text="run",
+                sender=A,
+                to=B,
+                capability="review",
+                caseId="x",
+                expiresAt=int(time.time()) + 30,
+            )
+        )
+
+
+def test_chat_excludes_control_events_and_rechecks_grants(pair):
+    east, west = pair
+    configure(west, "resume")
+    agent = west.cfg.agents["agent"]
+
+    def send(**opts):
+        event = east.operate("agent", "send_message", dict(to=B, text="hi", **opts))
+        transfer(east, west)
+        return event
+
+    first = send()
+    agent.chatFrom = [A]
+    send(kind="question")
+    send(kind="proposal")
+    send(kind="evidence")
+    send(caseId="incident")
+    send(replyTo=first["eventId"])
+    assert west.store.next_chat(B) is None
+    agent.runner.onRequest = False
+    send()
+    assert west.store.next_chat(B) is None
+    agent.runner.onRequest = True
+    send()
+    agent.chatFrom = []
+    assert west.store.next_chat(B) is None
+    agent.chatFrom = [A]
+    send()
+    seq, _ = west.store.next_chat(B)
+    agent.chatFrom = []
+    with west.store.db:
+        west.store.finish_chat(seq, "must not be sent")
+    assert not west.store.pending("east")
+
+
+def test_chat_interrupted_replied_once_without_reexecution(pair):
+    east, west = pair
+    configure(west, "resume")
+    west.cfg.agents["agent"].chatFrom = [A]
+    message = east.operate("agent", "send_message", dict(to=B, text="hello"))
+    transfer(east, west)
+    restart(west)
+    assert west.store.next_chat(B)
+    restart(west)
+    restart(west)
+    assert west.store.next_chat(B) is None
+    transfer(west, east)
+    assert len(east.store.recent(A, B)) == 2
+    assert east.store.recent(A, B)[-1]["replyTo"] == message["eventId"]
