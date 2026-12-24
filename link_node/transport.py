@@ -261,6 +261,7 @@ def connect_hub(cfg, route, limit=LIMIT):
         f"{hub.url}/{cfg.nodeId}/{route}",
         additional_headers={"Authorization": "Bearer " + hub.token},
         ssl=tls,
+        happy_eyeballs_delay=0.25,
         proxy=None,
         compression=None,
         max_size=limit,

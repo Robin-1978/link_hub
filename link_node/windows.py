@@ -1,5 +1,6 @@
-"""Windows-only ACL and process lifetime primitives (pywin32)."""
+"""Windows ACLs, process trees, and UDP retry behavior."""
 
+import ctypes
 import secrets
 import sys
 
@@ -9,6 +10,28 @@ import win32con
 import win32file
 import win32job
 import win32security as security
+
+
+def allow_late_udp_peer(sock):
+    # An early NAT probe can trigger ICMP Port Unreachable. On Windows it may
+    # stop the Proactor datagram reader before the other peer binds its port.
+    # Apply SIO_UDP_CONNRESET = FALSE only to this connected retry socket.
+    winsock = ctypes.windll.ws2_32
+    sio_udp_connreset = 0x9800000C
+    disabled, returned = ctypes.c_int(0), ctypes.c_ulong()
+    result = winsock.WSAIoctl(
+        ctypes.c_size_t(sock.fileno()),
+        ctypes.c_ulong(sio_udp_connreset),
+        ctypes.byref(disabled),
+        ctypes.sizeof(disabled),
+        None,
+        0,
+        ctypes.byref(returned),
+        None,
+        None,
+    )
+    if result != 0:
+        raise ctypes.WinError(winsock.WSAGetLastError())
 
 
 def current_sid():
@@ -41,11 +64,17 @@ def require_private(home):
     # on missing ACLs and unfamiliar ACEs, including existing imported credentials.
     trusted = {current_sid(), "S-1-5-18", "S-1-5-32-544"}
     for path in (home, *home.iterdir()):
-        sd = security.GetNamedSecurityInfo(
-            str(path),
-            security.SE_FILE_OBJECT,
-            security.OWNER_SECURITY_INFORMATION | security.DACL_SECURITY_INFORMATION,
-        )
+        try:
+            sd = security.GetNamedSecurityInfo(
+                str(path),
+                security.SE_FILE_OBJECT,
+                security.OWNER_SECURITY_INFORMATION | security.DACL_SECURITY_INFORMATION,
+            )
+        except pywintypes.error as exc:
+            # A live node can remove a temporary profile during "console".
+            if exc.winerror == 2 and path != home and not path.exists():
+                continue
+            raise PermissionError(f"cannot verify Windows permissions on {path}") from exc
         acl = sd.GetSecurityDescriptorDacl()
         owner = security.ConvertSidToStringSid(sd.GetSecurityDescriptorOwner())
         if owner not in trusted or acl is None:
@@ -72,7 +101,10 @@ sys.exit(subprocess.call(sys.argv[1:], stdin=sys.stdin, stdout=sys.stdout, stder
 
 
 def gated_command(argv):
-    return [sys.executable, "-I", "-S", "-c", _GATE, *argv]
+    # A venv's python.exe may start a second process before we assign the job.
+    # Gate the real interpreter. The owner's runner still uses its original argv.
+    python = getattr(sys, "_base_executable", None) or sys.executable
+    return [python, "-I", "-S", "-c", _GATE, *argv]
 
 
 def attach_job(proc):

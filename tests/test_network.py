@@ -1,6 +1,7 @@
 import asyncio
 import json
 import shutil
+import socket
 import ssl
 import subprocess
 import sys
@@ -328,6 +329,25 @@ async def test_direct_first_even_with_hub_available(homes, direct, monkeypatch):
         async with pair(homes, port, paths, ("east", "west")):
             await until(lambda: paths == {"east": "direct", "west": "direct"})
             assert not hubs
+
+
+async def test_direct_retry_receives_when_peer_binds_later(direct):
+    from link_node.resume import FixedUDP
+
+    # The first probe reaches a closed port, as when one peer reconnects first.
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as reserve:
+        reserve.bind(("127.0.0.1", 0))
+        dst = reserve.getsockname()
+    early = FixedUDP(True)
+    await early.open(("127.0.0.1", 0), dst)
+    try:
+        await asyncio.sleep(0.1)
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as late:
+            late.bind(dst)
+            late.sendto(b"\x16test", early.transport.get_extra_info("sockname"))
+            assert await asyncio.wait_for(early._recv(), 2) == b"\x16test"
+    finally:
+        early.transport.close()
 
 
 async def test_direct_retry_detects_idle_udp_loss(homes, direct, monkeypatch):

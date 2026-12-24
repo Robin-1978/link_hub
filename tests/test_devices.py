@@ -65,7 +65,11 @@ async def attach(site, ticket, token, device=None, protocol="link.device.v1"):
     outer = ssl.create_default_context(cafile=root / "localhost/localhost.crt")
     url = ticket["hub"] + "/east/attach/" + route
     async with connect(
-        url, ssl=outer, proxy=None, additional_headers={"Authorization": "Bearer " + token}
+        url,
+        ssl=outer,
+        proxy=None,
+        happy_eyeballs_delay=0.25,
+        additional_headers={"Authorization": "Bearer " + token},
     ) as ws:
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         # The invitation contains only a SHA-256 pin, no node private credentials.

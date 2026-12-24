@@ -30,6 +30,8 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - name: Install Windows packages
-        run: python -m pip install ./link_hub "./link_node[direct]" ./link_mcp pytest pytest-asyncio "jsonschema>=4.22,<5" tomli
+        run: |
+          python -m venv .venv
+          .\.venv\Scripts\python.exe -m pip install ./link_hub "./link_node[direct]" ./link_mcp pytest pytest-asyncio "jsonschema>=4.22,<5" tomli
       - name: Test Node, Hub and MCP
-        run: python -m pytest -q --tb=short --log-level=INFO --durations=10 --ignore=tests/test_android.py --ignore=tests/test_app.py
+        run: .\.venv\Scripts\python.exe -m pytest -q --tb=short --log-level=INFO --durations=10 --ignore=tests/test_android.py --ignore=tests/test_app.py

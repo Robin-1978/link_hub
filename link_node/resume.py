@@ -92,6 +92,10 @@ class FixedUDP(asyncio.DatagramProtocol):
         self.transport, _ = await asyncio.get_running_loop().create_datagram_endpoint(
             lambda: self, local_addr=src, remote_addr=dst, flags=socket.AI_NUMERICHOST
         )
+        if os.name == "nt":
+            from .windows import allow_late_udp_peer
+
+            allow_late_udp_peer(self.transport.get_extra_info("socket"))
         # Both sides must send from the original port, including the DTLS server.
         self.transport.sendto(b"\x00")
 

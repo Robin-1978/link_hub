@@ -7,6 +7,7 @@ import ssl
 import subprocess
 import sys
 import time
+from contextlib import suppress
 
 import pytest
 
@@ -59,17 +60,26 @@ async def test_loopback_authenticates_server_and_reloads_endpoint(tmp_path, monk
 
 
 def test_cli_lock_and_stale_console(tmp_path):
-    home = tmp_path / "private"
+    home = tmp_path / "私有 node"
     command = [sys.executable, "-m", "link_node"]
     subprocess.run([*command, "init", home, "lab", "bot", "--human", "owner"], check=True)
     local.require_private(home)
     start = [*command, "serve", home, "--web", "0"]
+    identity = {p: p.read_bytes() for p in home.iterdir() if p.is_file()}
+
+    def wait_console(node):
+        deadline = time.monotonic() + 15
+        while True:
+            assert node.poll() is None and time.monotonic() < deadline
+            with suppress(FileNotFoundError):
+                if (home / "console.url").read_bytes().startswith(b"http://"):
+                    assert local.console_ready(home)
+                    return
+            time.sleep(0.05)
+
     node = subprocess.Popen(start)
     try:
-        deadline = time.monotonic() + 15
-        while not (home / "console.url").exists():
-            assert node.poll() is None and time.monotonic() < deadline
-            time.sleep(0.05)
+        wait_console(node)
         check = subprocess.run([*command, "console", home], capture_output=True, timeout=10)
         assert check.returncode == 0
         assert check.stdout.strip() == (home / "console.url").read_bytes().strip()
@@ -85,6 +95,18 @@ def test_cli_lock_and_stale_console(tmp_path):
     (home / "node.sock").touch()
     stale = subprocess.run([*command, "console", home], capture_output=True, timeout=10)
     assert stale.returncode != 0 and not stale.stdout
+    if os.name == "nt":
+        # Forced termination leaves a marker that must be replaced on restart.
+        (home / "node.sock").write_bytes(b"stale")
+        node = subprocess.Popen(start)
+        try:
+            wait_console(node)
+            assert json.loads((home / "node.sock").read_bytes())["node"] == "lab"
+            assert all(p.read_bytes() == data for p, data in identity.items())
+        finally:
+            if node.poll() is None:
+                node.terminate()
+            node.wait(timeout=10)
 
 
 async def test_cancellation_stops_descendants(tmp_path):
