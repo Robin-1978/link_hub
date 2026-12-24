@@ -16,13 +16,14 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from . import owner_cli
+from . import owner_cli, projects
 from .adapters import ACP_COMMANDS, adapter_command
 from .config import Config, Hub, Runner, initialize
 from .devices import Devices
 from .local import console_ready, local_server, node_lock, require_private, save
 from .management import Management
 from .membership import Membership
+from .project_requests import Requests
 from .runners import invoke, worker
 from .store import Store
 from .transport import link
@@ -41,6 +42,7 @@ class Node:
         self.management = Management(self)
         self.membership = Membership(self)
         self.devices = Devices(self)
+        self.requests = Requests(self)
         self.owner_key = secrets.token_urlsafe(32)
 
     def call(self, token, method, params):
@@ -84,6 +86,7 @@ class Node:
                 raise ValueError("invalid message kind")
             return store.send(owner, **({"kind": "message"} | params))
         if method == "request_task":
+            params.setdefault("capability", "project")
             return store.send(owner, kind="request_task", **params)
         if method == "read_inbox":
             return store.read(owner, **params)
@@ -111,11 +114,14 @@ class Node:
                 line = await asyncio.wait_for(reader.readline(), 10)
                 req = json.loads(line)
                 if hmac.compare_digest(self.owner_key, req["token"]):
-                    if req["method"] not in owner_cli.OPERATIONS:
+                    if req["method"] in projects.LOCAL:
+                        value = await projects.local(self.store.db, req["method"], req["params"])
+                    elif req["method"] not in owner_cli.OPERATIONS:
                         raise ValueError("unknown local operation")
-                    value = await self.management.local_action(
-                        req["method"], json.dumps(req["params"]).encode()
-                    )
+                    else:
+                        value = await self.management.local_action(
+                            req["method"], json.dumps(req["params"]).encode()
+                        )
                 else:
                     value = self.call(req["token"], req["method"], req["params"])
                 response = {"result": value}
@@ -156,6 +162,7 @@ class Node:
                 jobs.append(asyncio.create_task(self.maintain()))
                 jobs.append(asyncio.create_task(self.membership.run()))
                 self.devices.start()
+                jobs.append(asyncio.create_task(self.requests.run()))
                 if web_port is not None:
                     from .console import Console
 
@@ -241,6 +248,15 @@ def main():
         command.add_argument("home", type=Path)
         if name == "revoke-app":
             command.add_argument("device_id")
+        elif name == "share-session":
+            command.add_argument("provider", choices=["codex", "opencode"])
+            command.add_argument("session")
+            command.add_argument("--project", type=Path, default=Path.cwd())
+            command.add_argument("--title")
+            command.add_argument("--device")
+            command.add_argument("--executable")
+        elif name == "unshare-session":
+            command.add_argument("share")
     recover = commands.add_parser("recover", help="release a reviewed blocked task while offline")
     recover.add_argument("home", type=Path)
     recover.add_argument("agent")

@@ -55,14 +55,19 @@ class NativeSession:
         self.node = node
         self.owner, self.peer = request["to"], request["sender"]
         # Distinguish direct work from delegation, even with an identical thread ID.
-        self.scope = json.dumps(
-            [
-                request["threadId"],
-                request.get("capability"),
-                request.get("origin"),
-                bool(request.get("replyTo")),
-            ]
-        )
+        scope = [
+            request["threadId"],
+            request.get("capability"),
+            request.get("origin"),
+            bool(request.get("replyTo")),
+        ]
+        # Old chat and integration bindings survive upgrades. Re-approval always
+        # gets a fresh execution context, even on the same Link thread.
+        if request.get("kind") == "request_task":
+            grant = node.store.task(self.owner, request["eventId"])["collaboration"]
+            if grant:
+                scope.append(grant)
+        self.scope = json.dumps(scope)
         self.policy = _policy(node.cfg, node.home, self.owner, self.peer)
         row = node.store.db.execute(
             """SELECT workspace,native_id FROM native_sessions

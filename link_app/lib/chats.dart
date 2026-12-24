@@ -44,7 +44,9 @@ class ChatHeader extends StatelessWidget {
                   '新建会话',
                   style: Theme.of(context).textTheme.titleLarge,
                 ),
-                subtitle: Text('以 $identity 发送 · 新会话有独立的上下文'),
+                subtitle: Text(
+                  s.personal ? '选择想聊天的 Agent 或好友' : '以 $identity 发送',
+                ),
               ),
               for (final p in contacts)
                 ListTile(
@@ -74,8 +76,6 @@ class ChatHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = session;
     final canSwitch = s.identities.length > 1 && s.online;
-    final actor = s.identities.where((i) => i['self'] == s.address).firstOrNull;
-    final human = actor?['human'] ?? s.actor == s.device.endpoint.owner;
     return Padding(
       padding: const EdgeInsets.only(top: 6),
       child: Column(
@@ -101,7 +101,9 @@ class ChatHeader extends StatelessWidget {
                       PopupMenuItem<String>(
                         value: i['name'],
                         child: Text(
-                          '${i["self"]} · ${i["human"] == true ? "个人" : "Agent"}',
+                          i['name'] == s.device.endpoint.owner
+                              ? '我的会话'
+                              : '以 ${i["self"]} 发送',
                         ),
                       ),
                   ],
@@ -112,7 +114,7 @@ class ChatHeader extends StatelessWidget {
                         children: [
                           Flexible(
                             child: Text(
-                              s.address,
+                              s.personal ? s.label : s.address,
                               style: const TextStyle(
                                 fontSize: 18,
                                 fontWeight: FontWeight.w700,
@@ -139,7 +141,7 @@ class ChatHeader extends StatelessWidget {
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
-                              '${human ? "个人" : "Agent"} · ${s.online ? s.connectionPath : "离线"}${s.online && !s.writable ? " · 只读" : ""}',
+                              '${s.personal ? "我的会话" : "以 Agent 身份发送"} · ${s.online ? s.connectionPath : "离线"}${s.online && !s.writable ? " · 只读" : ""}',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(

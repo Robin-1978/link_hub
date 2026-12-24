@@ -14,6 +14,18 @@
   },
   "exchanges": [
     {
+      "request": {"jsonrpc": "2.0", "id": "d3", "method": "development.reply", "params": {"share": "s1", "prompt": "p1", "decision": "deny"}},
+      "response": {"jsonrpc": "2.0", "id": "d3", "result": {"state": "accepted"}}
+    },
+    {
+      "request": {"jsonrpc": "2.0", "id": "d1", "method": "development.read", "params": {"share": "s1"}},
+      "response": {"jsonrpc": "2.0", "id": "d1", "result": {"state": "idle", "messages": []}}
+    },
+    {
+      "request": {"jsonrpc": "2.0", "id": "d2", "method": "development.send", "params": {"share": "s1", "text": "Run tests", "clientRequestId": "a1"}},
+      "response": {"jsonrpc": "2.0", "id": "d2", "result": {"state": "accepted"}}
+    },
+    {
       "request": {
         "jsonrpc": "2.0", "id": "a1", "method": "admin.action",
         "params": {"operation": "local", "data": {"name": "robin", "other": "bot"}}

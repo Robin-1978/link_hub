@@ -1,6 +1,6 @@
 {
   "openrpc": "1.3.2",
-  "info": {"title": "Link device API", "version": "1.4.0"},
+  "info": {"title": "Link device API", "version": "1.5.0"},
   "x-profile": "link.device.v1",
   "x-envelopes": {"$ref": "../../common/v1/rpc.json#/definitions"},
   "x-additionalParams": false,
@@ -63,6 +63,41 @@
         }
       },
       "errors": [{"$ref": "#/components/errors/InvalidParams"}]
+    },
+    {
+      "name": "development.read",
+      "summary": "读取本机专门分享给此管理员设备的项目会话状态和最近进度。仅接受分享编号。",
+      "paramStructure": "by-name",
+      "params": [
+        {"name": "share", "required": true, "schema": {"$ref": "../../common/v1/types.json#/definitions/ID"}}
+      ],
+      "result": {"name": "progress", "schema": {"$ref": "schemas/development.json#/definitions/Progress"}},
+      "errors": [{"$ref": "#/components/errors/InvalidParams"}, {"$ref": "#/components/errors/ReadOnly"}]
+    },
+    {
+      "name": "development.send",
+      "summary": "向指定原生会话提交一个开发指令。结果表示提交状态，不表示开发完成。",
+      "paramStructure": "by-name",
+      "params": [
+        {"name": "share", "required": true, "schema": {"$ref": "../../common/v1/types.json#/definitions/ID"}},
+        {"name": "text", "required": true, "schema": {"$ref": "../../common/v1/types.json#/definitions/Text"}},
+        {"name": "clientRequestId", "required": true, "schema": {"$ref": "../../common/v1/types.json#/definitions/ID"}}
+      ],
+      "result": {"name": "receipt", "schema": {"$ref": "schemas/development.json#/definitions/Receipt"}},
+      "errors": [{"$ref": "#/components/errors/InvalidParams"}, {"$ref": "#/components/errors/ReadOnly"}]
+    },
+    {
+      "name": "development.reply",
+      "summary": "仅对当前设备、指定会话和仍在等待的单次请求作答。禁止永久授权。",
+      "paramStructure": "by-name",
+      "params": [
+        {"name": "share", "required": true, "schema": {"$ref": "../../common/v1/types.json#/definitions/ID"}},
+        {"name": "prompt", "required": true, "schema": {"$ref": "../../common/v1/types.json#/definitions/ID"}},
+        {"name": "decision", "required": true, "schema": {"type": "string", "enum": ["allowOnce", "deny", "answer"]}},
+        {"name": "answers", "required": false, "schema": {"type": "object"}}
+      ],
+      "result": {"name": "receipt", "schema": {"$ref": "schemas/development.json#/definitions/Receipt"}},
+      "errors": [{"$ref": "#/components/errors/InvalidParams"}, {"$ref": "#/components/errors/ReadOnly"}]
     },
     {
       "name": "thread.list",
@@ -299,7 +334,7 @@
           "required": true,
           "schema": {
             "type": "string",
-            "enum": ["identity", "local", "request", "decision", "contact", "task", "device-revoke", "invite-node"]
+            "enum": ["identity", "local", "request", "decision", "contact", "task", "collaboration", "device-revoke", "invite-node"]
           }
         },
         {"name": "data", "required": true, "schema": {"type": "object"}}

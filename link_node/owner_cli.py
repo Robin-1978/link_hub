@@ -3,14 +3,25 @@
 import asyncio
 import getpass
 import json
+import shutil
 import ssl
 import sys
+from pathlib import Path
 
 import qrcode
 
 from . import local
 
-COMMANDS = ("bind-app", "apps", "revoke-app", "join-hub", "invite-node")
+COMMANDS = (
+    "bind-app",
+    "apps",
+    "revoke-app",
+    "join-hub",
+    "invite-node",
+    "share-session",
+    "shared-sessions",
+    "unshare-session",
+)
 OPERATIONS = {
     "app-invite",
     "app-status",
@@ -93,7 +104,29 @@ async def bind(home):
 
 
 async def run(args, home):
-    if args.operation == "bind-app":
+    if args.operation == "share-session":
+        executable = shutil.which(args.executable or args.provider)
+        if not executable:
+            raise ValueError("未找到本机客户端，请指定 --executable")
+        project = args.project.resolve()
+        result = await call(
+            home,
+            args.operation,
+            provider=args.provider,
+            native=args.session,
+            directory=str(project),
+            executable=str(Path(executable).absolute()),
+            title=args.title or project.name,
+            device=args.device,
+        )
+        print("已分享", result["id"])
+    elif args.operation == "unshare-session":
+        await call(home, args.operation, share=args.share)
+        print("已取消分享")
+    elif args.operation == "shared-sessions":
+        for item in (await call(home, args.operation))["shares"]:
+            print(item["id"], item["device"], item["provider"], item["title"])
+    elif args.operation == "bind-app":
         await bind(home)
     elif args.operation == "apps":
         for row in (await call(home, "app-status"))["bindings"]:

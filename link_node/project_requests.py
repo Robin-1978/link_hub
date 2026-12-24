@@ -1,0 +1,256 @@
+"""Transient decisions from native sessions. Only a bound phone can reply once."""
+
+import asyncio
+import json
+import re
+
+from websockets.exceptions import WebSocketException
+
+from .events import new_id
+
+
+def label(item, key):
+    return "\n".join(filter(None, [item[key], item.get("description")]))
+
+
+class Prompt:
+    def __init__(self, detail, submit, fields=()):
+        self.data = {
+            "id": new_id(),
+            "detail": detail,
+            "kind": "question" if fields else "permission",
+            "fields": [],
+        }
+        self.submit = submit
+        self.keys = {}
+        self.busy = False
+        if len(fields) > 8:
+            raise ValueError("unsupported form")
+        for field in fields:
+            kind = field.get("type", "string")
+            key = field["key"]
+            if (
+                key in self.keys
+                or field.get("hidden")
+                or field.get("when")
+                or kind not in ("string", "boolean", "multiselect")
+            ):
+                raise ValueError("unsupported field")
+            opts = field.get("options") or []
+            names = [label(o, "label") for o in opts]
+            values = [o.get("value", o["label"]) for o in opts]
+            if kind == "boolean":
+                names, values = ["是", "否"], [True, False]
+            if len(set(names)) != len(names) or len(names) > 32:
+                raise ValueError("ambiguous options")
+            self.keys[key] = values
+            self.data["fields"].append(
+                {
+                    "label": label(field, "title") if field.get("title") else key,
+                    "options": names,
+                    "multiple": kind == "multiselect",
+                    "custom": kind == "string" and (not opts or bool(field.get("custom"))),
+                }
+            )
+        if len(json.dumps(self.data, ensure_ascii=False).encode()) > 16384:
+            raise ValueError("use desktop")
+
+    def validate(self, query):
+        if self.busy or query.prompt != self.data["id"]:
+            raise ValueError("expired request")
+        answers = query.answers
+        if not self.keys:
+            if answers is not None or query.decision not in ("allowOnce", "deny"):
+                raise ValueError("expected a one-time decision")
+            return query.decision == "allowOnce"
+        if query.decision != "answer" or not answers or len(answers) != len(self.keys):
+            raise ValueError("incomplete answer")
+        result = {}
+        for i, (name, values) in enumerate(self.keys.items()):
+            item = answers.get(str(i))
+            field = self.data["fields"][i]
+            if field["custom"] and isinstance(item, str) and item.strip() and len(item) <= 2048:
+                result[name] = item
+            elif (
+                isinstance(item, list)
+                and item
+                and (field["multiple"] or len(item) == 1)
+                and all(type(n) is int and 0 <= n < len(values) for n in item)
+                and len(set(item)) == len(item)
+            ):
+                result[name] = [values[n] for n in item] if field["multiple"] else values[item[0]]
+            else:
+                raise ValueError("invalid answer")
+        return result
+
+
+def codex_prompt(client, message):
+    params = message["params"]
+    if params.get("threadId") != client.ident or "id" not in message:
+        return None
+
+    async def submit(answer, check):
+        if isinstance(answer, bool):
+            result = {"decision": "accept" if answer else "decline"}
+        else:
+            result = {"answers": {k: {"answers": [v]} for k, v in answer.items()}}
+        check()
+        await client.ws.send(json.dumps({"id": message["id"], "result": result}))
+
+    if message["method"] == "item/commandExecution/requestApproval":
+        choices = params.get("availableDecisions") or ["accept", "decline"]
+        if (
+            not params.get("command")
+            or not params.get("cwd")
+            or params.get("additionalPermissions")
+            or params.get("networkApprovalContext")
+            or params.get("kind") not in (None, "command")
+            or not all(k in choices for k in ("accept", "decline"))
+        ):
+            return None
+        return Prompt(
+            "\n\n".join(
+                filter(
+                    None,
+                    [
+                        "运行命令",
+                        params["command"],
+                        "工作目录\n" + params["cwd"],
+                        params.get("reason"),
+                    ],
+                )
+            ),
+            submit,
+        )
+    if message["method"] == "item/tool/requestUserInput" and params.get("questions"):
+        if any(q.get("isSecret") for q in params["questions"]):
+            return None
+        return Prompt(
+            "请选择或填写答案",
+            submit,
+            [
+                dict(
+                    key=q["id"],
+                    title=q["question"],
+                    options=q.get("options"),
+                    custom=q.get("isOther"),
+                )
+                for q in params["questions"]
+            ],
+        )
+    return None
+
+
+def opencode_prompt(client, kind, item):
+    if item.get("sessionID") != client.ident or not re.fullmatch(r"[a-zA-Z0-9_-]+", item["id"]):
+        return None
+    path = client.path + "/" + kind
+
+    async def submit(answer, check):
+        if item not in await client.get(path):
+            raise ValueError("request changed")
+        payload = (
+            {"decision": "once" if answer else "reject"}
+            if kind == "permission"
+            else {"answer": answer}
+        )
+        check()
+        await client.post(path + "/" + item["id"] + "/reply", payload)
+
+    if kind == "permission" and item.get("resources"):
+        return Prompt(
+            "\n\n".join(
+                filter(
+                    None,
+                    [
+                        item["action"],
+                        "\n".join(item["resources"]),
+                        item.get("message"),
+                    ],
+                )
+            ),
+            submit,
+        )
+    if kind == "form" and item.get("fields"):
+        return Prompt(item["title"], submit, item["fields"])
+    return None
+
+
+class Requests:
+    """Watch only locally shared sessions. Never persist native prompts, answers or commands."""
+
+    def __init__(self, node):
+        self.node = node
+        self.pending = {}
+
+    def get(self, share):
+        return next(iter(self.pending.get(share, {}).values()), None)
+
+    async def reply(self, query, check):
+        prompt = self.get(query.share)
+        if not prompt:
+            raise ValueError("request no longer pending")
+        answer = prompt.validate(query)
+        prompt.busy = True
+
+        def current():
+            check()
+            if self.get(query.share) is not prompt:
+                raise ValueError("request changed")
+
+        try:
+            await prompt.submit(answer, current)
+        finally:
+            items = self.pending.get(query.share, {})
+            for key in list(items):
+                if items[key] is prompt:
+                    del items[key]
+        return {"state": "accepted"}
+
+    async def watch(self, grant):
+        from .project_adapters import PROVIDERS
+
+        share = grant["id"]
+        while True:
+            try:
+                async with PROVIDERS[grant["provider"]](grant).connect() as client:
+                    items = self.pending[share] = {}
+                    await client.watch(items)
+            except (
+                ValueError,
+                TypeError,
+                OSError,
+                KeyError,
+                AttributeError,
+                asyncio.TimeoutError,
+                WebSocketException,
+            ):
+                pass
+            finally:
+                self.pending.pop(share, None)
+            await asyncio.sleep(8)
+
+    async def run(self):
+        jobs = {}
+        try:
+            while True:
+                grants = {
+                    row["id"]: row
+                    for row in self.node.store.db.execute(
+                        """SELECT s.* FROM project_shares s JOIN devices d ON d.id=s.device
+                        WHERE d.admin=1 AND d.writable=1"""
+                    )
+                    if row["device"] in self.node.devices.online
+                    or (row["provider"] == "codex" and row["id"] in jobs)
+                }
+                for key in jobs.keys() - grants.keys():
+                    job = jobs.pop(key)
+                    job.cancel()
+                    await asyncio.gather(job, return_exceptions=True)
+                for key in grants.keys() - jobs.keys():
+                    jobs[key] = asyncio.create_task(self.watch(grants[key]))
+                await asyncio.sleep(1)
+        finally:
+            for job in jobs.values():
+                job.cancel()
+            await asyncio.gather(*jobs.values(), return_exceptions=True)

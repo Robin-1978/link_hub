@@ -1,0 +1,44 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "Share": {
+      "type": "object", "additionalProperties": false, "required": ["id", "provider", "title"],
+      "properties": {
+        "id": {"$ref": "../../../common/v1/types.json#/definitions/ID"},
+        "provider": {"enum": ["codex", "opencode"]},
+        "pending": {"$ref": "../../../common/v1/types.json#/definitions/ID"},
+        "title": {"type": "string", "minLength": 1, "maxLength": 80}
+      }
+    },
+    "Prompt": {
+      "type": "object", "additionalProperties": false, "required": ["id", "kind", "detail", "fields"],
+      "properties": {
+        "id": {"$ref": "../../../common/v1/types.json#/definitions/ID"},
+        "kind": {"enum": ["permission", "question"]},
+        "detail": {"type": "string"},
+        "fields": {"type": "array", "maxItems": 8, "items": {
+          "type": "object", "additionalProperties": false, "required": ["label", "options", "multiple", "custom"],
+          "properties": {
+            "label": {"type": "string"}, "multiple": {"type": "boolean"}, "custom": {"type": "boolean"},
+            "options": {"type": "array", "items": {"type": "string"}}
+          }
+        }}
+      }
+    },
+    "Progress": {
+      "type": "object", "additionalProperties": false, "required": ["state", "messages"],
+      "properties": {
+        "state": {"enum": ["idle", "running", "waiting", "failed", "offline"]},
+        "prompt": {"$ref": "#/definitions/Prompt"},
+        "messages": {"type": "array", "maxItems": 24, "items": {
+          "type": "object", "additionalProperties": false, "required": ["role", "text"],
+          "properties": {"role": {"enum": ["user", "assistant"]}, "text": {"$ref": "../../../common/v1/types.json#/definitions/Text"}}
+        }}
+      }
+    },
+    "Receipt": {
+      "type": "object", "additionalProperties": false, "required": ["state"],
+      "properties": {"state": {"enum": ["accepted", "queued", "unknown", "offline"]}}
+    }
+  }
+}

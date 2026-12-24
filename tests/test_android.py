@@ -138,14 +138,7 @@ async def test_agent_to_android_and_back(tmp_path, monkeypatch):
             async with devices.running((relay, tmp_path)) as (node, owner):
                 await devices.post(owner, "local", name="owner", other="bot")
                 if chat:
-                    await devices.post(
-                        owner,
-                        "contact",
-                        name="bot",
-                        address="east/owner",
-                        allowed=[],
-                        autoReply=True,
-                    )
+                    assert node.cfg.agents["bot"].chatFrom == ["east/owner"]
                 invite = await devices.post(owner, "app-invite")
                 await adb("shell", "pm", "grant", PACKAGE, "android.permission.CAMERA")
                 camera_image(invite["qr"])
@@ -160,7 +153,7 @@ async def test_agent_to_android_and_back(tmp_path, monkeypatch):
                 await visible(pin=node.devices.pending["fingerprint"])
                 await devices.post(owner, "device-decision", id=invite["id"], action="approve")
                 await devices.wait(lambda: node.devices.online, 20)
-                await visible("east/bot")
+                await visible("聊天")
                 if p2p:
                     await devices.wait(lambda: node.devices.direct, 25)
                     await connections[-1].close()

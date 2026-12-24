@@ -19,6 +19,7 @@ from .local import create_home, save
 from .model import Model
 
 Secret = Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{32,128}$")]
+Project = Annotated[str, Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,62}$")]
 DEFAULT_STUN = "stun:stun.cloudflare.com:3478"
 
 
@@ -69,6 +70,7 @@ class Runner(Model):
 class Agent(Model):
     token: Secret
     human: bool = False
+    project: Project | None = None
     # Presence allows messages. Values grant incoming task types to this sender.
     contacts: dict[Address, list[Skill]] = {}
     # Inbound conversation only. No task or delegation capability is implied.
@@ -117,6 +119,8 @@ class Config(Model):
     hub: Hub | None = None
     direct: Direct | None = None
     agents: dict[Name, Agent] = Field(min_length=1)
+    # The receiving owner assigns group membership. Never use sender-supplied names.
+    peerProjects: dict[Address, Project] = {}
     rooms: dict[Name, list[Address]] = {}
 
     @property
@@ -139,14 +143,16 @@ class Config(Model):
 
     @model_validator(mode="after")
     def validate_policy(self):
+        if any(peer.split("/")[0] == self.nodeId for peer in self.peerProjects):
+            raise ValueError("use agent.project for local identities")
         tokens = [a.token for a in self.agents.values()]
         if self.hub:
             tokens.append(self.hub.token)
         if len(tokens) != len(set(tokens)):
             raise ValueError("use distinct tokens for the relay and each agent")
         for name, agent in self.agents.items():
-            if agent.human and agent.runner:
-                raise ValueError("a human identity cannot have a runner")
+            if agent.human and (agent.runner or agent.project):
+                raise ValueError("a human identity cannot have a runner or project")
             if not set(agent.chatFrom) <= agent.contacts.keys():
                 raise ValueError("chatFrom requires registered contacts")
             if agent.chatFrom and (not agent.runner or agent.runner.kind not in {"acp", "codex"}):

@@ -20,6 +20,9 @@ DEVICE_BIND = 'device.bind'
 SYNC_SNAPSHOT = 'sync.snapshot'
 EVENTS_SUBSCRIBE = 'events.subscribe'
 DEVICE_OFFER = 'device.offer'
+DEVELOPMENT_READ = 'development.read'
+DEVELOPMENT_SEND = 'development.send'
+DEVELOPMENT_REPLY = 'development.reply'
 THREAD_LIST = 'thread.list'
 MESSAGE_SYNC = 'message.sync'
 MESSAGE_LIST = 'message.list'
@@ -33,6 +36,7 @@ METHOD_NOT_FOUND = {'code': -32601, 'message': 'method not found'}
 INVALID_PARAMS = {'code': -32602, 'message': 'invalid parameters or policy'}
 READ_ONLY = {'code': -32003, 'message': 'read-only device'}
 TASK_STATES = {
+    'approval': 'TASK_STATE_SUBMITTED',
     'ready': 'TASK_STATE_SUBMITTED',
     'running': 'TASK_STATE_WORKING',
     'completed': 'TASK_STATE_COMPLETED',
@@ -51,7 +55,7 @@ Skill = Annotated[str, Field(pattern='^[a-zA-Z][a-zA-Z0-9_.-]{0,79}$')]
 ID = Annotated[str, Field(pattern='^[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}$')]
 Text = Annotated[str, Field(pattern='\\S', min_length=1, max_length=8192)]
 Kind = Literal['message', 'question', 'evidence', 'proposal', 'request_task', 'started', 'result', 'blocked', 'canceled']
-TaskStatus = Literal['ready', 'running', 'completed', 'canceled', 'blocked', 'waiting', 'waiting_children', 'expired']
+TaskStatus = Literal['approval', 'ready', 'running', 'completed', 'canceled', 'blocked', 'waiting', 'waiting_children', 'expired']
 Token = Annotated[str, Field(pattern='^[a-zA-Z0-9_-]{43}$')]
 
 
@@ -78,6 +82,23 @@ class DeviceBind(Model):
 
 class DeviceOffer(Model):
     sdp: Annotated[str, Field(min_length=1, max_length=32768)]
+
+
+class DevelopmentRead(Model):
+    share: ID
+
+
+class DevelopmentSend(Model):
+    share: ID
+    text: Text
+    clientRequestId: ID
+
+
+class DevelopmentReply(Model):
+    share: ID
+    prompt: ID
+    decision: Literal['allowOnce', 'deny', 'answer']
+    answers: dict = None
 
 
 class ThreadList(Model):
@@ -132,5 +153,5 @@ class TaskCreate(Model):
 
 
 class AdminAction(Model):
-    operation: Literal['identity', 'local', 'request', 'decision', 'contact', 'task', 'device-revoke', 'invite-node']
+    operation: Literal['identity', 'local', 'request', 'decision', 'contact', 'task', 'collaboration', 'device-revoke', 'invite-node']
     data: dict

@@ -43,6 +43,17 @@
       "required": ["identities", "membership", "pairing", "devices"],
       "additionalProperties": false,
       "properties": {
+        "collaborations": {"type": "array", "maxItems": 32, "items": {
+          "type": "object", "additionalProperties": false, "required": ["id", "source", "target", "approved"],
+          "properties": {
+            "id": {"$ref": "../../../common/v1/types.json#/definitions/ID"},
+            "source": {"type": "string"}, "target": {"type": "string"}, "approved": {"type": "boolean"},
+            "sender": {"$ref": "../../../common/v1/types.json#/definitions/Address"},
+            "recipient": {"$ref": "../../../common/v1/types.json#/definitions/Address"},
+            "preview": {"type": "string", "maxLength": 257}
+          }
+        }},
+        "development": {"type": "array", "items": {"$ref": "development.json#/definitions/Share"}},
         "identities": {"type": "array", "items": {
           "type": "object", "additionalProperties": false,
           "required": ["name", "self", "human", "runner", "automatic", "peers", "rooms"],

@@ -4,6 +4,7 @@ import hashlib
 import json
 
 from . import _protocol as rpc
+from . import projects
 from .config import DEFAULT_STUN
 from .model import Model
 
@@ -56,6 +57,15 @@ class Session:
                 "pairing": {k: v for k, v in management.pairing.state.items() if k != "code"},
                 "devices": self.node.devices.state()["bindings"],
             }
+            if self.binding["writable"]:
+                if routes := self.node.store.collaborations.list():
+                    view["admin"]["collaborations"] = routes
+                granted = projects.shares(self.node.store.db, self.binding["id"])
+                for share in granted:
+                    if prompt := self.node.requests.get(share["id"]):
+                        share["pending"] = prompt.data["id"]
+                if granted:
+                    view["admin"]["development"] = granted
             return self.node.store.db.total_changes, view
         row = self.node.store.db.execute(
             "SELECT revision FROM revisions WHERE owner=?", (self.address,)
@@ -72,8 +82,19 @@ class Session:
     async def dispatch(self, request):
         method, args = request.method, request.params
         management = self.node.management
+        development = {
+            rpc.DEVELOPMENT_READ: rpc.DevelopmentRead,
+            rpc.DEVELOPMENT_SEND: rpc.DevelopmentSend,
+            rpc.DEVELOPMENT_REPLY: rpc.DevelopmentReply,
+        }
+        if method in development:
+            if not self.admin or not self.binding["writable"]:
+                raise PermissionError()
+            return await projects.dispatch(
+                self.node, self.binding["id"], development[method].model_validate(args)
+            )
         if method == rpc.ADMIN_ACTION:
-            if not self.admin:
+            if not self.admin or not self.binding["writable"]:
                 raise PermissionError()
             action = rpc.AdminAction.model_validate(args)
             if action.operation == "device-revoke" and action.data.get("id") == self.binding["id"]:

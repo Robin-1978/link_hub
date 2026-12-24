@@ -58,6 +58,43 @@ class NodeSession extends ChangeNotifier {
   String get actor => _selected ?? device.endpoint.owner;
   String get address => '$label/$actor';
   Json? admin;
+  bool get personal => actor == device.endpoint.owner;
+  List<Json> get projects =>
+      (admin?['development'] as List?)?.cast<Json>() ?? const [];
+  List<Json> get collaborations =>
+      (admin?['collaborations'] as List?)?.cast<Json>() ?? const [];
+
+  String? pendingPrompt(String share) =>
+      projects.where((p) => p['id'] == share).firstOrNull?['pending'];
+
+  Future<Json> answerProject(
+    String share,
+    String prompt,
+    String decision, [
+    Json? answers,
+  ]) {
+    if (!canSend || pendingPrompt(share) != prompt) {
+      throw const LinkError('请求已经处理或已失效');
+    }
+    return _read(Wire.developmentReply, {
+      'share': share,
+      'prompt': prompt,
+      'decision': decision,
+      'answers': ?answers,
+    }, project: true);
+  }
+
+  Future<Json> project(String share, {String? text, String? request}) {
+    if (!canSend || !projects.any((p) => p['id'] == share)) {
+      throw const LinkError('项目未连接或已停止分享');
+    }
+    return _read(text == null ? Wire.developmentRead : Wire.developmentSend, {
+      'share': share,
+      'text': ?text,
+      if (text != null) 'clientRequestId': request!,
+    }, project: true);
+  }
+
   List<Json> get identities =>
       (admin?['identities'] as List?)?.cast<Json>() ?? const [];
   Json get pairing => admin?['pairing'] ?? const <String, dynamic>{};
@@ -451,12 +488,15 @@ class NodeSession extends ChangeNotifier {
   Future<Json> readCase(String caseId, int cursor) =>
       _read(Wire.caseGet, {'caseId': caseId, 'cursor': cursor});
 
-  Future<Json> _read(String method, Json params) async {
+  Future<Json> _read(String method, Json params, {bool project = false}) async {
     final channel = _channel;
     final identity = address;
     if (channel == null || !online) throw const LinkError('节点离线');
-    final page = await channel.call(method, {..._scope, ...params});
-    if (channel != _channel || identity != address) {
+    final page = await channel.call(method, {
+      if (!project) ..._scope,
+      ...params,
+    });
+    if (channel != _channel || (!project && identity != address)) {
       throw const LinkError('连接或身份已更换，请重新加载');
     }
     return page;

@@ -9,6 +9,9 @@ abstract final class Wire {
   static const syncSnapshot = 'sync.snapshot';
   static const eventsSubscribe = 'events.subscribe';
   static const deviceOffer = 'device.offer';
+  static const developmentRead = 'development.read';
+  static const developmentSend = 'development.send';
+  static const developmentReply = 'development.reply';
   static const threadList = 'thread.list';
   static const messageSync = 'message.sync';
   static const messageList = 'message.list';

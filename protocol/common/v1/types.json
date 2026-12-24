@@ -24,7 +24,7 @@
     },
     "TaskStatus": {
       "type": "string",
-      "enum": ["ready", "running", "completed", "canceled", "blocked", "waiting", "waiting_children", "expired"]
+      "enum": ["approval", "ready", "running", "completed", "canceled", "blocked", "waiting", "waiting_children", "expired"]
     }
   }
 }

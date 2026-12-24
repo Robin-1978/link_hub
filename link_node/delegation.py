@@ -63,7 +63,7 @@ class Turn:
         reply = params.get("replyTo")
         capability = None
         if method == "request_task":
-            capability = params["capability"]
+            capability = params.get("capability", "project")
             if capability not in self.contacts[to] or to in self.delegated:
                 raise ValueError("delegation not allowed or already requested")
             if to in self.previous:

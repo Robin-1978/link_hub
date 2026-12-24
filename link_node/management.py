@@ -76,6 +76,11 @@ class Revoke(Model):
     id: ID
 
 
+class Collaboration(Model):
+    id: ID
+    action: Literal["approve", "reject", "revoke"]
+
+
 class Task(Actor):
     taskId: ID
     version: int
@@ -153,6 +158,7 @@ class Management:
             "identities": identities,
             "pairing": self.pairing.state,
             "devices": node.devices.state(),
+            "collaborations": node.store.collaborations.list(),
         }
         if name and peer and name in cfg.agents:
             try:
@@ -209,6 +215,7 @@ class Management:
             "request": RequestContact,
             "decision": PairDecision,
             "contact": Contact,
+            "collaboration": Collaboration,
             "send": Message,
             "task": Task,
         }.get(operation)
@@ -241,6 +248,11 @@ class Management:
             self.pairing.request(data.name, data.target.strip(), data.note)
         elif operation == "decision":
             self.pairing.decide(data.id, data.action, data.name)
+        elif operation == "collaboration":
+            for task in node.store.collaborations.decide(data.id, data.action):
+                if task in node.running:
+                    node.running[task].cancel()
+            self.revision += 1
         elif operation == "contact":
             update(node, data.name, data.address, data.allowed, auto_reply=data.autoReply)
             self.revision += 1

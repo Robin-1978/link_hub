@@ -8,6 +8,14 @@ typedef Activity = (NodeSession, String, Json);
 class Inbox {
   Inbox(Iterable<NodeSession> sessions) {
     for (final s in sessions) {
+      if (s.canSend) {
+        for (final route in s.collaborations) {
+          if (route['approved'] == false) collaborations.add((s, route));
+        }
+        for (final project in s.projects) {
+          if (project['pending'] != null) requests.add((s, project));
+        }
+      }
       if (s.online && s.pairing['status'] == 'confirm') approvals.add(s);
       for (final entry in s.history.entries) {
         final events = entry.value.events;
@@ -61,8 +69,14 @@ class Inbox {
     }
   }
   final approvals = <NodeSession>[];
+  final requests = <(NodeSession, Json)>[];
+  final collaborations = <(NodeSession, Json)>[];
   final attention = <Activity>[], unread = <Activity>[];
-  int get pending => approvals.length + attention.length;
+  int get pending =>
+      approvals.length +
+      requests.length +
+      collaborations.length +
+      attention.length;
   void markAll() {
     final targets = {
       for (final (s, peer, _) in [...attention, ...unread]) (s, peer),

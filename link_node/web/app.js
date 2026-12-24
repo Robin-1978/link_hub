@@ -28,6 +28,7 @@ const kind = {
   evidence: "证据",
 };
 const taskStatus = {
+  approval: "等待项目批准",
   ready: "待领取",
   running: "执行中",
   waiting: "等待补充",
@@ -134,6 +135,8 @@ async function refresh() {
   renderActors();
   renderContacts();
   renderChat();
+  const waiting = result.collaborations.filter((item) => !item.approved).length;
+  $("cooperate-label").textContent = waiting ? "项目协作 · " + waiting + " 项待确认" : "项目协作";
   const devices = JSON.stringify(result.devices);
   if (lastDevices !== devices) {
     lastDevices = devices;
@@ -228,7 +231,6 @@ async function select(identity, target) {
   lastMessages = null;
   $("query").value = "";
   $("text").value = "";
-  $("skill").value = "";
   $("mode").value = "message";
   setReply(null);
   await refresh();
@@ -246,7 +248,6 @@ async function showThreads() {
       return report("请先发送或清空当前草稿");
     threadId = id;
     $("mode").value = "message";
-    $("skill").value = "";
     setReply(null);
     lastMessages = null;
     $("messages").replaceChildren();
@@ -280,8 +281,7 @@ async function showThreads() {
 }
 function setReply(e) {
   reply = e;
-  $("mode").hidden = !!e || !!peer?.startsWith("#");
-  $("skill").hidden = $("mode").hidden || $("mode").value !== "task";
+  $("mode").hidden = !!e || !!peer?.startsWith("#") || active().human;
   $("reply-label").hidden = $("clear").hidden = !e;
   $("reply-label").textContent = e ? "回复 " + e.sender + " · " + e.text.slice(0, 20) : "";
   if (e) $("text").focus();
@@ -299,7 +299,7 @@ function message(e) {
     e.sender,
     time,
     e.kind !== "message" && kind[e.kind],
-    e.capability,
+    e.capability === "project" ? "" : e.capability,
     taskStatus[e.task?.status],
     mine && !e.room && delivery[e.delivery],
   ]
@@ -513,12 +513,12 @@ function renderPair() {
     $("actions").prepend(button("取消配对", () => decide("cancel")));
   if (p.status === "confirm") {
     $("content").append(el("label", "对方证书 SHA-256 指纹"), el("code", p.fingerprint));
-    explain("请与对方「网络与证书」中的指纹核对。新联系人默认只能收发消息，不会获得任务权限。");
+    explain("请与对方「网络与证书」中的指纹核对。支持聊天的 Agent 会自动回复新好友，使用本机模型额度。");
     action("拒绝", () => decide("reject"), "danger");
     action("确认配对", () => decide("approve"));
   }
   if (p.status === "paired") {
-    explain("联系人已保存在本机。可在会话的「权限」中管理任务授权。");
+    explain("联系人已保存在本机。跨项目授权可在「项目协作」中管理。");
     action("开始会话", () => {
       closeDialog();
       return select(p.owner.split("/")[1], p.peer);
@@ -528,6 +528,31 @@ function renderPair() {
       explain("请核对识别号或邀请码，并确认对方在线、没有其他配对进行中。");
     if (p.status === "invalid") explain("请核对邀请码及双方的证书。已有证书不会被自动替换。");
     action("重新配对", newPair);
+  }
+}
+function collaborations() {
+  openDialog("collaborations", "项目协作");
+  explain("首次批准后，同方向的协作请求会自动放行。反方向需要单独批准。");
+  if (!snapshot.collaborations.length) explain("还没有跨项目协作。");
+  for (const route of snapshot.collaborations) {
+    const direction = route.source + " → " + route.target;
+    $("content").append(button((route.approved ? "已允许 · " : "待确认 · ") + direction, () => {
+      openDialog("collaboration", route.approved ? "撤销项目协作？" : "允许跨项目协作？");
+      info("协作方向", direction);
+      const decide = async (action) => {
+        await modify("collaboration", {id:route.id, action});
+        closeDialog();
+      };
+      if (route.approved) {
+        explain("撤销将取消未完成的工作。已经产生的更改会保留。");
+        action("确认撤销", () => decide("revoke"), "danger");
+      } else {
+        info(route.sender + " → " + route.recipient, route.preview);
+        explain("两个项目中已配对的 Agent 可按此方向自动执行本次和后续工作，可能修改文件或运行命令。");
+        action("拒绝", () => decide("reject"), "danger");
+        action("允许协作", () => decide("approve"));
+      }
+    }));
   }
 }
 function permissions() {
@@ -542,14 +567,14 @@ function permissions() {
     chat.add(new Option("关闭", "off"));
     chat.add(new Option("开启", "on"));
     chat.value = contact.autoReply ? "on" : "off";
-    explain("开启后，对方发来的新私信会唤醒本机 Agent，使用本机模型额度。任务须另行授权。");
+    explain("开启后，对方发来的新私信会唤醒本机 Agent，使用本机模型额度。");
   }
-  const skills = field(
-    "允许对方申请的任务能力",
-    "例如 inspect, review",
-    contact.allowedIncomingTasks.join(", "),
-  );
-  explain("多个能力用英文逗号分隔。留空只允许消息。如果本机已配置自动运行，授权后对应任务可能自动执行。");
+  const legacy = contact.allowedIncomingTasks;
+  let skills;
+  if (legacy.length) {
+    skills = field("已有自动化授权", "", legacy.join(", "));
+    explain("仅用于兼容原有自动化。跨项目协作请在「项目协作」中管理。");
+  }
   action(
     "移除联系人",
     () => {
@@ -574,7 +599,7 @@ function permissions() {
     "danger",
   );
   action("保存权限", async () => {
-    const allowed = [...new Set(skills.value.split(/[,，\s]+/).filter(Boolean))];
+    const allowed = skills ? [...new Set(skills.value.split(/[,，\s]+/).filter(Boolean))] : legacy;
     const data = { name: id, address: target, allowed };
     if (chat && (chat.value === "on") !== contact.autoReply) data.autoReply = chat.value === "on";
     await modify("contact", data);
@@ -606,7 +631,7 @@ function localChat() {
   }
   const who = field("选择同一节点上的身份", "", "", "select");
   for (const i of contacts) who.add(new Option(i.self + (i.human ? " · 个人" : " · Agent"), i.name));
-  explain("这两个身份将互为联系人，消息直接在本机投递。已有权限保持不变，新联系人默认仅能收发消息。");
+  explain("这两个身份将互为联系人，消息直接在本机投递。支持聊天的 Agent 会自动回复新好友，已有权限保持不变。");
   action("开始会话", async () => {
     await modify("local", { name, other: who.value });
     const target = snapshot.nodeId + "/" + who.value;
@@ -723,10 +748,7 @@ $("composer").onsubmit = async (ev) => {
     from = name;
   if (!text || !to || $("submit").disabled) return;
   const data = { name: from, to, text };
-  if (!$("skill").hidden) {
-    data.capability = $("skill").value.trim();
-    if (!data.capability) return report("请先填写要委托的能力名");
-  }
+  if (!$("mode").hidden && $("mode").value === "task") data.capability = "project";
   if (reply)
     Object.assign(data, { replyTo: reply.eventId, threadId: reply.threadId, caseId: reply.caseId });
   else if (threadId) data.threadId = threadId;
@@ -741,7 +763,6 @@ $("composer").onsubmit = async (ev) => {
       if (!to.startsWith("#")) threadId = sent.threadId;
       if ($("text").value.trim() === text) $("text").value = "";
       $("mode").value = "message";
-      $("skill").value = "";
       setReply(null);
       $("text").focus();
     }
@@ -765,6 +786,7 @@ $("mode").onchange = () => setReply(null);
 $("clear").onclick = () => setReply(null);
 $("network-info").onclick = network;
 $("device-info").onclick = renderDevices;
+$("cooperate").onclick = collaborations;
 $("permissions").onclick = permissions;
 $("threads").onclick = () => showThreads().catch((e) => report(e.message));
 $("query").oninput = renderContacts;

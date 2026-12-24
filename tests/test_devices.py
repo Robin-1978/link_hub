@@ -319,7 +319,10 @@ async def test_phone_chat_grant_and_replay_without_task_access(site):
             policy = dict(name="bot", address="east/robin", allowed=[])
             msg = dict(to="east/bot", text="hello", threadId="t-one", clientRequestId="chat-1")
             before = (await call(phone, "sync.snapshot"))["result"]
-            assert before["peers"][0]["chatActive"] is False
+            assert before["peers"][0]["chatActive"] is True
+            await post(owner, "contact", **policy, autoReply=False)
+            await post(owner, "local", name="robin", other="bot")
+            assert not (await call(phone, "sync.snapshot"))["result"]["peers"][0]["chatActive"]
             await call(phone, "message.send", **(msg | {"clientRequestId": "old"}))
             grant = dict(operation="contact", data=policy | {"autoReply": True})
             assert "result" in await call(phone, "admin.action", **grant)

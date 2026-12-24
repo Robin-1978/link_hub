@@ -3,11 +3,13 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'admin.dart';
+import 'agents.dart';
 import 'binding_page.dart';
 import 'cache.dart';
 import 'inbox.dart';
 import 'conversation.dart';
 import 'chats.dart';
+import 'development.dart';
 import 'identity.dart';
 import 'session.dart';
 import 'ui.dart';
@@ -51,7 +53,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       context,
     ).push<bool>(MaterialPageRoute(builder: (_) => BindingPage(workspace)));
     if (!mounted || ok == null) return;
-    setState(() => tab = ok ? 1 : 2);
+    setState(() => tab = ok ? 0 : 2);
     if (ok) notice(context, '绑定成功');
   }
 
@@ -249,16 +251,32 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       for (final (s, p, e) in items.take(10)) _Activity(s, p, e),
     ];
 
-    final online = sessions.where((s) => s.online).length;
+    final agents = sessions.expand(agentCards).toList();
     return [
-      _Summary(
-        online: online,
-        total: sessions.length,
-        attention: inbox.pending,
-        onTap: () => setState(() => tab = 2),
-      ),
-      if (online < sessions.length)
-        const Text('离线身份仅显示上次同步内容，连接状态见「节点」。', style: TextStyle(color: amber)),
+      for (final (s, route) in inbox.collaborations)
+        CollaborationCard(s, route),
+      for (final (s, share) in inbox.requests)
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.front_hand_outlined, color: amber),
+            title: Text('${agentName(share["provider"])} 等你确认'),
+            subtitle: Text('${s.label} · ${share["title"]}'),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => DevelopmentPage(s, share)),
+            ),
+          ),
+        ),
+      if (agents.isNotEmpty) ...[
+        ...agents,
+      ] else if (sessions.any((s) => s.online))
+        ListTile(
+          title: const Text('查看会话'),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: () => setState(() => tab = 1),
+        ),
+      if (sessions.any((s) => !s.online))
+        const Text('离线节点仅显示上次同步的消息。', style: TextStyle(color: amber)),
       for (final s in inbox.approvals)
         Card(
           child: ListTile(
@@ -294,7 +312,14 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         ...tiles(inbox.unread),
       ],
       if (inbox.pending == 0 && inbox.unread.isEmpty)
-        const Hint(Icons.done_all, '已全部处理', '历史消息和任务可在「会话」中查看。'),
+        const Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.done_all_rounded, size: 18, color: muted),
+            SizedBox(width: 6),
+            Text('已全部处理', style: TextStyle(color: muted)),
+          ],
+        ),
     ];
   }
 
@@ -355,69 +380,6 @@ class _Welcome extends StatelessWidget {
   );
 }
 
-class _Summary extends StatelessWidget {
-  const _Summary({
-    required this.online,
-    required this.total,
-    required this.attention,
-    required this.onTap,
-  });
-  final int online, total, attention;
-  final VoidCallback onTap;
-  @override
-  Widget build(BuildContext context) => Material(
-    borderRadius: BorderRadius.circular(22),
-    clipBehavior: Clip.antiAlias,
-    color: ink,
-    child: InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.all(22),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const Icon(
-                  Icons.hub_outlined,
-                  color: Color(0xff7ce2c6),
-                  size: 20,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    '$online / $total 个身份在线',
-                    style: const TextStyle(color: Colors.white),
-                  ),
-                ),
-                const Icon(
-                  Icons.arrow_forward_ios,
-                  color: Colors.white70,
-                  size: 15,
-                ),
-              ],
-            ),
-            const SizedBox(height: 22),
-            Text(
-              '$attention 项需要核对',
-              style: const TextStyle(
-                fontSize: 26,
-                fontWeight: FontWeight.w700,
-                color: Colors.white,
-              ),
-            ),
-            const SizedBox(height: 6),
-            const Text(
-              '待确认的申请、未读追问与异常',
-              style: TextStyle(color: Colors.white70, fontSize: 13),
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
-}
-
 class _Activity extends StatelessWidget {
   const _Activity(this.session, this.peer, this.event);
   final NodeSession session;
@@ -455,7 +417,7 @@ class _Activity extends StatelessWidget {
               Text(event['text'], maxLines: 2, overflow: TextOverflow.ellipsis),
               const SizedBox(height: 4),
               Text(
-                '${session.address} · ${eventTime(event)}',
+                '${session.personal ? session.label : session.address} · ${eventTime(event)}',
                 style: const TextStyle(color: muted, fontSize: 12),
               ),
             ],
@@ -490,7 +452,7 @@ class _NodeCard extends StatelessWidget {
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
-                    session.address,
+                    session.label,
                     style: const TextStyle(
                       fontWeight: FontWeight.bold,
                       fontSize: 17,

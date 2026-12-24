@@ -43,7 +43,7 @@ def task_tools(server, call):
         return await call("send_message", to=to, text=text, kind=kind, replyTo=replyTo)
 
     @server.tool()
-    async def request_task(to: str, capability: str, text: str) -> dict[str, Any]:
+    async def request_task(to: str, text: str, capability: str = "project") -> dict[str, Any]:
         """Delegate once per peer. A slow reply resumes this task with the saved evidence."""
         sent = await call("request_task", to=to, capability=capability, text=text)
         cursor = 0
@@ -149,8 +149,8 @@ def build_server(profile: dict) -> MCPServer:
     @server.tool()
     async def request_task(
         to: str,
-        capability: str,
         text: str,
+        capability: str = "project",
         threadId: str | None = None,
         caseId: str | None = None,
         replyTo: str | None = None,
@@ -158,7 +158,9 @@ def build_server(profile: dict) -> MCPServer:
         clientRequestId: str | None = None,
         newThread: bool = False,
     ) -> dict[str, Any]:
-        """Delegate to one agent. Returns a local eventId. Use get_case to track acceptance.
+        """Ask another agent to work on a project using to and text. The receiving owner
+        approves a new project direction. Only supply capability for a legacy integration.
+        Returns a local eventId. Use get_case to track acceptance.
         Continue the latest thread by default, select threadId or set newThread for a fresh start.
         The deadline is in seconds (1 to 604800). Reuse clientRequestId on retries only."""
         return await call(

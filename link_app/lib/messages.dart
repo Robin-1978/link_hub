@@ -90,11 +90,7 @@ class MessageBubble extends StatelessWidget {
                       Padding(
                         padding: const EdgeInsets.only(top: 6),
                         child: BadgeText(
-                          [
-                            kinds[kind] ?? kind,
-                            if (event['capability'] != null)
-                              event['capability'],
-                          ].join(' · '),
+                          kinds[kind] ?? kind,
                           color: kind == 'blocked' ? amber : teal,
                         ),
                       ),
@@ -108,10 +104,18 @@ class MessageBubble extends StatelessWidget {
                       ),
                     ),
                     if (task != null)
-                      Text(
-                        '任务状态 · ${task['status']}',
-                        style: const TextStyle(color: muted),
-                      ),
+                      Text(switch (task['status']) {
+                        'approval' => '等待批准项目协作',
+                        'ready' => '等待接手',
+                        'running' => '正在处理',
+                        'completed' => '已完成',
+                        'canceled' => '已取消',
+                        'waiting' => '等待回复',
+                        'waiting_children' => '等待其他 Agent',
+                        'blocked' => '需要核对',
+                        'expired' => '已过期',
+                        _ => '等待同步',
+                      }, style: const TextStyle(color: muted)),
                     if (hasActions || receipt || (!plain && own))
                       Wrap(
                         crossAxisAlignment: WrapCrossAlignment.center,

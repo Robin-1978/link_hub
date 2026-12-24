@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'development.dart';
 import 'identity.dart';
 import 'session.dart';
 import 'ui.dart';
@@ -123,10 +124,9 @@ class _AdminPageState extends State<AdminPage> {
     final fields = switch (operation) {
       'request' => ('添加联系人', '识别号或地址', '3821-9654 或 alpha/project-a'),
       'identity' => ('添加 Agent', 'Agent 名称', '以小写字母开头，可包含数字和连字符'),
-      _ => ('联系人权限', '允许的任务能力', '例如 review, inspect'),
+      _ => ('联系人', '', ''),
     };
-    String value =
-        (contact?['allowedIncomingTasks'] as List?)?.join(', ') ?? '';
+    String value = '';
     bool? autoReply = contact?['autoReply'];
     String note = '';
     final result = await showDialog<String>(
@@ -146,21 +146,22 @@ class _AdminPageState extends State<AdminPage> {
                   builder: (context, rebuild) => SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('私信自动回复'),
-                    subtitle: const Text('新私信会唤醒本机 Agent，使用本机模型额度。任务须另行授权。'),
+                    subtitle: const Text('新私信会唤醒本机 Agent，使用本机模型额度。'),
                     value: autoReply!,
                     onChanged: (v) => rebuild(() => autoReply = v),
                   ),
                 ),
               const SizedBox(height: 18),
-              TextFormField(
-                initialValue: value,
-                decoration: InputDecoration(
-                  labelText: fields.$2,
-                  hintText: fields.$3,
+              if (contact == null)
+                TextFormField(
+                  initialValue: value,
+                  decoration: InputDecoration(
+                    labelText: fields.$2,
+                    hintText: fields.$3,
+                  ),
+                  onChanged: (text) => value = text.trim(),
+                  autocorrect: false,
                 ),
-                onChanged: (text) => value = text.trim(),
-                autocorrect: false,
-              ),
               const SizedBox(height: 12),
               if (operation == 'request') ...[
                 TextField(
@@ -169,9 +170,7 @@ class _AdminPageState extends State<AdminPage> {
                   decoration: const InputDecoration(labelText: '验证消息（选填）'),
                 ),
                 const Text('只填识别号时由对方选择接收身份。申请和验证消息经过 Hub。'),
-              ] else if (contact != null)
-                const Text('留空仅允许消息。能力用逗号分隔，已配置的后台 Agent 可能自动执行这些任务。')
-              else
+              ] else if (contact == null)
                 const Text('节点将在本机创建 MCP 配置。新 Agent 默认没有联系人或后台运行器。'),
             ],
           ),
@@ -195,14 +194,7 @@ class _AdminPageState extends State<AdminPage> {
     );
     if (!mounted || result == null) return;
     if (operation == 'contact') {
-      final skills = value
-          .split(RegExp(r'[,，\s]+'))
-          .where((s) => s.isNotEmpty)
-          .toSet();
       final remove = result == 'remove';
-      if (!remove && !skills.every(Wire.skill.hasMatch)) {
-        return notice(context, '请核对任务能力名');
-      }
       if (remove &&
           !await _confirm(
             context,
@@ -215,7 +207,7 @@ class _AdminPageState extends State<AdminPage> {
         await perform(operation, {
           'name': actor,
           'address': contact!['address'],
-          'allowed': remove ? null : skills.toList(),
+          'allowed': remove ? null : contact['allowedIncomingTasks'],
           if (!remove && autoReply != contact['autoReply'])
             'autoReply': autoReply,
         });
@@ -250,6 +242,46 @@ class _AdminPageState extends State<AdminPage> {
     await perform('decision', {'id': p['id'], 'action': action, 'name': ?name});
   }
 
+  List<Widget> replies() {
+    final settings = <Widget>[];
+    for (final a in node.identities) {
+      if (a['human'] == true) continue;
+      final contact = (a['peers'] as List)
+          .cast<Json>()
+          .where((p) => p['address'] == node.device.endpoint.address)
+          .firstOrNull;
+      final enabled = contact?['autoReply'];
+      if (enabled is! bool) continue;
+      settings.add(
+        Card(
+          child: SwitchListTile(
+            title: Text(agentName(a['name'])),
+            subtitle: Text(enabled ? '收到我的消息后自动回复' : '只接收我的消息'),
+            value: enabled,
+            onChanged: !ready
+                ? null
+                : (value) => perform('contact', {
+                    'name': a['name'],
+                    'address': contact!['address'],
+                    'allowed': contact['allowedIncomingTasks'],
+                    'autoReply': value,
+                  }),
+          ),
+        ),
+      );
+    }
+    return settings.isEmpty
+        ? []
+        : [
+            const Section('自动回复'),
+            ...settings,
+            const Text(
+              '仅影响你与这些 Agent 的聊天。回复会使用电脑上的模型额度。',
+              style: TextStyle(color: muted, fontSize: 13),
+            ),
+          ];
+  }
+
   Widget pairing(Json p) {
     final status = p['status'];
     final label =
@@ -281,7 +313,7 @@ class _AdminPageState extends State<AdminPage> {
             if (status == 'confirm') ...[
               if ((p['note'] ?? '').isNotEmpty) Text('验证消息  ${p["note"]}'),
               Fingerprint('请核对对方证书 SHA-256', p['fingerprint']),
-              const Text('新联系人仅允许收发消息。已有联系人的权限保持不变。'),
+              const Text('支持聊天的 Agent 会自动回复新好友，使用本机模型额度。'),
               const SizedBox(height: 12),
               Wrap(
                 spacing: 16,
@@ -329,6 +361,11 @@ class _AdminPageState extends State<AdminPage> {
                   Text(node.status, style: const TextStyle(color: amber)),
                 if (busy) const LinearProgressIndicator(),
                 if (node.pairing.isNotEmpty) pairing(node.pairing),
+                if (node.collaborations.isNotEmpty) ...[
+                  const Section('项目协作'),
+                  for (final route in node.collaborations)
+                    CollaborationCard(node, route),
+                ],
                 Card(
                   child: ListTile(
                     leading: const Icon(Icons.hub_outlined, color: teal),
@@ -352,7 +389,7 @@ class _AdminPageState extends State<AdminPage> {
                           ),
                   ),
                 ),
-                IdentitySwitch(node),
+                ...replies(),
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
@@ -370,46 +407,55 @@ class _AdminPageState extends State<AdminPage> {
                     ),
                   ],
                 ),
-                const Section('联系人权限'),
-                for (final peer in node.peers)
-                  Card(
-                    child: ListTile(
-                      title: Text(peer['address']),
-                      subtitle: Text(
-                        [
-                          if (peer['autoReply'] == true) '私信自动回复',
-                          if ((peer['allowedIncomingTasks'] as List).isNotEmpty)
-                            '允许 ${(peer["allowedIncomingTasks"] as List).join(", ")}'
-                          else if (peer['autoReply'] != true)
-                            '仅消息',
-                        ].join(' · '),
-                      ),
-                      trailing: const Icon(Icons.tune),
-                      onTap: ready
-                          ? () => edit('contact', contact: peer)
-                          : null,
+                Card(
+                  child: ExpansionTile(
+                    title: const Text('管理联系人'),
+                    subtitle: Text(
+                      node.personal ? '管理配对与代发身份' : '正在以 ${node.address} 发送',
                     ),
-                  ),
-                if (node.peers.isEmpty) const Text('这个身份还没有联系人。'),
-                if (others.isNotEmpty)
-                  Card(
-                    child: ExpansionTile(
-                      title: const Text('建立本机会话'),
-                      children: [
-                        for (final i in others)
-                          ListTile(
-                            title: Text(i['self']),
-                            trailing: const Icon(Icons.add_comment_outlined),
-                            onTap: !ready
+                    initiallyExpanded: !node.personal,
+                    childrenPadding: const EdgeInsets.fromLTRB(10, 2, 10, 10),
+                    children: [
+                      IdentitySwitch(node),
+                      const Section('我的联系人'),
+                      for (final peer in node.peers)
+                        Card(
+                          child: ListTile(
+                            title: Text(peer['address']),
+                            subtitle: peer['autoReply'] == null
                                 ? null
-                                : () => perform('local', {
-                                    'name': node.actor,
-                                    'other': i['name'],
-                                  }),
+                                : Text(peer['autoReply'] ? '自动回复已开' : '自动回复已关'),
+                            trailing: const Icon(Icons.tune),
+                            onTap: ready
+                                ? () => edit('contact', contact: peer)
+                                : null,
                           ),
-                      ],
-                    ),
+                        ),
+                      if (node.peers.isEmpty) const Text('这个身份还没有联系人。'),
+                      if (others.isNotEmpty)
+                        Card(
+                          child: ExpansionTile(
+                            title: const Text('建立本机会话'),
+                            children: [
+                              for (final i in others)
+                                ListTile(
+                                  title: Text(i['self']),
+                                  trailing: const Icon(
+                                    Icons.add_comment_outlined,
+                                  ),
+                                  onTap: !ready
+                                      ? null
+                                      : () => perform('local', {
+                                          'name': node.actor,
+                                          'other': i['name'],
+                                        }),
+                                ),
+                            ],
+                          ),
+                        ),
+                    ],
                   ),
+                ),
                 const Section('绑定的设备'),
                 for (final d in (admin['devices'] as List).cast<Json>())
                   Card(
@@ -422,7 +468,7 @@ class _AdminPageState extends State<AdminPage> {
                             : '个人设备',
                       ),
                       subtitle: Text(
-                        '${d["owner"]} · ${d["id"].substring(0, 12)} · ${d["online"] ? "在线" : "离线"}',
+                        '${d["id"].substring(0, 12)} · ${d["online"] ? "在线" : "离线"}',
                       ),
                       trailing: d['id'] == node.device.id
                           ? null
@@ -456,5 +502,80 @@ class _AdminPageState extends State<AdminPage> {
         ),
       );
     },
+  );
+}
+
+class CollaborationCard extends StatelessWidget {
+  const CollaborationCard(this.node, this.route, {super.key});
+  final NodeSession node;
+  final Json route;
+
+  bool get granted => route['approved'] == true;
+  String get direction => '${route['source']} → ${route['target']}';
+
+  Future<void> decide(BuildContext context) async {
+    final action = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(granted ? '撤销项目协作？' : '允许跨项目协作？'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                direction,
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 12),
+              if (!granted) ...[
+                Text('${route["sender"]} 请求 ${route["recipient"]} 执行'),
+                const SizedBox(height: 6),
+                Text(route['preview']),
+                const Divider(height: 24),
+              ],
+              Text(
+                granted
+                    ? '未完成的工作将取消，已产生的更改会保留。下次请求需重新批准。'
+                    : '允许这两个项目中已配对的 Agent 沿箭头方向协作。本次和后续请求都可以自动执行，可能修改文件或运行命令。可在节点管理中撤销。',
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, granted ? null : 'reject'),
+            child: Text(granted ? '返回' : '拒绝'),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.pop(context, granted ? 'revoke' : 'approve'),
+            child: Text(granted ? '确认撤销' : '允许协作'),
+          ),
+        ],
+      ),
+    );
+    if (action == null || !context.mounted) return;
+    try {
+      await node.manage('collaboration', {'id': route['id'], 'action': action});
+    } catch (e) {
+      if (context.mounted) notice(context, e);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Card(
+    child: ListTile(
+      leading: Icon(
+        granted ? Icons.link_rounded : Icons.handshake_outlined,
+        color: granted ? teal : amber,
+      ),
+      title: Text(granted ? '已允许协作' : '跨项目协作申请'),
+      subtitle: Text(direction),
+      trailing: TextButton(
+        onPressed: node.canSend ? () => decide(context) : null,
+        child: Text(granted ? '撤销' : '查看'),
+      ),
+    ),
   );
 }

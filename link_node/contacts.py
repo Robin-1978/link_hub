@@ -58,22 +58,37 @@ def add_identity(node, name, human):
     node.cfg.agents[name] = agent
 
 
+def add_contact(agent, address):
+    if address not in agent.contacts:
+        agent.contacts[address] = []
+        if agent.chat_enabled:
+            agent.chatFrom.append(address)
+
+
+def prune_collaborations(node):
+    for task_id in node.store.collaborations.prune():
+        if task_id in node.running:
+            node.running[task_id].cancel()
+
+
 def connect_local(node, name, other):
     path, change = editable(node)
     if name == other or other not in change.agents:
         raise ValueError("请选择其他本机身份")
     for source, target in [(name, other), (other, name)]:
-        change.agents[source].contacts.setdefault(f"{change.nodeId}/{target}", [])
+        add_contact(change.agents[source], f"{change.nodeId}/{target}")
     save(path, (change.model_dump_json(indent=2) + "\n").encode())
     for local in [name, other]:
         node.cfg.agents[local].contacts = change.agents[local].contacts
+        node.cfg.agents[local].chatFrom = change.agents[local].chatFrom
+    prune_collaborations(node)
 
 
 def ensure_idle(node, name, address):
     owner = f"{node.cfg.nodeId}/{name}"
     if node.store.db.execute(
         """SELECT 1 FROM tasks WHERE owner=? AND json_extract(request,'$.sender')=?
-           AND status IN ('ready','running','waiting','waiting_children') LIMIT 1""",
+           AND status IN ('approval','ready','running','waiting','waiting_children') LIMIT 1""",
         (owner, address),
     ).fetchone():
         raise ValueError("请先完成或取消与此联系人的进行中任务")
@@ -95,6 +110,8 @@ def update(node, name, address, allowed, *, certificate=None, auto_reply=None):
         target, cert = checked_pin(node, peer, certificate)
         allowed = contact.get(address, [])  # Re-pairing must not change capability grants.
     agent = change.agents[name]
+    if certificate is not None:
+        add_contact(agent, address)
     edited = agent.contacts
     if auto_reply is not None:
         if allowed is None or certificate is not None or not agent.chat_enabled:
@@ -142,6 +159,7 @@ def update(node, name, address, allowed, *, certificate=None, auto_reply=None):
                     (f"{cfg.nodeId}/{owner}", source),
                 )
     prune_sessions(node.store.db, cfg, node.home)
+    prune_collaborations(node)
     if allowed is None:
         node.store.prune_paths()
         with node.store.db as db:

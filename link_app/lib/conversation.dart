@@ -56,10 +56,9 @@ class _ConversationState extends State<Conversation> {
   NodeSession get node => widget.session;
   String get peer => widget.peer;
   final message = TextEditingController();
-  final skill = TextEditingController();
   final keyboard = FocusNode();
   final timeline = ScrollController();
-  bool task = false, sending = false, loading = false;
+  bool sending = false, loading = false;
   Json? reply;
   String? threadId;
   History? thread;
@@ -83,10 +82,7 @@ class _ConversationState extends State<Conversation> {
       thread = cachedHistory();
     }
     restoreDraft();
-    if (event?['kind'] == 'question' &&
-        node.canDraft &&
-        message.text.isEmpty &&
-        !task) {
+    if (event?['kind'] == 'question' && node.canDraft && message.text.isEmpty) {
       reply = event;
     }
     node.addListener(changed);
@@ -108,25 +104,17 @@ class _ConversationState extends State<Conversation> {
         node.outstanding(peer) != null) {
       return;
     }
-    final empty = message.text.isEmpty && (!task || skill.text.isEmpty);
+    final empty = message.text.isEmpty;
     node.keepDraft(
       peer,
       threadId,
-      empty
-          ? null
-          : (
-              text: message.text,
-              capability: task ? skill.text : null,
-              reply: reply,
-            ),
+      empty ? null : (text: message.text, capability: null, reply: reply),
     );
   }
 
   void restoreDraft() {
     final draft = node.draft(peer, threadId);
     message.text = draft?.text ?? '';
-    skill.text = draft?.capability ?? '';
-    task = draft?.capability != null;
     reply = draft?.reply;
   }
 
@@ -134,7 +122,6 @@ class _ConversationState extends State<Conversation> {
   void dispose() {
     node.removeListener(changed);
     message.dispose();
-    skill.dispose();
     timeline.dispose();
     keyboard.dispose();
     super.dispose();
@@ -145,16 +132,11 @@ class _ConversationState extends State<Conversation> {
   void changed() {
     if (!member) {
       generation++;
-      if (threadId != null ||
-          reply != null ||
-          message.text.isNotEmpty ||
-          task) {
+      if (threadId != null || reply != null || message.text.isNotEmpty) {
         thread = null;
         threadId = null;
         reply = null;
-        task = false;
         message.clear();
-        skill.clear();
       }
       return;
     }
@@ -189,7 +171,7 @@ class _ConversationState extends State<Conversation> {
     if (!member || sending || node.outstanding(peer) != null) return;
     saveDraft();
     // A modal sheet restores the previous focus when popped. Leave the
-    // keyboard closed when browsing history, including from a task field.
+    // keyboard closed when browsing history.
     if (!fresh) FocusManager.instance.primaryFocus?.unfocus();
     final id = fresh
         ? newThreadId()
@@ -227,7 +209,6 @@ class _ConversationState extends State<Conversation> {
     }
     setState(() {
       reply = event;
-      task = false;
     });
     keyboard.requestFocus();
   }
@@ -264,8 +245,6 @@ class _ConversationState extends State<Conversation> {
     try {
       await node.manage('task', {
         'name': node.actor,
-        'taskId': task['taskId'],
-        'version': task['version'],
         'action': complete ? 'complete' : 'cancel',
         if (complete) 'text': text,
       });
@@ -285,7 +264,6 @@ class _ConversationState extends State<Conversation> {
         await node.send(
           peer,
           message.text.trim(),
-          capability: task ? skill.text.trim() : null,
           threadId: threadId,
           reply: reply,
         );
@@ -302,9 +280,7 @@ class _ConversationState extends State<Conversation> {
           ),
         );
       }
-      skill.clear();
       reply = null;
-      task = false;
     } catch (e) {
       if (mounted) notice(context, e);
     } finally {
@@ -393,7 +369,10 @@ class _ConversationState extends State<Conversation> {
                   overflow: TextOverflow.ellipsis,
                 ),
                 Text(
-                  ['发自 $identity', if (suffix.isNotEmpty) suffix].join(' · '),
+                  [
+                    node.personal ? node.label : '发自 $identity',
+                    if (suffix.isNotEmpty) suffix,
+                  ].join(' · '),
                   style: const TextStyle(
                     fontSize: 12,
                     color: muted,
@@ -598,34 +577,9 @@ class _ConversationState extends State<Conversation> {
                 ),
               ],
             ),
-          if (task)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: TextField(
-                controller: skill,
-                enabled: editable,
-                autocorrect: false,
-                decoration: const InputDecoration(
-                  isDense: true,
-                  labelText: '任务能力名',
-                  hintText: '例如 review 或 ops.inspect',
-                ),
-              ),
-            ),
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              if (!peer.startsWith('#') && reply == null)
-                IconButton(
-                  icon: Icon(
-                    task ? Icons.chat_bubble_outline : Icons.add_task_rounded,
-                    color: teal,
-                  ),
-                  tooltip: task ? '改发消息' : '发起任务',
-                  onPressed: !editable
-                      ? null
-                      : () => setState(() => task = !task),
-                ),
               Expanded(
                 child: TextField(
                   controller: message,
@@ -642,8 +596,6 @@ class _ConversationState extends State<Conversation> {
                         ? '请先核对发送结果'
                         : !editable && !sending
                         ? '只读会话'
-                        : task
-                        ? '说明任务目标'
                         : !node.online
                         ? '写草稿…'
                         : reply != null
@@ -674,7 +626,7 @@ class _ConversationState extends State<Conversation> {
                         dimension: 18,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
-                    : Text(task ? '提交任务' : '发送'),
+                    : const Text('发送'),
               ),
             ],
           ),

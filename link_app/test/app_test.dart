@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:link_app/admin.dart';
+import 'package:link_app/agents.dart';
+import 'package:link_app/inbox.dart';
 import 'package:link_app/channel.dart';
 import 'package:link_app/chats.dart';
 import 'package:link_app/conversation.dart';
@@ -46,6 +48,7 @@ class FakeNode implements Channel {
   final methods = <String>[];
   Completer<void>? pause;
   Json? admin;
+  Json? prompt;
   bool threads = false;
   String? p2p;
   final reads = <Json>[];
@@ -66,6 +69,19 @@ class FakeNode implements Channel {
   Future<Json> call(String method, [Json params = const {}]) async {
     methods.add(method);
     switch (method) {
+      case Wire.developmentRead:
+        return {
+          'state': prompt == null ? 'running' : 'waiting',
+          'messages': <Json>[],
+          'prompt': ?prompt,
+        };
+      case Wire.developmentSend:
+      case Wire.developmentReply:
+        writes.add(params);
+        if (method == Wire.developmentReply) prompt = null;
+        return {
+          'state': method == Wire.developmentSend ? 'queued' : 'accepted',
+        };
       case Wire.syncSnapshot:
       case Wire.eventsSubscribe:
         return {
@@ -169,6 +185,132 @@ NodeSession createSession(FakeNode fake, {bool admin = false}) {
 }
 
 void main() {
+  testWidgets('cross-project trust is directional and can be revoked', (
+    tester,
+  ) async {
+    final route = <String, dynamic>{
+      'id': 'once',
+      'source': 'west/app',
+      'target': 'east/ops',
+      'approved': false,
+      'sender': 'west/a',
+      'recipient': 'east/b',
+      'preview': 'Run tests',
+    };
+    final fake = FakeNode()
+      ..admin = {
+        'identities': <Json>[],
+        'collaborations': [route],
+      };
+    final session = createSession(fake, admin: true);
+    await session.start();
+    for (final granted in [false, true]) {
+      route['approved'] = granted;
+      await session.refresh();
+      expect(Inbox([session]).collaborations.length, granted ? 0 : 1);
+      await tester.pumpWidget(
+        MaterialApp(home: Scaffold(body: CollaborationCard(session, route))),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(granted ? '撤销' : '查看'));
+      await tester.pumpAndSettle();
+      expect(find.text('west/app → east/ops'), findsWidgets);
+      if (!granted) expect(find.text('Run tests'), findsOneWidget);
+      await tester.tap(find.text(granted ? '确认撤销' : '允许协作'));
+      await tester.pumpAndSettle();
+      expect(fake.writes.last, {
+        'operation': 'collaboration',
+        'data': {'id': 'once', 'action': granted ? 'revoke' : 'approve'},
+      });
+    }
+  });
+
+  for (final provider in ['codex', 'opencode']) {
+    testWidgets('one card for $provider, prompt, queue and revoke', (
+      tester,
+    ) async {
+      final permission = provider == 'codex';
+      final project = <String, dynamic>{
+        'provider': provider,
+        'title': 'My project',
+        'id': 's',
+        'pending': 'p',
+      };
+      final fake = FakeNode()
+        ..admin = {
+          'identities': [
+            for (final name in ['robin', provider])
+              <String, dynamic>{
+                'name': name,
+                'self': 'east/$name',
+                'human': name == 'robin',
+                'peers': <Json>[],
+                'rooms': <String>[],
+              },
+          ],
+          'development': [project],
+        }
+        ..prompt = {
+          'id': 'p',
+          'kind': permission ? 'permission' : 'question',
+          'detail': permission ? 'test --local' : '选择平台',
+          'fields': <Json>[
+            if (!permission)
+              {
+                'label': '目标平台',
+                'multiple': false,
+                'custom': false,
+                'options': ['Linux', 'Android'],
+              },
+          ],
+        };
+      final session = createSession(fake, admin: true);
+      await session.start();
+      expect(Inbox([session]).requests, hasLength(1));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: linkTheme(),
+          home: Scaffold(body: ListView(children: agentCards(session))),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('聊天'), findsOneWidget);
+      expect(find.text('robin'), findsNothing);
+      await tester.tap(find.text('继续开发'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('查看'));
+      await tester.pumpAndSettle();
+      if (!permission) await tester.tap(find.text('Android'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(permission ? '仅允许一次' : '提交答案'));
+      await tester.pumpAndSettle();
+      expect(fake.writes.single, {
+        'share': 's',
+        'prompt': 'p',
+        'decision': permission ? 'allowOnce' : 'answer',
+        if (!permission)
+          'answers': {
+            '0': [1],
+          },
+      });
+      project.remove('pending');
+      await session.refresh();
+      expect(Inbox([session]).requests, isEmpty);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'next');
+      await tester.tap(find.text('排队'));
+      await tester.pumpAndSettle();
+      expect(fake.writes.last['text'], 'next');
+      expect(fake.writes.last.containsKey('asIdentity'), false);
+      expect(find.textContaining('已排队'), findsOneWidget);
+      fake.admin!.remove('development');
+      await session.refresh();
+      await tester.pumpAndSettle();
+      expect(find.text('已停止分享'), findsOneWidget);
+      expect(find.byType(TextField), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
   test('a lost direct write is never replayed on the fallback', () async {
     final relay = FakeNode()..p2p = 'cloudflare';
     final direct = FakeNode();
@@ -664,11 +806,9 @@ void main() {
       expect(find.text('之前的消息'), findsNothing);
       final fresh = fake.reads.last['threadId'];
       expect(fresh, startsWith('t-'));
-      await tester.tap(find.byTooltip('发起任务'));
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField).first, 'review');
-      await tester.enterText(find.byType(TextField).last, 'new job');
-      await tester.tap(find.widgetWithText(FilledButton, '提交任务'));
+      expect(find.byTooltip('发起任务'), findsNothing);
+      await tester.enterText(find.byType(TextField), 'new job');
+      await tester.tap(find.widgetWithText(FilledButton, '发送'));
       await tester.pumpAndSettle();
       expect(fake.writes.last['threadId'], fresh);
       expect(fake.writes.last.containsKey('caseId'), isFalse);
@@ -677,36 +817,36 @@ void main() {
     },
   );
 
-  testWidgets('conversation uses same identity for an answer and a task', (
-    tester,
-  ) async {
-    final fake = FakeNode();
-    final session = createSession(fake);
-    await session.start();
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: linkTheme(),
-        home: Conversation(session: session, peer: peer),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('协作记录'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('回复'));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), 'B42');
-    await tester.tap(find.widgetWithText(FilledButton, '发送'));
-    await tester.pumpAndSettle();
-    expect(fake.writes.single['replyTo'], 'q1');
-    await tester.tap(find.byTooltip('发起任务'));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField).first, 'build');
-    await tester.enterText(find.byType(TextField).last, 'compile');
-    await tester.tap(find.widgetWithText(FilledButton, '提交任务'));
-    await tester.pumpAndSettle();
-    expect(fake.writes.last['capability'], 'build');
-    expect(tester.takeException(), isNull);
-  });
+  testWidgets(
+    'chat needs only a message, including after answering a question',
+    (tester) async {
+      final fake = FakeNode();
+      final session = createSession(fake);
+      await session.start();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: linkTheme(),
+          home: Conversation(session: session, peer: peer),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('协作记录'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('回复'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'B42');
+      await tester.tap(find.widgetWithText(FilledButton, '发送'));
+      await tester.pumpAndSettle();
+      expect(fake.writes.single['replyTo'], 'q1');
+      expect(find.byTooltip('发起任务'), findsNothing);
+      await tester.enterText(find.byType(TextField), 'compile');
+      await tester.tap(find.widgetWithText(FilledButton, '发送'));
+      await tester.pumpAndSettle();
+      expect(fake.writes.last.containsKey('capability'), isFalse);
+      expect(fake.writes.last['text'], 'compile');
+      expect(tester.takeException(), isNull);
+    },
+  );
   testWidgets(
     'case notifications land in a writable chat and keep the thread across turns',
     (tester) async {

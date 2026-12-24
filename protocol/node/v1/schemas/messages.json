@@ -12,6 +12,7 @@
         "TASK_STATE_INPUT_REQUIRED"
       ],
       "x-taskStates": {
+        "approval": "TASK_STATE_SUBMITTED",
         "ready": "TASK_STATE_SUBMITTED",
         "running": "TASK_STATE_WORKING",
         "completed": "TASK_STATE_COMPLETED",

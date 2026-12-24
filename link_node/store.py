@@ -3,8 +3,10 @@
 import json
 import secrets
 import time
+from contextlib import nullcontext
 from pathlib import Path
 
+from .collaboration import Collaborations
 from .config import Config
 from .database import open_database
 from .events import Event, new_id
@@ -18,6 +20,8 @@ class Store:
     def __init__(self, path: Path, cfg: Config):
         self.cfg = cfg
         self.db = open_database(path)
+        self.collaborations = Collaborations(self, path.parent)
+        self.collaborations.prune()
         prune_sessions(self.db, cfg, path.parent)
         self.prune_paths()
         with self.db:
@@ -49,7 +53,7 @@ class Store:
         except ValueError:
             pass  # The contact may have been removed.
 
-    def authorize(self, e: Event, incoming: bool):
+    def authorize(self, e: Event, incoming: bool, *, arriving=False):
         local, remote = (e.to, e.sender) if incoming else (e.sender, e.to)
         node, name = local.split("/")
         agent = self.cfg.agents.get(name)
@@ -57,8 +61,14 @@ class Store:
             raise ValueError("contact not allowed")
         if e.room and not {local, remote}.issubset(self.cfg.rooms.get(e.room, [])):
             raise ValueError("room not allowed")
-        if incoming and e.capability and e.capability not in agent.contacts[remote]:
-            raise ValueError("capability not allowed")
+        if incoming and e.capability:
+            # Forwarded work still requires the explicit delegation policy.
+            if (
+                not self.collaborations.pair(e) or e.replyTo
+            ) and e.capability not in agent.contacts[remote]:
+                raise ValueError("capability not allowed")
+            if not arriving:
+                self.collaborations.check(e)
         if incoming and e.capability and e.replyTo and agent.origins is not None:
             if e.capability not in agent.origins.get(e.origin, []):
                 raise ValueError("delegation origin not allowed")
@@ -81,7 +91,7 @@ class Store:
             if Event.model_validate_json(prior["body"]) != e:
                 raise ValueError("conflicting event id")
             return
-        agent = self.authorize(e, True)
+        agent = self.authorize(e, True, arriving=True)
         if e.kind in {"result", "started", "blocked", "canceled"} or (
             e.kind == "question" and e.replyTo and not e.room
         ):
@@ -111,10 +121,20 @@ class Store:
                 raise ValueError("task mismatch")
         if e.kind == "request_task":
             runner = agent.runner
-            auto = bool(runner and runner.onRequest and e.capability in runner.auto)
+            grant, ready = self.collaborations.admit(e)
+            auto = bool(
+                ready and runner and runner.onRequest and self.collaborations.automatic(e, runner)
+            )
             inserted = self.db.execute(
-                "INSERT OR IGNORE INTO tasks(id,owner,request,automatic) VALUES (?,?,?,?)",
-                (e.eventId, e.to, e.model_dump_json(), auto),
+                "INSERT OR IGNORE INTO tasks(id,owner,request,automatic,status,collaboration) VALUES (?,?,?,?,?,?)",
+                (
+                    e.eventId,
+                    e.to,
+                    e.model_dump_json(),
+                    auto,
+                    "ready" if ready else "approval",
+                    grant,
+                ),
             )
             if not inserted.rowcount:
                 raise ValueError("conflicting task id")
@@ -197,7 +217,7 @@ class Store:
         self.authorize(e, False)
         local = e.to.split("/")[0] == self.cfg.nodeId
         if local:
-            self.authorize(e, True)
+            self.authorize(e, True, arriving=True)
         self._insert(e.sender, e.to, e, "delivered" if local else "queued", parent, client_key)
         if parent and e.kind == "message" and e.replyTo:
             self.db.execute(
@@ -322,7 +342,7 @@ class Store:
                 req = Event.model_validate_json(task["request"])
                 self.authorize(req, True)
                 runner = agent.runner
-                if not runner or req.capability not in runner.auto or not runner.linkMcp:
+                if not self.collaborations.automatic(req, runner) or not runner.linkMcp:
                     raise ValueError("background access removed")
                 allowed = runner.linkMcp.allowed(req.model_dump())
                 if event.to not in allowed or (
@@ -377,7 +397,7 @@ class Store:
                 self._eligible(row)
             for row in self.db.execute(
                 """SELECT id,status,request FROM tasks
-                   WHERE status IN ('running','ready','waiting','waiting_children')
+                   WHERE status IN ('approval','running','ready','waiting','waiting_children')
                    AND json_extract(request,'$.expiresAt')<=?""",
                 (now,),
             ).fetchall():
@@ -389,6 +409,7 @@ class Store:
                 )
                 req = Event.model_validate_json(row["request"])
                 self._notify_blocked(req, "Task expired. Check effects before resubmitting.")
+            self.collaborations.clear_empty()
 
     def read(self, owner, cursor=0, threadId=None, caseId=None, limit=25):
         self.expire()
@@ -667,7 +688,7 @@ class Store:
             req = Event.model_validate_json(row["request"])
             if status != "blocked":
                 agent = self.authorize(req, True)
-                if background and not (agent.runner and req.capability in agent.runner.auto):
+                if background and not self.collaborations.automatic(req, agent.runner):
                     raise ValueError("no authorized background runner")
             question = None
             if status == "waiting":
@@ -690,8 +711,8 @@ class Store:
             )
         return {"taskId": taskId, "status": status, "version": row["version"] + 1}
 
-    def cancel(self, owner, taskId, expectedVersion):
-        with self.db:
+    def cancel(self, owner, taskId, expectedVersion, *, notify_optional=False):
+        with nullcontext() if self.db.in_transaction else self.db:
             row = self.task(owner, taskId)
             if row["version"] != expectedVersion or row["status"] in {"completed", "canceled"}:
                 raise ValueError("task already finished or stale")
@@ -706,9 +727,14 @@ class Store:
                                WHERE owner=? AND parent=? AND state='queued'""",
                 (owner, taskId),
             )
-            self._report(
-                Event.model_validate_json(row["request"]), "canceled", "Task canceled locally"
-            )
+            try:
+                self._report(
+                    Event.model_validate_json(row["request"]), "canceled", "Task canceled locally"
+                )
+            except ValueError:
+                if not notify_optional:
+                    raise
+            self.collaborations.clear_empty()
         return {"status": "canceled", "taskId": taskId}
 
     def answer(self, owner, req, answer_id):
@@ -768,7 +794,7 @@ class Store:
             runner = self.cfg.agents[owner.split("/")[1]].runner
             if (
                 not runner
-                or req.capability not in runner.auto
+                or not self.collaborations.automatic(req, runner)
                 or (row["automatic"] == ON_REQUEST and not runner.onRequest)
             ):
                 raise ValueError("background policy changed")

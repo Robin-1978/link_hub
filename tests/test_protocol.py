@@ -185,6 +185,13 @@ async def test_device_wire_contract(site, monkeypatch):
         await send(channel, packet)
 
     monkeypatch.setattr(TLSStream, "send", record)
+
+    async def project(db, device, query):
+        if isinstance(query, rpc.DevelopmentRead):
+            return {"state": "idle", "messages": []}
+        return {"state": "queued"}
+
+    monkeypatch.setattr("link_node.projects.dispatch", project)
     contract = Contract("device")
     async with client.running(site) as (node, owner):
         await client.post(owner, "local", name="robin", other="bot")
@@ -197,6 +204,13 @@ async def test_device_wire_contract(site, monkeypatch):
             )
             await client.call(channel, "sync.snapshot")
             await client.call(channel, "events.subscribe")
+            await client.call(channel, "development.read", share="s1")
+            await client.call(
+                channel, "development.send", share="s1", text="Run tests", clientRequestId="d1"
+            )
+            await client.call(
+                channel, "development.reply", share="s1", prompt="p1", decision="deny"
+            )
             msg = dict(to="east/bot", text="hello", clientRequestId="m1")
             await client.call(channel, "message.send", **msg)
             task = msg | {"capability": "review", "clientRequestId": "t1"}

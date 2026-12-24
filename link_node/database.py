@@ -24,6 +24,22 @@ def open_database(path):
             id TEXT PRIMARY KEY, owner TEXT NOT NULL, owner_pin BLOB NOT NULL,
             certificate BLOB UNIQUE NOT NULL, slot TEXT UNIQUE NOT NULL,
             writable INTEGER NOT NULL, created INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS project_shares(
+            id TEXT PRIMARY KEY, device TEXT NOT NULL, provider TEXT NOT NULL,
+            title TEXT NOT NULL, directory TEXT NOT NULL, executable TEXT NOT NULL,
+            native TEXT NOT NULL, since INTEGER NOT NULL, UNIQUE(device,provider,native));
+        CREATE TABLE IF NOT EXISTS project_receipts(
+            share TEXT NOT NULL, request TEXT NOT NULL, digest TEXT NOT NULL,
+            state TEXT NOT NULL, PRIMARY KEY(share,request));
+        CREATE TABLE IF NOT EXISTS collaborations(
+            id TEXT PRIMARY KEY, source TEXT NOT NULL, target TEXT NOT NULL,
+            policy TEXT NOT NULL, approved INTEGER NOT NULL DEFAULT 0,
+            UNIQUE(source,target));
+        CREATE TRIGGER IF NOT EXISTS revoke_projects AFTER DELETE ON devices BEGIN
+            DELETE FROM project_receipts WHERE share IN
+              (SELECT id FROM project_shares WHERE device=OLD.id);
+            DELETE FROM project_shares WHERE device=OLD.id;
+        END;
         CREATE TABLE IF NOT EXISTS direct_paths(
             peer TEXT PRIMARY KEY, verified INTEGER NOT NULL,
             local_pin BLOB NOT NULL, remote_pin BLOB NOT NULL,
@@ -119,6 +135,9 @@ def open_database(path):
         if "chat" not in {row["name"] for row in db.execute("PRAGMA table_info(events)")}:
             # Old messages stay history. Enabling chat never replays an inbox.
             db.execute("ALTER TABLE events ADD COLUMN chat TEXT")
+        if "collaboration" not in {row["name"] for row in db.execute("PRAGMA table_info(tasks)")}:
+            db.execute("ALTER TABLE tasks ADD COLUMN collaboration TEXT")
+        db.execute("CREATE INDEX IF NOT EXISTS collaboration_tasks ON tasks(collaboration,status)")
         db.execute("""CREATE INDEX IF NOT EXISTS chat_queue ON events(owner,seq)
                       WHERE chat='ready'""")
         db.execute("""CREATE INDEX IF NOT EXISTS ready ON tasks(owner)
