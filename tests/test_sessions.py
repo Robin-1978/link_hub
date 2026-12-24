@@ -42,7 +42,8 @@ else:
         caps["sessionCapabilities"] = {"resume": {}}
     emit(id=1, result={"protocolVersion":1,"agentCapabilities":caps})
     setup = json.loads(input())
-    assert setup["params"]["mcpServers"] == []
+    servers = setup["params"]["mcpServers"]
+    assert not servers or len(servers) == 1 and servers[0]["name"] == "link"
     if n:
         assert setup["method"] == "session/" + mode
         assert setup["params"]["sessionId"] == sid
@@ -59,6 +60,9 @@ else:
     packet = json.loads(input())
     assert packet["method"] == "session/prompt" and packet["params"]["sessionId"] == sid
     prompt = packet["params"]["prompt"][0]["text"]
+assert "direct Link conversation" not in prompt or (
+    len(servers) == 1 and servers[0]["name"] == "link"
+)
 assert "history" not in prompt and "hidden-evidence" not in prompt and sid not in prompt
 assert "prior-prompt" not in prompt or not n
 state.write_text(json.dumps([sid,n+1]))
