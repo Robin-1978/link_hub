@@ -1,0 +1,19 @@
+[Unit]
+Description=Link Hub private relay
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=exec
+ExecStartPre=%h/.local/share/link-hub/current/bin/link_hub --check %h/.config/link-hub/hub.json
+ExecStart=%h/.local/share/link-hub/current/bin/link_hub %h/.config/link-hub/hub.json
+Restart=on-failure
+RestartSec=5
+KillSignal=SIGINT
+TimeoutStopSec=20
+NoNewPrivileges=yes
+UMask=0077
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=default.target

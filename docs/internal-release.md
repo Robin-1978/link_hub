@@ -1,0 +1,54 @@
+# 受信用户内测
+
+每个参与者只拿到对应的文件。服务器使用 Hub 离线包，电脑安装 Node 和可选的 MCP，手机安装签名 APK。中继和所有者节点都需要在线。消息、任务、权限和设备记录保存在所属节点。手机在前台订阅更新，重启后重新同步。当前版本没有锁屏系统推送或远程审批。
+
+## 服务器
+
+使用单独的 Linux 普通用户，有 Python 3.10 或更高版本、venv、systemd 用户会话和 curl。域名指向自己的服务器。示例使用 TCP 8765，只开放所选中继端口。准备手机和电脑都信任的域名证书、完整证书链及匹配的私钥。限制服务用户对私钥的访问，不向手机分发 TLS 私钥或节点令牌。
+
+在新目录解压 `link-hub-server-*.tar.gz`，先核对可信渠道下发的归档 SHA-256，然后在解压目录运行以下命令。
+
+```bash
+sha256sum -c SHA256SUMS
+umask 077
+mkdir -p "$HOME/.config/link-hub"
+cp -n hub.example.json "$HOME/.config/link-hub/hub.json"
+chmod 600 "$HOME/.config/link-hub/hub.json"
+python3 -c 'import secrets; print(secrets.token_urlsafe(32))'
+```
+
+用编辑器填写 `~/.config/link-hub/hub.json` 的 `cert`、`key` 绝对路径，把 `east` 的占位符替换为刚生成的令牌。每个节点独立生成一个，安全交给对应节点所有者。单节点接手机可保留空的 `pairs`。跨节点协作时同时登记两个节点并指定路由，如 `[["east","west"]]`。节点之间的联系人、证书和任务授权仍由节点配置。启用动态配对时另设 `pairingDb`，路径在版本目录之外，配置检查会打开或初始化该库。
+
+```bash
+bash install-hub.sh
+mkdir -p "$HOME/.config/systemd/user"
+install -m 0644 link-hub.service "$HOME/.config/systemd/user/"
+systemctl --user daemon-reload
+systemctl --user enable --now link-hub.service
+systemctl --user is-active link-hub.service
+loginctl show-user "$USER" -p Linger
+```
+
+若显示 `Linger=no`，由管理员为这个服务账号执行 `loginctl enable-linger 用户名`，再验证用户退出后服务仍在运行。使用实际域名从另一台机器检查 HTTPS，预期响应为 `ok`。不要跳过证书校验。
+
+```bash
+curl --fail --max-time 10 https://relay.example:8765/healthz
+journalctl --user -u link-hub.service -n 50 --no-pager
+```
+
+健康检查只验证中继进程和 TLS 入口。另需执行下面的手机验收，才能确认节点路由和设备授权正常。
+
+## 节点与手机
+
+1. 在电脑上安装 `link_node`。为本地 IDE 提供工具时再安装 `link_mcp`。命令示例见仓库 README 的「长期运行本机控制台」和「给个人设备授权」。每个节点使用自己的数据目录，控制台仅在本机开放。
+2. 节点的 Hub 地址填写 `wss://relay.example:8765/link` 并替换实际域名和端口，节点名称和令牌与服务端匹配。添加一个个人身份和一个本机 Agent，授权双方互为联系人。
+3. 用 `apksigner verify --verbose --print-certs` 核对 APK 签名与预先留存的开发证书 SHA-256。ARM64 手机安装 `arm64-v8a` 包，模拟器使用 `x86_64` 包。调试包与内测包签名不同，先核对并撤销旧设备授权，确认能重新绑定后再卸载旧调试包。
+4. 在节点控制台给个人身份生成设备绑定码。扫码或粘贴，双方逐段核对指纹后批准。让已授权的 Agent 主动发起追问，手机回复，在 Agent 收件箱核对回复。检查只读授权下不能发送。
+5. 在真实分离网络下测试 Wi-Fi 和移动网络切换，检查断线补收、重启恢复、任务追问与结果。最后撤销一台测试设备并确认它不能再同步新消息。撤销无法远程擦除已经显示的内容。
+
+## 变更与回滚
+
+- 变更前备份受限的 Hub 配置和可选配对库。停止 Node 后备份其整个私有数据目录，包含 SQLite、节点证书和密钥。只在可信环境中保存备份。
+- 在新解压目录运行 `bash install-hub.sh`。它先离线安装到独立目录，核对依赖和配置，成功后切换 `current` 并保留 `previous`。随后执行 `systemctl --user restart link-hub.service`，复测健康检查和消息往返。服务文件有变化时先重新安装文件并执行 `daemon-reload`。
+- 若新版异常，先恢复与旧版兼容的配置，在解压目录执行 `bash install-hub.sh rollback`，重启并复测。回滚仅切换 Hub 程序，首次安装没有上一版。更新 TLS 证书后也需重新检查配置并重启。
+- 手机更新使用同一开发签名，沿用分包构建方式并递增版本号。需要退回代码时，以更高的版本号重新签发旧代码。将签名库及其密码配置分别妥善备份，不放进服务器包或代码仓库。

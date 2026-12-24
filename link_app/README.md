@@ -2,7 +2,9 @@
 
 [节点授权](../README.md#给个人设备授权) · [设备协议](../protocol/device/v1/README.md) · [用户与设备](../DESIGN.md#2-用户怎样从手机和电脑接入)
 
-Flutter 客户端通过 Hub 访问已授权的个人身份。每条绑定独立保存凭据、建立连接并订阅状态。支持 Android 10 及以上版本。服务端需要 `link_node` 0.7.0 和 `link_hub` 0.3.0 的设备通道。
+Flutter 客户端通过 Hub 访问已授权的个人身份。每条绑定独立保存凭据、建立连接并订阅状态。支持 Android 10 及以上版本。内测使用 `link_node` 0.7.0 和 `link_hub` 0.3.1，设备通道兼容 Hub 0.3.0。
+
+Agent 通过 MCP 的 `send_message` 发给已授权的个人地址，如 `east/robin`。使用 `kind=question` 提问时，在线 App 的工作台会显示待核对项。手机点开回复后，Agent 可在 `read_inbox` 里用 `replyTo` 和 `threadId` 对照原问题。手机离线时由 Node 保存消息，重新连接后同步近期记录，更早的内容可从会话中加载。
 
 ## 第一次连接
 
@@ -49,3 +51,19 @@ python -m pytest -q tests/test_app.py
 ```
 
 测试启动本机 WSS 中继与临时节点，核对 Dart 设备的指纹和 EC 证书，批准绑定后验证双向 TLS、订阅、提交去重、任务查询和重连。扫码、系统安全存储以及移动网络切换仍需在 Android 真机上验收。
+
+## 内测签名与模拟器验收
+
+签名库只存放在构建机。Android 安装包签名、每台手机的设备证书和服务器 HTTPS 证书各自独立。准备 JDK 17、Flutter、Android SDK 及 Build Tools 35 或以上版本、OpenSSL，在 `link_app` 运行 `flutter pub get`。
+
+签名属性文件使用 [Flutter 的四项配置](https://docs.flutter.dev/deployment/android#sign-the-app)。在 `~/.config/link-app/key.properties` 里分别填写 `storeFile`、`storePassword`、`keyAlias`、`keyPassword`，其中密钥库路径可用绝对路径或相对属性文件的路径。将同一别名的公开签名证书导出为 `~/.config/link-app/link-internal.pem`。可分别用 `LINK_ANDROID_KEY_PROPERTIES`、`LINK_ANDROID_CERT` 指定其他路径。限制私钥库和属性文件为仅所有者可读写，备份时分开保管。升级时复用签名并递增 `pubspec.yaml` 中加号后的数字。
+
+在仓库根目录运行 `scripts/package-android.sh`。脚本构建 ARM64 和 x86_64 Release 包，通过 [apksigner](https://developer.android.com/tools/apksigner) 核对签名与证书指纹，检查 ZIP 对齐、架构和调试标志，按版本码输出到 `dist/`。缺少签名配置时发布构建会失败。分发和回滚见[内测操作步骤](../docs/internal-release.md)。
+
+[Android 端到端测试](../tests/test_android.py)需要已安装 Link、尚未绑定的专用模拟器。建议使用 Android 15、竖屏、默认字号。将 `adb` 和 `dart` 加入 PATH，准备好项目的 Python 测试依赖。以下命令中的序列号请替换为 `adb devices` 显示的值。
+
+```bash
+LINK_ANDROID_SERIAL=emulator-5580 python -m pytest -q tests/test_android.py
+```
+
+测试通过 ADB 回环端口连接隔离的 Hub 和 Node，核实双向指纹、MCP 主动追问、App 回复、停止后补收、撤销和移除绑定。设置 `LINK_ANDROID_UPGRADE_APK` 为同签名新版 APK 的绝对路径时，会在停止期间执行覆盖安装。测试无需访问生产服务，也不会自动清空现有 App 数据。

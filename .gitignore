@@ -14,5 +14,9 @@ mcp-*.json
 node.lock
 console.url
 *.key
+*.p12
+*.jks
+*.keystore
+key.properties
 *.sqlite*
 *.sock

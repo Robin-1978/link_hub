@@ -6,7 +6,9 @@ import hashlib
 import hmac
 import json
 import re
+import sqlite3
 import ssl
+from http import HTTPStatus
 from pathlib import Path
 
 from websockets.asyncio.server import ServerConnection, serve
@@ -145,38 +147,71 @@ class Relay:
             self.sockets.pop(key)
 
 
-async def run(config):
-    relay = Relay(config["tokens"], config.get("pairs", []), config.get("pairingDb"))
+def health(connection, request):
+    if request.path == "/healthz":
+        return connection.respond(HTTPStatus.OK, "ok\n")
+    return None
+
+
+def listener(config):
+    if not isinstance(config, dict) or not isinstance(config.get("tokens"), dict):
+        raise ValueError("expected a tokens object")
+    pairs = config.get("pairs", [])
+    if not isinstance(pairs, list) or any(
+        not isinstance(pair, list) or len(pair) != 2 or not all(isinstance(n, str) for n in pair)
+        for pair in pairs
+    ):
+        raise ValueError("expected a list of node pairs")
+    if not all(isinstance(token, str) for token in config["tokens"].values()):
+        raise ValueError("expected a string token for each node")
     host = config.get("host", "127.0.0.1")
+    port = config.get("port", 8765)
+    if not isinstance(host, str) or not host or type(port) is not int or not 1 <= port <= 65535:
+        raise ValueError("expected a host and a port between 1 and 65535")
+    if ("cert" in config) != ("key" in config):
+        raise ValueError("provide both cert and key")
     tls = None
     if "cert" in config:
         tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        tls.load_cert_chain(config["cert"], config["key"])
+        tls.load_cert_chain(config["cert"], config["key"], password=b"")
     elif host not in {"127.0.0.1", "::1"}:
         raise ValueError("public listeners require a TLS certificate and key")
-    async with serve(
-        relay.handle,
-        host,
-        config.get("port", 8765),
-        ssl=tls,
-        compression=None,
-        max_size=131072,
-        max_queue=8,
-        close_timeout=2,
-    ) as server:
-        try:
+    relay = Relay(config["tokens"], pairs, config.get("pairingDb"))
+    return relay, host, port, tls
+
+
+async def run(config, *, check=False):
+    relay, host, port, tls = listener(config)
+    try:
+        if check:
+            print("Link Hub configuration OK")
+            return
+        async with serve(
+            relay.handle,
+            host,
+            port,
+            ssl=tls,
+            process_request=health,
+            compression=None,
+            max_size=131072,
+            max_queue=8,
+            close_timeout=2,
+        ) as server:
             await server.serve_forever()
-        finally:
-            if relay.invites:
-                relay.invites.db.close()
+    finally:
+        if relay.invites:
+            relay.invites.db.close()
 
 
 def main():
     parser = argparse.ArgumentParser(description="Link Hub encrypted WebSocket relay")
     parser.add_argument("config", type=Path)
+    parser.add_argument("--check", action="store_true", help="load configuration without listening")
     args = parser.parse_args()
     try:
-        asyncio.run(run(json.loads(args.config.read_text())))
+        asyncio.run(run(json.loads(args.config.read_text()), check=args.check))
+    except (ValueError, TypeError, OSError, sqlite3.Error) as exc:
+        parser.error(str(exc))
     except KeyboardInterrupt:
         pass
 

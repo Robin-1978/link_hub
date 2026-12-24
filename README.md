@@ -6,12 +6,14 @@
 
 | 组件 | 当前版本 | 在哪里运行 | 主要职责 |
 |---|---|---|---|
-| [link_hub](link_hub/__main__.py) | 0.3.0 | 双方可达的中转机 | 核对接入凭据、匹配节点或设备通道、转发密文 |
+| [link_hub](link_hub/__main__.py) | 0.3.1 | 双方可达的中转机 | 核对接入凭据、匹配节点或设备通道、转发密文 |
 | [link_node](link_node/__main__.py) | 0.7.0 | 每台参与机器 | 本地用户和 Agent、设备授权、消息、任务与运行器 |
 | [link_mcp](link_mcp/__main__.py) | 0.4.0 | 由 IDE 或 ACP 运行器启动 | 通过本机 Unix 套接字提供工具，前台 10 个，后台按任务授权 4 个 |
 | [link_app](link_app/README.md) | 0.1.0-dev | Android 10 及以上 | 绑定多个个人身份、查看工作台、收发消息、发起任务和跟踪协作记录 |
 
 **节点之间**默认通过自建 Hub 建连，双方可选 WebRTC 直连。直连中断或节点重启后，优先重试上次验证的 UDP 路径。**个人设备**通过 Hub 访问绑定的节点，当前只走中继。两条路径都在通信端点间建立独立的 TLS 会话。Hub 可观察路由、连接时间和流量大小。
+
+**受信用户内测**　运行 `scripts/package-hub.sh` 生成 Linux 服务器离线包。参考 [Android 签名构建](link_app/README.md#内测签名与模拟器验收)生成手机包，按[内测部署与回滚](docs/internal-release.md)完成服务安装和跨网验收。
 
 **开发接入**　[通信协议](protocol/README.md)独立维护 OpenRPC、JSON Schema 和示例。个人客户端接入 [`link.device.v1`](protocol/device/v1/README.md)，其他节点实现接入 [`linkhub.case.v1`](protocol/node/v1/README.md)。
 
@@ -184,7 +186,7 @@ python examples/demo.py --init .link
 }
 ```
 
-运行 `link_hub /etc/link/hub.json`。非回环监听要求 TLS。允许两端连入同一中继的 WebSocket 端口。中继能看到节点名、连接时间和流量大小，业务内容在两个节点之间另用 TLS 1.3 双向认证和加密。
+先运行 `link_hub --check /etc/link/hub.json` 检查令牌、路由与证书能否加载，再运行 `link_hub /etc/link/hub.json`。非回环监听要求 TLS。允许两端连入同一中继的 WebSocket 端口。中继能看到节点名、连接时间和流量大小，业务内容在两个节点之间另用 TLS 1.3 双向认证和加密。访问同一端口的 `GET /healthz` 可检查中继是否响应。
 
 设备通道使用独立的临时路由。只接入个人设备时，Hub 可只登记一个节点令牌并将 `pairs` 设为 `[]`，无需配置 `pairingDb`。
 
