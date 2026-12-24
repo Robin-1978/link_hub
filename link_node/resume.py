@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import ipaddress
 import logging
+import os
 import socket
 import sqlite3
 import time
@@ -152,7 +153,12 @@ class ReconnectedPipe(DataPipe):
                 await self.dtls.stop()
             finally:
                 if self.udp.transport:
-                    self.udp.transport.close()
+                    # On Windows a pending overlapped send can keep the UDP
+                    # port bound after close(). Reconnect needs that exact port.
+                    if os.name == "nt":
+                        self.udp.transport.abort()
+                    else:
+                        self.udp.transport.close()
 
 
 async def reconnect(store, home, peer, authenticate):

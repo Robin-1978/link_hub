@@ -1,5 +1,6 @@
 """Windows-only ACL and process lifetime primitives (pywin32)."""
 
+import secrets
 import sys
 
 import pywintypes
@@ -75,7 +76,8 @@ def gated_command(argv):
 
 
 def attach_job(proc):
-    job = win32job.CreateJobObject(None, None)
+    # pywin32 requires a string. Never reuse a job across concurrent turns.
+    job = win32job.CreateJobObject(None, "link-node-" + secrets.token_hex(16))
     try:
         kind = win32job.JobObjectExtendedLimitInformation
         limits = win32job.QueryInformationJobObject(job, kind)

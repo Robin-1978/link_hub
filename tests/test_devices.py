@@ -124,7 +124,8 @@ async def bind(site, node, owner, device="phone", user="robin", write=False, app
             "approved": approve,
         }
     await wait(lambda: node.devices.invitation.done())
-    assert ("east", digest(ticket["ticket"])) not in site[0].devices
+    # The relay finishes its own WebSocket close after the node drops its end.
+    await wait(lambda: ("east", digest(ticket["ticket"])) not in site[0].devices)
     return ticket, token, ident
 
 

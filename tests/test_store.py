@@ -8,6 +8,7 @@ import pytest
 from link_node.__main__ import Node
 from link_node.config import Agent, Config, Hub, Runner, initialize
 from link_node.events import Event
+from link_node.local import create_home
 from link_node.store import Store
 from link_node.transport import accept, request
 
@@ -213,7 +214,7 @@ def test_expired_tasks_and_late_results(local, monkeypatch):
 
 def test_recovery_cli(local, tmp_path):
     home = tmp_path / "private"
-    home.mkdir(mode=0o700)
+    create_home(home)
     (home / "node.json").write_text(local.cfg.model_dump_json())
     db = Store(home / "node.sqlite", local.cfg)
     t = task(db)
