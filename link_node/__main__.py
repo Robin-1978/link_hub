@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 import fcntl
+import getpass
 import hmac
 import json
 import logging
@@ -16,7 +17,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from .adapters import ACP_COMMANDS, adapter_command
-from .config import Config, Runner, initialize
+from .config import Config, Hub, Runner, initialize
 from .runners import invoke, worker
 from .store import Store
 from .transport import link
@@ -31,6 +32,7 @@ class Node:
         self.store = Store(home / "node.sqlite", self.cfg)
         self.running = {}
         self.turns = {}
+        self.links = {}
 
     def call(self, token, method, params):
         if not isinstance(token, str) or not token.isascii() or not isinstance(params, dict):
@@ -39,8 +41,12 @@ class Node:
         if token in self.turns:
             return self.turns[token].call(method, params)
         name = next((n for n, a in cfg.agents.items() if hmac.compare_digest(token, a.token)), None)
-        if not name:
+        if not name or cfg.agents[name].human:
             raise ValueError("unauthorized")
+        return self.operate(name, method, params)
+
+    def operate(self, name, method, params):
+        cfg = self.cfg
         agent = cfg.agents[name]
         owner = f"{cfg.nodeId}/{name}"
         store = self.store
@@ -109,7 +115,21 @@ class Node:
         finally:
             writer.close()
 
-    async def run(self):
+    def sync_links(self):
+        peers = self.cfg.peers
+        for peer, task in list(self.links.items()):
+            if task.done():
+                del self.links[peer]
+                if not task.cancelled():
+                    task.result()
+            elif peer not in peers:
+                task.cancel()
+        for peer in peers - self.links.keys():
+            self.links[peer] = asyncio.create_task(
+                link(self.store, self.home, peer, self.online, self.paths)
+            )
+
+    async def run(self, web_port=None):
         path = self.home / "node.sock"
         if path.is_socket():
             path.unlink()
@@ -117,11 +137,11 @@ class Node:
             self.serve_client, path=str(path), limit=128 * 1024
         )
         path.chmod(0o600)
-        jobs = [
-            asyncio.create_task(link(self.store, self.home, p, self.online, self.paths))
-            for p in self.cfg.peers
-        ]
-        jobs.append(asyncio.create_task(self.maintain()))
+        jobs = [asyncio.create_task(self.maintain())]
+        if web_port is not None:
+            from .console import Console
+
+            jobs.append(asyncio.create_task(Console(self).run(web_port)))
         for name, agent in self.cfg.agents.items():
             if agent.runner:
                 jobs.append(asyncio.create_task(worker(self, name, agent.runner)))
@@ -129,6 +149,7 @@ class Node:
             async with server:
                 await asyncio.gather(server.serve_forever(), *jobs)
         finally:
+            jobs.extend(self.links.values())
             for job in jobs:
                 job.cancel()
             await asyncio.gather(*jobs, return_exceptions=True)
@@ -137,13 +158,14 @@ class Node:
 
     async def maintain(self):
         while True:
+            self.sync_links()
             await asyncio.sleep(1)
             self.store.expire()
 
 
-async def serve(node):
+async def serve(node, web_port=None):
     loop = asyncio.get_running_loop()
-    task = asyncio.create_task(node.run())
+    task = asyncio.create_task(node.run(web_port))
     loop.add_signal_handler(signal.SIGTERM, task.cancel)
     try:
         await task
@@ -173,8 +195,23 @@ def main():
     init = commands.add_parser("init", help="create a private directory and a new node certificate")
     init.add_argument("home", type=Path)
     init.add_argument("node_id")
-    init.add_argument("agents", nargs="+")
-    commands.add_parser("serve").add_argument("home", type=Path)
+    init.add_argument("agents", nargs="*")
+    init.add_argument("--human", help="create an independent local console identity")
+    init.add_argument("--hub", help="WebSocket URL ending in /link (prompt for the node token)")
+    init.add_argument("--ca", help="path to private CA for the hub")
+    start = commands.add_parser("serve")
+    start.add_argument("home", type=Path)
+    start.add_argument(
+        "--web",
+        type=int,
+        nargs="?",
+        const=8787,
+        metavar="PORT",
+        help="serve the local console on 127.0.0.1 (default 8787, 0 for auto)",
+    )
+    commands.add_parser("console", help="show the private owner URL").add_argument(
+        "home", type=Path
+    )
     recover = commands.add_parser("recover", help="release a reviewed blocked task while offline")
     recover.add_argument("home", type=Path)
     recover.add_argument("agent")
@@ -193,10 +230,20 @@ def main():
     logging.basicConfig(level=logging.INFO)
     logging.getLogger("aioice").setLevel(logging.WARNING)
     if args.operation == "init":
-        initialize(home, args.node_id, args.agents)
+        if not (args.agents or args.human) or (args.ca and not args.hub):
+            parser.error("specify an agent or --human, and use --ca only with --hub")
+        hub = None
+        if args.hub:
+            hub = Hub(url=args.hub, token=getpass.getpass("Hub token: "), ca=args.ca)
+        initialize(home, args.node_id, args.agents, human=args.human, hub=hub)
         return
     if home.stat().st_mode & (stat.S_IRWXG | stat.S_IRWXO):
         parser.error("node directory must be private (chmod 700)")
+    if args.operation == "console":
+        if not (home / "node.sock").is_socket() or not (home / "console.url").is_file():
+            parser.error("start the node with serve --web first")
+        print((home / "console.url").read_text().strip())
+        return
     with (home / "node.lock").open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -213,7 +260,7 @@ def main():
                 node.store.db.close()
             return
         try:
-            asyncio.run(serve(node))
+            asyncio.run(serve(node, args.web))
         except KeyboardInterrupt:
             pass
 

@@ -12,6 +12,7 @@ node.json
 hub.json
 mcp-*.json
 node.lock
+console.url
 *.key
 *.sqlite*
 *.sock

@@ -308,6 +308,13 @@ class Store:
 
     def read(self, owner, cursor=0, threadId=None, caseId=None, limit=25):
         self.expire()
+        return self._events(owner, cursor, threadId, caseId, limit)
+
+    def recent(self, owner, conversation, limit=50):
+        """The console requests the latest window including sent messages and receipts."""
+        return self._events(owner, 0, None, None, limit, conversation)["events"][::-1]
+
+    def _events(self, owner, cursor, threadId, caseId, limit, conversation=None):
         sql = """SELECT seq,body,state,t.status,t.version,t.checkpoint FROM events e
                  LEFT JOIN tasks t ON e.owner=t.owner AND e.id=t.id AND e.body=t.request
                  WHERE e.owner=? AND seq>?"""
@@ -318,11 +325,24 @@ class Store:
         if caseId:
             sql += " AND json_extract(body,'$.caseId')=?"
             params.append(caseId)
-        if not threadId and not caseId:
+        if conversation is not None:
+            if conversation.startswith("#"):
+                # Room sends have one copy per recipient. Show one outgoing bubble.
+                sql += """ AND json_extract(body,'$.room')=?
+                           AND (state='received' OR seq=(
+                             SELECT MIN(sent.seq) FROM events sent
+                             WHERE sent.owner=e.owner AND sent.id=e.id AND sent.state!='received'
+                           ))"""
+                params.append(conversation[1:])
+            else:
+                sql += " AND peer=? AND json_extract(body,'$.room') IS NULL"
+                params.append(conversation)
+        elif not threadId and not caseId:
             sql += " AND state='received'"
         items = []
         for row in self.db.execute(
-            sql + " ORDER BY seq LIMIT ?", (*params, min(50, max(1, limit)))
+            sql + (" ORDER BY seq DESC LIMIT ?" if conversation else " ORDER BY seq LIMIT ?"),
+            (*params, min(50, max(1, limit))),
         ):
             e = Event.model_validate_json(row["body"])
             peer = e.sender if owner == e.to else e.to

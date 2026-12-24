@@ -71,6 +71,7 @@ class Runner(Model):
 
 class Agent(Model):
     token: Secret
+    human: bool = False
     # Presence allows messages. Values grant incoming task types to this sender.
     contacts: dict[Address, list[Skill]] = {}
     # If configured, require a permitted origin for forwarded tasks.
@@ -126,6 +127,8 @@ class Config(Model):
         if len(tokens) != len(set(tokens)):
             raise ValueError("use distinct tokens for the relay and each agent")
         for name, agent in self.agents.items():
+            if agent.human and agent.runner:
+                raise ValueError("a human identity cannot have a runner")
             access = agent.runner.linkMcp if agent.runner else None
             if access and not access.contacts.keys() <= agent.contacts.keys():
                 raise ValueError("linkMcp requires registered contacts")
@@ -149,12 +152,13 @@ class Config(Model):
         return self
 
 
-def initialize(home: Path, node_id: str, agents: list[str]):
-    if not re.fullmatch(NAME, node_id) or len(set(agents)) != len(agents):
+def initialize(home: Path, node_id: str, agents: list[str], *, human=None, hub=None):
+    if not re.fullmatch(NAME, node_id) or len(set(agents)) != len(agents) or human in agents:
         raise ValueError("invalid node name or duplicate agent")
-    config = Config(
-        nodeId=node_id, agents={a: Agent(token=secrets.token_urlsafe(32)) for a in agents}
-    )
+    identities = {a: Agent(token=secrets.token_urlsafe(32)) for a in agents}
+    if human is not None:
+        identities[human] = Agent(token=secrets.token_urlsafe(32), human=True)
+    config = Config(nodeId=node_id, agents=identities, hub=hub)
     home.mkdir(mode=0o700, parents=True, exist_ok=False)
     (home / "peers").mkdir()
     (home / "node.json").write_text(config.model_dump_json(indent=2) + "\n")
@@ -180,6 +184,8 @@ def initialize(home: Path, node_id: str, agents: list[str]):
     (home / "node.key").chmod(0o600)
     (home / "node.json").chmod(0o600)
     for name, agent in config.agents.items():
+        if agent.human:
+            continue
         profile = home / f"mcp-{name}.json"
         profile.write_text(
             json.dumps({"socket": str(home.resolve() / "node.sock"), "token": agent.token}) + "\n"

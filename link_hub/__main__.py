@@ -11,9 +11,11 @@ from pathlib import Path
 from websockets.asyncio.server import ServerConnection, serve
 from websockets.exceptions import ConnectionClosed
 
+from .invitations import Invitations
+
 
 class Relay:
-    def __init__(self, tokens: dict[str, str], pairs: list[list[str]]):
+    def __init__(self, tokens: dict[str, str], pairs: list[list[str]], pairing_db=None):
         if (
             not tokens
             or any(
@@ -26,23 +28,40 @@ class Relay:
             raise ValueError("use unique node tokens of at least 32 URL-safe characters")
         self.tokens = tokens
         self.allowed = {frozenset((a, b)) for a, b in pairs}
-        if not self.allowed or any(len(p) != 2 or not p <= tokens.keys() for p in self.allowed):
+        if (not self.allowed and not pairing_db) or any(
+            len(p) != 2 or not p <= tokens.keys() for p in self.allowed
+        ):
             raise ValueError("each pair must contain two registered nodes")
+        self.invites = Invitations(pairing_db) if pairing_db else None
         self.sockets: dict[tuple[str, str], ServerConnection] = {}
         self.waiters: dict[tuple[str, str], asyncio.Future] = {}
 
     async def handle(self, ws: ServerConnection):
         req = ws.request
-        match = re.fullmatch(r"/link/([a-z0-9-]+)/([a-z0-9-]+)", req.path)
+        match = re.fullmatch(r"/link/([a-z0-9-]+)/([a-z0-9-]+)(?:/([a-f0-9]{64}))?", req.path)
         if not match or req.headers.get_all("Origin"):
             return await ws.close(1008, "invalid endpoint")
-        src, dst = match.groups()
+        src, dst, slot = match.groups()
         auth = req.headers.get_all("Authorization")
         if (
-            frozenset((src, dst)) not in self.allowed
+            src not in self.tokens
             or len(auth) != 1
             or not auth[0].isascii()
             or not hmac.compare_digest(auth[0], "Bearer " + self.tokens[src])
+        ):
+            return await ws.close(1008, "not authorized")
+
+        if slot:
+            if self.invites and dst in {"invite", "join"}:
+                return await self.invites.handle(ws, src, dst, slot)
+            return await ws.close(1008, "invitations disabled")
+        if (
+            dst not in self.tokens
+            or src == dst
+            or (
+                frozenset((src, dst)) not in self.allowed
+                and not (self.invites and self.invites.paired(src, dst))
+            )
         ):
             return await ws.close(1008, "not authorized")
 
@@ -84,7 +103,7 @@ class Relay:
 
 
 async def run(config):
-    relay = Relay(config["tokens"], config["pairs"])
+    relay = Relay(config["tokens"], config.get("pairs", []), config.get("pairingDb"))
     host = config.get("host", "127.0.0.1")
     tls = None
     if "cert" in config:
@@ -102,7 +121,11 @@ async def run(config):
         max_queue=8,
         close_timeout=2,
     ) as server:
-        await server.serve_forever()
+        try:
+            await server.serve_forever()
+        finally:
+            if relay.invites:
+                relay.invites.db.close()
 
 
 def main():

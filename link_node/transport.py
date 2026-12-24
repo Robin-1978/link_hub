@@ -254,6 +254,20 @@ async def prefer_direct(relay, store, home, peer, paths, direct):
             await pipe.pc.close()
 
 
+def connect_hub(cfg, route, limit=LIMIT):
+    hub = cfg.hub
+    tls = ssl.create_default_context(cafile=hub.ca) if hub.url.startswith("wss:") else None
+    return DirectConnect(
+        f"{hub.url}/{cfg.nodeId}/{route}",
+        additional_headers={"Authorization": "Bearer " + hub.token},
+        ssl=tls,
+        proxy=None,
+        compression=None,
+        max_size=limit,
+        close_timeout=2,
+    )
+
+
 async def link(store: Store, home: Path, peer: str, online: set[str], paths=None):
     cfg = store.cfg
     if paths is None:
@@ -264,22 +278,10 @@ async def link(store: Store, home: Path, peer: str, online: set[str], paths=None
             from . import direct
         except (ImportError, AttributeError, OSError) as exc:
             log.warning("direct transport unavailable (%s), using relay", type(exc).__name__)
-    hub = cfg.hub
-    url = f"{hub.url}/{cfg.nodeId}/{peer}"
-    headers = {"Authorization": "Bearer " + hub.token}
-    tls = ssl.create_default_context(cafile=hub.ca) if url.startswith("wss:") else None
     retry = 0.5
     while True:
         try:
-            async with DirectConnect(
-                url,
-                additional_headers=headers,
-                ssl=tls,
-                proxy=None,
-                compression=None,
-                max_size=LIMIT,
-                close_timeout=2,
-            ) as ws:
+            async with connect_hub(cfg, peer) as ws:
                 channel = await authenticate(
                     ws, home, cfg.nodeId, peer, direct.METHOD if direct else None
                 )
