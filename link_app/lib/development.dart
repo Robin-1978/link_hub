@@ -35,10 +35,18 @@ class _DevelopmentState extends State<DevelopmentPage>
   String? receipt;
   String? uncertain;
   List<Json> entries = [];
+  List<Json> modelChoices = [];
+  String? selectedModel;
+  String? selectedEffort;
+  String? currentModel;
   Json? prompt;
   Timer? timer;
-  bool reading = false, sending = false, foreground = true;
+  bool reading = false,
+      sending = false,
+      foreground = true,
+      loadingModels = false;
   int revision = 0;
+  int nodeRevision = -1;
 
   @override
   void initState() {
@@ -72,6 +80,8 @@ class _DevelopmentState extends State<DevelopmentPage>
   void changed() {
     if (!mounted) return;
     if (node.pendingPrompt(share) != prompt?['id']) prompt = null;
+    final changed = node.revision != nodeRevision;
+    if (changed) nodeRevision = node.revision;
     if (!visible || !node.online) {
       timer?.cancel();
       timer = null;
@@ -85,7 +95,11 @@ class _DevelopmentState extends State<DevelopmentPage>
       state = 'offline';
     } else if ((state == 'offline' && timer == null) ||
         (prompt == null && node.pendingPrompt(share) != null)) {
-      refresh();
+      unawaited(refresh());
+    } else if (changed && !reading && !sending) {
+      // Native adapters turn provider deltas into sync.changed. Refresh the
+      // open page immediately instead of waiting for the fallback timer.
+      unawaited(refresh());
     }
     setState(() {});
   }
@@ -112,6 +126,7 @@ class _DevelopmentState extends State<DevelopmentPage>
           entries = next;
         }
       });
+      nodeRevision = node.revision;
       unawaited(node.cacheDevelopment(share, reply));
     } catch (_) {
       if (mounted && ticket == revision) setState(() => state = 'offline');
@@ -119,7 +134,7 @@ class _DevelopmentState extends State<DevelopmentPage>
       reading = false;
       if (mounted && foreground && visible && node.online && !sending) {
         timer = Timer(
-          Duration(seconds: state == 'running' || receipt != null ? 3 : 12),
+          Duration(seconds: state == 'running' || receipt != null ? 2 : 12),
           refresh,
         );
       }
@@ -137,7 +152,13 @@ class _DevelopmentState extends State<DevelopmentPage>
     });
     timer?.cancel();
     try {
-      final result = await node.project(share, text: text, request: key);
+      final result = await node.project(
+        share,
+        text: text,
+        request: key,
+        model: state == 'idle' ? selectedModel : null,
+        effort: state == 'idle' ? selectedEffort : null,
+      );
       if (!mounted || !visible) return;
       switch (result['state']) {
         case 'accepted':
@@ -159,6 +180,119 @@ class _DevelopmentState extends State<DevelopmentPage>
         setState(() => sending = false);
         await refresh();
       }
+    }
+  }
+
+  String modelLabel(Json model) => model['title'] ?? model['id'];
+
+  String get chosenModelLabel {
+    if (selectedModel != null) {
+      final item = modelChoices
+          .where((m) => m['id'] == selectedModel)
+          .firstOrNull;
+      return item == null ? selectedModel! : modelLabel(item);
+    }
+    if (currentModel != null) return currentModel!;
+    return '会话模型';
+  }
+
+  Future<void> chooseModel() async {
+    if (loadingModels || state == 'running' || state == 'waiting') return;
+    setState(() => loadingModels = true);
+    try {
+      final result = await node.models(share);
+      if (!mounted) return;
+      modelChoices = (result['models'] as List? ?? const []).cast<Json>();
+      currentModel = result['current'];
+      await showModalBottomSheet<void>(
+        context: context,
+        showDragHandle: true,
+        builder: (context) => SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+            children: [
+              const ListTile(
+                title: Text('选择模型'),
+                subtitle: Text('不选择时沿用原生会话当前模型，只影响下一条指令。'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.auto_awesome_outlined),
+                title: const Text('沿用会话模型'),
+                subtitle: Text(currentModel ?? '由 Codex 或 OpenCode 决定'),
+                trailing: selectedModel == null
+                    ? const Icon(Icons.check, color: teal)
+                    : null,
+                onTap: () {
+                  setState(() {
+                    selectedModel = null;
+                    selectedEffort = null;
+                  });
+                  Navigator.pop(context);
+                },
+              ),
+              for (final model in modelChoices)
+                ListTile(
+                  leading: const Icon(Icons.smart_toy_outlined),
+                  title: Text(modelLabel(model)),
+                  subtitle: Text(model['id']),
+                  trailing: selectedModel == model['id']
+                      ? const Icon(Icons.check, color: teal)
+                      : null,
+                  onTap: () {
+                    final efforts = (model['efforts'] as List? ?? const [])
+                        .cast<String>();
+                    if (efforts.isEmpty) {
+                      setState(() {
+                        selectedModel = model['id'];
+                        selectedEffort = null;
+                      });
+                      Navigator.pop(context);
+                      return;
+                    }
+                    showModalBottomSheet<void>(
+                      context: context,
+                      showDragHandle: true,
+                      builder: (context) => SafeArea(
+                        child: ListView(
+                          shrinkWrap: true,
+                          padding: const EdgeInsets.only(bottom: 24),
+                          children: [
+                            ListTile(
+                              title: Text(modelLabel(model)),
+                              subtitle: const Text('选择推理强度'),
+                            ),
+                            for (final effort in efforts)
+                              ListTile(
+                                title: Text(effort),
+                                onTap: () {
+                                  setState(() {
+                                    selectedModel = model['id'];
+                                    selectedEffort = effort;
+                                  });
+                                  Navigator.pop(context);
+                                  Navigator.pop(context);
+                                },
+                              ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              if (modelChoices.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(20),
+                  child: Text('当前客户端没有返回可切换的模型，将继续使用会话默认模型。'),
+                ),
+            ],
+          ),
+        ),
+      );
+    } catch (error) {
+      if (mounted) notice(context, error);
+    } finally {
+      if (mounted) setState(() => loadingModels = false);
     }
   }
 
@@ -196,33 +330,97 @@ class _DevelopmentState extends State<DevelopmentPage>
               constraints: const BoxConstraints(maxWidth: 760),
               child: Column(
                 children: [
-                  Material(
-                    color: Colors.white,
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(18, 10, 18, 14),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              '$agent · ${node.label}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w600,
+                  Container(
+                    margin: const EdgeInsets.fromLTRB(14, 8, 14, 6),
+                    padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: const Color(0xffe1eaed)),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x100c3540),
+                          blurRadius: 14,
+                          offset: Offset(0, 5),
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              width: 38,
+                              height: 38,
+                              decoration: BoxDecoration(
+                                color: teal.withValues(alpha: .1),
+                                borderRadius: BorderRadius.circular(13),
+                              ),
+                              child: const Icon(
+                                Icons.smart_toy_outlined,
+                                color: teal,
                               ),
                             ),
-                          ),
-                          BadgeText(
-                            status,
-                            color:
-                                state == 'offline' ||
-                                    !available ||
-                                    state == 'waiting'
-                                ? amber
-                                : teal,
-                          ),
-                        ],
-                      ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                '$agent · ${node.label}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                            BadgeText(
+                              status,
+                              color:
+                                  state == 'offline' ||
+                                      !available ||
+                                      state == 'waiting'
+                                  ? amber
+                                  : teal,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                selectedModel == null
+                                    ? '默认使用会话模型'
+                                    : '本次选择 · $chosenModelLabel',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: muted,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ),
+                            TextButton.icon(
+                              onPressed:
+                                  available &&
+                                      !loadingModels &&
+                                      state != 'running' &&
+                                      state != 'waiting'
+                                  ? chooseModel
+                                  : null,
+                              icon: loadingModels
+                                  ? const SizedBox(
+                                      width: 14,
+                                      height: 14,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : const Icon(Icons.tune_rounded, size: 17),
+                              label: const Text('模型'),
+                            ),
+                          ],
+                        ),
+                      ],
                     ),
                   ),
                   Expanded(
@@ -247,11 +445,35 @@ class _DevelopmentState extends State<DevelopmentPage>
                               final own = e['role'] == 'user';
                               final intermediate =
                                   !own && e['role'] != 'assistant';
-                              final label = e['role'] == 'tool'
+                              final role = e['role'];
+                              final label = role == 'user'
+                                  ? '你'
+                                  : role == 'assistant'
+                                  ? agent
+                                  : role == 'tool'
                                   ? '执行过程'
-                                  : e['role'] == 'progress'
-                                  ? '进度'
-                                  : null;
+                                  : '进度';
+                              final accent = role == 'user'
+                                  ? teal
+                                  : role == 'assistant'
+                                  ? const Color(0xff406d92)
+                                  : role == 'tool'
+                                  ? const Color(0xff7d5d16)
+                                  : amber;
+                              final cardColor = role == 'user'
+                                  ? const Color(0xffdcf5ed)
+                                  : role == 'assistant'
+                                  ? Colors.white
+                                  : role == 'tool'
+                                  ? const Color(0xfff4f7fa)
+                                  : const Color(0xfffff8e8);
+                              final icon = role == 'user'
+                                  ? Icons.person_outline_rounded
+                                  : role == 'assistant'
+                                  ? Icons.smart_toy_outlined
+                                  : role == 'tool'
+                                  ? Icons.terminal_rounded
+                                  : Icons.timeline_rounded;
                               return Align(
                                 alignment: intermediate
                                     ? Alignment.center
@@ -270,31 +492,42 @@ class _DevelopmentState extends State<DevelopmentPage>
                                       margin: const EdgeInsets.only(bottom: 12),
                                       padding: const EdgeInsets.all(14),
                                       decoration: BoxDecoration(
-                                        color: intermediate
-                                            ? mist
-                                            : own
-                                            ? pale
-                                            : Colors.white,
+                                        color: cardColor,
                                         borderRadius: BorderRadius.circular(16),
+                                        border: Border.all(
+                                          color: accent.withValues(alpha: .18),
+                                        ),
+                                        boxShadow: const [
+                                          BoxShadow(
+                                            color: Color(0x080c3540),
+                                            blurRadius: 8,
+                                            offset: Offset(0, 3),
+                                          ),
+                                        ],
                                       ),
                                       child: Column(
                                         crossAxisAlignment:
                                             CrossAxisAlignment.start,
                                         children: [
-                                          if (label != null)
-                                            Padding(
-                                              padding: const EdgeInsets.only(
-                                                bottom: 5,
+                                          Row(
+                                            children: [
+                                              Icon(
+                                                icon,
+                                                size: 16,
+                                                color: accent,
                                               ),
-                                              child: Text(
+                                              const SizedBox(width: 6),
+                                              Text(
                                                 label,
-                                                style: const TextStyle(
-                                                  color: muted,
+                                                style: TextStyle(
+                                                  color: accent,
                                                   fontSize: 12,
-                                                  fontWeight: FontWeight.w600,
+                                                  fontWeight: FontWeight.w700,
                                                 ),
                                               ),
-                                            ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 7),
                                           MarkupText(
                                             e['text'],
                                             dense: intermediate,

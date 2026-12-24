@@ -5,9 +5,19 @@ import 'ui.dart';
 /// A small, dependency-free Markdown reader for agent output.
 /// It covers headings, lists, emphasis, inline code and fenced code blocks.
 class MarkupText extends StatelessWidget {
-  const MarkupText(this.value, {super.key, this.dense = false});
+  const MarkupText(
+    this.value, {
+    super.key,
+    this.dense = false,
+    this.dark = false,
+  });
   final String value;
   final bool dense;
+  final bool dark;
+
+  Color get foreground => dark ? const Color(0xffe9f4f2) : ink;
+  Color get inlineBackground =>
+      dark ? const Color(0xff2b4651) : const Color(0xffe7eff0);
 
   TextSpan _inline(String text) {
     final spans = <TextSpan>[];
@@ -22,16 +32,17 @@ class MarkupText extends StatelessWidget {
         spans.add(
           TextSpan(
             text: part.substring(2, part.length - 2),
-            style: const TextStyle(fontWeight: FontWeight.w700),
+            style: TextStyle(fontWeight: FontWeight.w700, color: foreground),
           ),
         );
       } else if (part.startsWith('`')) {
         spans.add(
           TextSpan(
             text: part.substring(1, part.length - 1),
-            style: const TextStyle(
+            style: TextStyle(
               fontFamily: 'monospace',
-              backgroundColor: Color(0xffe8eef2),
+              backgroundColor: inlineBackground,
+              color: foreground,
             ),
           ),
         );
@@ -39,7 +50,7 @@ class MarkupText extends StatelessWidget {
         spans.add(
           TextSpan(
             text: part.substring(1, part.length - 1),
-            style: const TextStyle(fontStyle: FontStyle.italic),
+            style: TextStyle(fontStyle: FontStyle.italic, color: foreground),
           ),
         );
       }
@@ -62,7 +73,7 @@ class MarkupText extends StatelessWidget {
           margin: const EdgeInsets.symmetric(vertical: 4),
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
-            color: const Color(0xff172b3a),
+            color: dark ? const Color(0xff132c36) : const Color(0xff193743),
             borderRadius: BorderRadius.circular(10),
           ),
           child: SelectableText(
@@ -96,7 +107,7 @@ class MarkupText extends StatelessWidget {
             style: TextStyle(
               fontWeight: FontWeight.w700,
               fontSize: dense ? 14 : 16,
-              color: ink,
+              color: foreground,
             ),
           ),
         );
@@ -112,6 +123,7 @@ class MarkupText extends StatelessWidget {
               Expanded(
                 child: SelectableText.rich(
                   _inline(line.replaceFirst(RegExp(r'^\s*[-*]\s+'), '')),
+                  style: TextStyle(color: foreground, height: 1.42),
                 ),
               ),
             ],
@@ -121,7 +133,11 @@ class MarkupText extends StatelessWidget {
         children.add(
           SelectableText.rich(
             _inline(line),
-            style: TextStyle(fontSize: dense ? 13 : null, height: 1.42),
+            style: TextStyle(
+              color: foreground,
+              fontSize: dense ? 13 : null,
+              height: 1.42,
+            ),
           ),
         );
       }

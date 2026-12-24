@@ -14,6 +14,7 @@ abstract final class Wire {
   static const developmentOpen = 'development.open';
   static const developmentCreate = 'development.create';
   static const developmentRead = 'development.read';
+  static const developmentModels = 'development.models';
   static const developmentSend = 'development.send';
   static const developmentReply = 'development.reply';
   static const threadList = 'thread.list';

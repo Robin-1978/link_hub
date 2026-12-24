@@ -6,7 +6,7 @@ import json
 
 from websockets.exceptions import WebSocketException
 
-from ._protocol import LIMIT, DevelopmentReply, DevelopmentSend
+from ._protocol import LIMIT, DevelopmentModels, DevelopmentReply, DevelopmentSend
 from .project_adapters import PROVIDERS
 
 UNAVAILABLE = (
@@ -71,6 +71,7 @@ async def dispatch(node, device, query):
 
     grant = check()
     send = isinstance(query, DevelopmentSend)
+    models = isinstance(query, DevelopmentModels)
     reply = isinstance(query, DevelopmentReply)
     if send:
         digest = hashlib.sha256(query.text.encode()).hexdigest()
@@ -90,6 +91,10 @@ async def dispatch(node, device, query):
         if reply:
             check()
             return await node.requests.reply(query, check)
+        if models:
+            result = await adapter.models()
+            check()
+            return result
         if not send:
             result = progress(*await adapter.read(state))
             check()
@@ -106,7 +111,17 @@ async def dispatch(node, device, query):
             ).rowcount:
                 return {"state": "unknown"}
         attempted = True
-        result = await adapter.send(state, query.text, key, check)
+        if query.model is None and query.effort is None:
+            result = await adapter.send(state, query.text, key, check)
+        else:
+            result = await adapter.send(
+                state,
+                query.text,
+                key,
+                check,
+                model=query.model,
+                effort=query.effort,
+            )
         check()
         with db:
             db.execute(

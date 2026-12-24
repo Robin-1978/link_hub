@@ -273,6 +273,95 @@ async def test_codex_command_and_question_events():
     assert not codex_prompt(client, ask)
 
 
+async def test_codex_live_events_are_readable_and_versioned():
+    client = Codex(dict(native="native"))
+    client.event(
+        dict(
+            method="turn/started",
+            params={"threadId": "native", "turn": {"id": "turn"}},
+        )
+    )
+    client.event(
+        dict(
+            method="item/started",
+            params={
+                "threadId": "native",
+                "item": {"id": "item", "type": "agentMessage", "text": ""},
+            },
+        )
+    )
+    before = client.live_revision
+    client.event(
+        dict(
+            method="item/agentMessage/delta",
+            params={"threadId": "native", "itemId": "item", "delta": "实时输出"},
+        )
+    )
+    assert client.live_revision > before
+    assert client.live_active
+    assert client.live_entries() == [("assistant", "实时输出")]
+    client.event(
+        dict(
+            method="turn/completed",
+            params={"threadId": "native", "turn": {"id": "turn"}},
+        )
+    )
+    assert not client.live_active
+
+
+async def test_native_model_selection_is_forwarded():
+    codex = Codex(dict(native="native"))
+    calls = []
+
+    async def codex_rpc(method, **params):
+        calls.append((method, params))
+        if method == "model/list":
+            return {"data": [{"id": "gpt-test", "displayName": "测试模型"}]}
+        if method == "thread/resume":
+            return {
+                "thread": {
+                    "id": "native",
+                    "cwd": codex.grant["directory"],
+                    "status": {"type": "idle"},
+                }
+            }
+        return {}
+
+    codex.grant["directory"] = "/tmp"
+    codex.rpc = codex_rpc
+    assert await codex.send("idle", "继续", "key", lambda: None, model="gpt-test") == "accepted"
+    assert calls[-1][0] == "turn/start"
+    assert calls[-1][1]["model"] == "gpt-test"
+
+    opencode = OpenCode(dict(native="ses_123"))
+    posted = []
+
+    async def get(path):
+        if path == "/api/model":
+            return {"all": {"openai": {"models": {"gpt-test": {"name": "测试模型"}}}}}
+        if path == opencode.path:
+            return {"id": "ses_123", "location": {"directory": "/tmp"}}
+        if path == "/api/session/active":
+            return []
+        return []
+
+    async def post(path, data):
+        posted.append((path, data))
+        return {"data": {"sessionID": "ses_123"}}
+
+    opencode.get = get
+    opencode.post = post
+    opencode.grant["directory"] = "/tmp"
+    assert (
+        await opencode.send("idle", "继续", "key", lambda: None, model="openai/gpt-test")
+        == "accepted"
+    )
+    assert posted[0] == (
+        "/api/session/ses_123/model",
+        {"model": {"providerID": "openai", "id": "gpt-test"}},
+    )
+
+
 async def test_opencode_stale_decision_and_choice_mapping():
     client = OpenCode(dict(native="ses_123"))
     current = []

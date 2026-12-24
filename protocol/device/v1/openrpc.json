@@ -126,13 +126,25 @@
       "errors": [{"$ref": "#/components/errors/InvalidParams"}, {"$ref": "#/components/errors/ReadOnly"}]
     },
     {
+      "name": "development.models",
+      "summary": "读取当前原生会话可用的模型。默认沿用会话模型，选择只影响下一条指令。",
+      "paramStructure": "by-name",
+      "params": [
+        {"name": "share", "required": true, "schema": {"$ref": "../../common/v1/types.json#/definitions/ID"}}
+      ],
+      "result": {"name": "models", "schema": {"$ref": "schemas/development.json#/definitions/Models"}},
+      "errors": [{"$ref": "#/components/errors/InvalidParams"}, {"$ref": "#/components/errors/ReadOnly"}]
+    },
+    {
       "name": "development.send",
       "summary": "向指定原生会话提交一个开发指令。结果表示提交状态，不表示开发完成。",
       "paramStructure": "by-name",
       "params": [
         {"name": "share", "required": true, "schema": {"$ref": "../../common/v1/types.json#/definitions/ID"}},
         {"name": "text", "required": true, "schema": {"$ref": "../../common/v1/types.json#/definitions/Text"}},
-        {"name": "clientRequestId", "required": true, "schema": {"$ref": "../../common/v1/types.json#/definitions/ID"}}
+        {"name": "clientRequestId", "required": true, "schema": {"$ref": "../../common/v1/types.json#/definitions/ID"}},
+        {"name": "model", "required": false, "schema": {"$ref": "../../common/v1/types.json#/definitions/ModelRef"}},
+        {"name": "effort", "required": false, "schema": {"$ref": "../../common/v1/types.json#/definitions/ID"}}
       ],
       "result": {"name": "receipt", "schema": {"$ref": "schemas/development.json#/definitions/Receipt"}},
       "errors": [{"$ref": "#/components/errors/InvalidParams"}, {"$ref": "#/components/errors/ReadOnly"}]

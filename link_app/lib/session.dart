@@ -148,13 +148,28 @@ class NodeSession extends ChangeNotifier {
     }, project: true);
   }
 
-  Future<Json> project(String share, {String? text, String? request}) {
+  Future<Json> models(String share) {
+    if (!canSend || !projects.any((p) => p['id'] == share)) {
+      throw const LinkError('项目未连接或已停止分享');
+    }
+    return _read(Wire.developmentModels, {'share': share}, project: true);
+  }
+
+  Future<Json> project(
+    String share, {
+    String? text,
+    String? request,
+    String? model,
+    String? effort,
+  }) {
     if (!canSend || !projects.any((p) => p['id'] == share)) {
       throw const LinkError('项目未连接或已停止分享');
     }
     return _read(text == null ? Wire.developmentRead : Wire.developmentSend, {
       'share': share,
       'text': ?text,
+      'model': ?model,
+      'effort': ?effort,
       if (text != null) 'clientRequestId': request!,
     }, project: true);
   }

@@ -176,7 +176,7 @@ sequenceDiagram
 
 ## 开发会话和项目协作
 
-Node 0.14.0 在设备连接中提供项目目录和原生会话选择。Hub 无需识别这些调用。0.14.0 是当前内测协议版本，旧 Node 应先升级。
+Node 0.15.0 在设备连接中提供项目目录、原生会话选择和实时进度。Hub 无需识别这些调用。0.15.0 是当前内测协议版本，旧 Node 应先升级。
 
 | 调用 | 参数与结果 |
 |---|---|
@@ -185,13 +185,14 @@ Node 0.14.0 在设备连接中提供项目目录和原生会话选择。Hub 无�
 | `development.open` | 核对 `source`、项目和会话编号后创建临时手机会话绑定 |
 | `development.create` | 在已发现项目或工作区目录中创建会话并提交第一条指令。需要幂等的 `clientRequestId` |
 | `development.read` | 按 `share` 读取最近的用户、助手、命令、文件变更、工具和进度摘要，最多 24 项。可能附带一条正在等待的 `prompt` |
-| `development.send` | 提交 `share`、`text`、`clientRequestId`。忙时排队。未确定是否提交时返回 `unknown`，不得自动重发。手动重试沿用同一编号和正文 |
+| `development.models` | 读取原生会话当前可用的模型。返回模型标识、显示名称和可选推理强度。手机不选择时沿用会话当前模型 |
+| `development.send` | 提交 `share`、`text`、`clientRequestId`，可选 `model` 和 `effort`。模型选择只影响下一条空闲指令，忙时仍排队。未确定是否提交时返回 `unknown`，不得自动重发。手动重试沿用同一编号和正文 |
 | `development.reply` | 提交 `share`、`prompt` 和 `decision`。权限请求只允许 `allowOnce` 或 `deny`。问题用 `answer`，`answers` 按从零开始的字段序号字符串索引，值为选项下标数组或允许自填时的文本 |
 | `admin.action` 的 `collaboration` | `data` 只提交申请编号 `id` 与 `action`。未批准时可 `approve` 或 `reject`，批准后可 `revoke`。方向和项目成员由接收节点决定 |
 
 `admin.developmentSources` 只列出本机所有者为当前管理员手机开放的 Agent 和客户端类型。手机用 `development.list` 浏览不透明的项目、再用同一调用列出会话。Node 不返回本机目录和原生会话编号。`development.open` 只会附加已经核对过的会话，`development.folders` 和 `development.create` 只有所有者为该设备设置工作区后才可用。创建操作要求第一条指令和 `clientRequestId`，Node 在提交前记录摘要，结果不确定时返回 `unknown`，客户端不得自动重发。
 
-手机打开会话后使用现有的 `development.read`、`development.send` 和 `development.reply`。Node 只观察最近打开的会话，不为发现列表中的每个会话启动后台任务。撤销开发访问会删除该设备的发现源和临时会话绑定，已在电脑上产生的修改不会回滚。
+手机打开会话后使用现有的 `development.read`、`development.models`、`development.send` 和 `development.reply`。Node 只观察最近打开的会话，不为发现列表中的每个会话启动后台任务。Codex 的 App Server 增量事件会更新设备订阅，手机在会话打开时即时读取新内容。撤销开发访问会删除该设备的发现源和临时会话绑定，已在电脑上产生的修改不会回滚。
 
 Codex 适配器需要本机支持 Unix 套接字的 App Server 和已保存的会话。命令确认只处理带有命令、工作目录且没有额外网络或扩展权限的请求。OpenCode v2 适配器需要本机 CLI 的会话、授权和表单接口。选择题、布尔值、多选和简单文字问题可在手机作答。敏感、条件或不支持的表单留在电脑。电脑已处理、授权被撤销或会话发生变化时，旧回复不会自动提交到新请求。在线订阅通过 `sync.changed` 更新，应用关闭时无系统推送。
 

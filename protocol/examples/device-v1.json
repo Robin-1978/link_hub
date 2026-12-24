@@ -38,6 +38,10 @@
       "response": {"jsonrpc": "2.0", "id": "d1", "result": {"state": "idle", "messages": []}}
     },
     {
+      "request": {"jsonrpc": "2.0", "id": "models", "method": "development.models", "params": {"share": "s1"}},
+      "response": {"jsonrpc": "2.0", "id": "models", "result": {"models": [{"id": "openai/gpt-6.1", "title": "GPT-6.1"}], "current": "openai/gpt-6.1"}}
+    },
+    {
       "request": {"jsonrpc": "2.0", "id": "d2", "method": "development.send", "params": {"share": "s1", "text": "Run tests", "clientRequestId": "a1"}},
       "response": {"jsonrpc": "2.0", "id": "d2", "result": {"state": "accepted"}}
     },

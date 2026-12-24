@@ -72,6 +72,23 @@
         }}
       }
     },
+    "Model": {
+      "type": "object", "additionalProperties": false, "required": ["id", "title"],
+      "properties": {
+        "id": {"$ref": "../../../common/v1/types.json#/definitions/ModelRef"},
+        "title": {"type": "string", "minLength": 1, "maxLength": 120},
+        "provider": {"type": "string", "minLength": 1, "maxLength": 80},
+        "efforts": {"type": "array", "maxItems": 16, "items": {"$ref": "../../../common/v1/types.json#/definitions/ID"}},
+        "defaultEffort": {"$ref": "../../../common/v1/types.json#/definitions/ID"}
+      }
+    },
+    "Models": {
+      "type": "object", "additionalProperties": false, "required": ["models"],
+      "properties": {
+        "current": {"$ref": "../../../common/v1/types.json#/definitions/ModelRef"},
+        "models": {"type": "array", "maxItems": 200, "items": {"$ref": "#/definitions/Model"}}
+      }
+    },
     "Receipt": {
       "type": "object", "additionalProperties": false, "required": ["state"],
       "properties": {"state": {"enum": ["accepted", "queued", "unknown", "offline"]}}

@@ -39,6 +39,8 @@ def codex_display(item):
         return [("assistant", _short(item.get("text", "")))]
     if kind == "reasoning":
         summary = "\n".join(item.get("summary") or [])
+        if not summary:
+            summary = item.get("summaryText") or ""
         return [("progress", "思考摘要\n" + _short(summary))] if summary else []
     if kind == "plan":
         return [("progress", "计划\n" + _short(item.get("text", "")))]
@@ -129,6 +131,13 @@ class Codex:
         self._rpc_pending = {}
         self._reader_task = None
         self.ready = asyncio.Event()
+        self.live_items = {}
+        self.live_order = []
+        self.live_active = False
+        self.live_turn = None
+        self.live_revision = 0
+        self.current_model = None
+        self._models = None
 
     async def rpc(self, method, **params):
         self.serial += 1
@@ -179,7 +188,7 @@ class Codex:
             self._reader_task = asyncio.create_task(self._read_loop())
             await self.rpc(
                 "initialize",
-                clientInfo={"name": "link_node", "title": "Link", "version": "0.14.0"},
+                clientInfo={"name": "link_node", "title": "Link", "version": "0.15.0"},
                 capabilities={"experimentalApi": True},
             )
             await self.ws.send(json.dumps({"method": "initialized"}))
@@ -233,11 +242,55 @@ class Codex:
         )
         return info["id"]
 
+    @staticmethod
+    def _model_item(item):
+        ident = item.get("id") or item.get("model")
+        if not isinstance(ident, str) or not re.fullmatch(
+            r"[A-Za-z0-9][A-Za-z0-9._:/#-]{0,191}", ident
+        ):
+            return None
+        efforts = []
+        for value in item.get("supportedReasoningEfforts") or []:
+            value = value.get("effort") if isinstance(value, dict) else value
+            if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,31}", value):
+                efforts.append(value)
+        result = {
+            "id": ident,
+            "title": str(item.get("displayName") or item.get("name") or ident)[:120],
+        }
+        if efforts:
+            result["efforts"] = efforts[:16]
+        default = item.get("defaultReasoningEffort")
+        if isinstance(default, str) and default in efforts:
+            result["defaultEffort"] = default
+        return result
+
+    async def models(self):
+        if self._models is not None:
+            return {
+                "models": self._models,
+                **({"current": self.current_model} if self.current_model else {}),
+            }
+        result = await self.rpc("model/list", limit=100, includeHidden=False)
+        items = result.get("data", []) if isinstance(result, dict) else result
+        models = []
+        for item in items or []:
+            if isinstance(item, dict) and not item.get("hidden"):
+                model = self._model_item(item)
+                if model:
+                    models.append(model)
+        self._models = models
+        return {"models": models, **({"current": self.current_model} if self.current_model else {})}
+
     async def verify(self):
         info = (await self.rpc("thread/read", threadId=self.ident, includeTurns=False))["thread"]
         if info["id"] != self.ident or info.get("archived"):
             raise ValueError("thread unavailable")
         check_project(self.grant, info["cwd"])
+        current = info.get("model") or info.get("modelId")
+        if isinstance(current, dict):
+            current = current.get("id") or current.get("model")
+        self.current_model = current if isinstance(current, str) else None
         status = info["status"]
         kind = status["type"]
         if kind == "active":
@@ -248,13 +301,62 @@ class Codex:
         params = message.get("params") or {}
         if params.get("threadId") != self.ident:
             return
-        if message["method"] == "serverRequest/resolved":
+        method = message["method"]
+        if method == "turn/started":
+            turn = params.get("turn") or {}
+            self.live_active = True
+            self.live_turn = turn.get("id") or params.get("turnId")
+            self.live_items.clear()
+            self.live_order.clear()
+            self.live_revision += 1
+        elif method in {
+            "item/started",
+            "item/completed",
+        }:
+            item = params.get("item")
+            if isinstance(item, dict):
+                ident = item.get("id") or f"live-{len(self.live_order)}"
+                if ident not in self.live_items:
+                    self.live_order.append(ident)
+                self.live_items[ident] = dict(item)
+                self.live_revision += 1
+        elif method in {
+            "item/agentMessage/delta",
+            "item/plan/delta",
+            "item/reasoning/summaryTextDelta",
+            "item/commandExecution/outputDelta",
+        }:
+            ident = params.get("itemId") or params.get("id") or f"live-{len(self.live_order)}"
+            if ident not in self.live_items:
+                kind = {
+                    "item/agentMessage/delta": "agentMessage",
+                    "item/plan/delta": "plan",
+                    "item/reasoning/summaryTextDelta": "reasoning",
+                    "item/commandExecution/outputDelta": "commandExecution",
+                }[method]
+                self.live_order.append(ident)
+                self.live_items[ident] = {"id": ident, "type": kind}
+            item = self.live_items[ident]
+            delta = params.get("delta")
+            if not isinstance(delta, str):
+                delta = params.get("text") if isinstance(params.get("text"), str) else ""
+            if method == "item/reasoning/summaryTextDelta":
+                item["summaryText"] = item.get("summaryText", "") + delta
+            elif method == "item/commandExecution/outputDelta":
+                item["aggregatedOutput"] = item.get("aggregatedOutput", "") + delta
+            else:
+                item["text"] = item.get("text", "") + delta
+            self.live_revision += 1
+        elif method == "turn/completed":
+            self.live_active = False
+            self.live_revision += 1
+            for key, prompt in list((self.pending or {}).items()):
+                turn = params.get("turn") or {}
+                if getattr(prompt, "turn", None) == turn.get("id"):
+                    del self.pending[key]
+        if method == "serverRequest/resolved":
             if self.pending is not None:
                 self.pending.pop(params["requestId"], None)
-        elif message["method"] == "turn/completed":
-            for key, prompt in list((self.pending or {}).items()):
-                if prompt.turn == params["turn"]["id"]:
-                    del self.pending[key]
         elif "id" in message:
             try:
                 prompt = codex_prompt(self, message)
@@ -263,6 +365,12 @@ class Codex:
             if prompt:
                 prompt.turn = params.get("turnId")
                 self.pending[message["id"]] = prompt
+
+    def live_entries(self):
+        result = []
+        for ident in self.live_order:
+            result.extend(codex_display(self.live_items.get(ident, {})))
+        return result
 
     async def watch(self, items):
         async def subscribe():
@@ -291,12 +399,24 @@ class Codex:
         for turn in reversed(page["data"]):
             for item in turn.get("items", []):
                 entries.extend(codex_display(item))
+        if self.live_active:
+            entries.extend(self.live_entries())
         if state == "idle" and page["data"] and page["data"][0].get("status") == "failed":
             state = "failed"
         return state, entries
 
-    async def send(self, state, text, key, check):
+    async def send(self, state, text, key, check, model=None, effort=None):
         # Never steer a turn already in progress. Keep the IDE's own approval policy.
+        if model is not None:
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/#-]{0,191}", model):
+                raise ValueError("invalid model")
+            choices = {item["id"] for item in (await self.models())["models"]}
+            if choices and model not in choices:
+                raise ValueError("model unavailable")
+        if effort is not None and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,31}", effort):
+            raise ValueError("invalid reasoning effort")
+        if state in ("running", "waiting") and (model is not None or effort is not None):
+            raise ValueError("wait for the current turn before changing model")
         params = dict(
             threadId=self.ident, input=[{"type": "text", "text": text}], clientUserMessageId=key
         )
@@ -312,6 +432,10 @@ class Codex:
         if info["status"]["type"] == "active":
             await self.rpc("thread/queue/add", **params)
             return "queued"
+        if model is not None:
+            params["model"] = model
+        if effort is not None:
+            params["effort"] = effort
         await self.rpc("turn/start", **params)
         return "accepted"
 
@@ -326,6 +450,8 @@ class OpenCode:
             raise ValueError("invalid OpenCode session")
         self.path = "/api/session/" + self.ident if self.ident else None
         self.ready = asyncio.Event()
+        self.current_model = None
+        self._models = None
 
     @asynccontextmanager
     async def connect(self):
@@ -406,6 +532,94 @@ class OpenCode:
         if info["id"] != self.ident or info.get("time", {}).get("archived") or info.get("parentID"):
             raise ValueError("session unavailable")
         check_project(self.grant, info["location"]["directory"])
+        current = info.get("model") or info.get("modelID")
+        if isinstance(current, dict):
+            provider = current.get("providerID")
+            ident = current.get("id") or current.get("modelID")
+            variant = current.get("variant")
+            current = f"{provider}/{ident}" if provider and ident else None
+            if current and variant:
+                current += "#" + str(variant)
+        self.current_model = current if isinstance(current, str) else None
+
+    async def models(self):
+        if self._models is not None:
+            return {
+                "models": self._models,
+                **({"current": self.current_model} if self.current_model else {}),
+            }
+        payload = await self.get("/api/model")
+        if isinstance(payload, dict) and isinstance(payload.get("data"), list):
+            payload = payload["data"]
+        models = []
+        if isinstance(payload, list) and all(
+            isinstance(item, dict) and item.get("providerID") for item in payload
+        ):
+            for item in payload:
+                provider_id = item["providerID"]
+                ident = item.get("modelID") or item.get("id")
+                if not isinstance(ident, str):
+                    continue
+                variants = item.get("variants") or []
+                if isinstance(variants, dict):
+                    variants = list(variants)
+                variants = [str(v.get("id") if isinstance(v, dict) else v) for v in variants]
+                result = {
+                    "id": f"{provider_id}/{ident}",
+                    "title": str(item.get("name") or ident)[:120],
+                    "provider": str(provider_id),
+                }
+                if variants:
+                    result["efforts"] = variants[:16]
+                models.append(result)
+            self._models = models[:200]
+            return {
+                "models": self._models,
+                **({"current": self.current_model} if self.current_model else {}),
+            }
+        if isinstance(payload, dict):
+            providers = payload.get("all") or payload.get("providers") or payload
+        else:
+            providers = payload or []
+        if isinstance(providers, list):
+            providers = {p.get("id"): p for p in providers if isinstance(p, dict) and p.get("id")}
+        if isinstance(providers, dict):
+            for provider_id, provider in providers.items():
+                if not isinstance(provider, dict):
+                    continue
+                catalog = provider.get("models") or provider.get("data") or {}
+                if isinstance(catalog, list):
+                    catalog = {
+                        item.get("id") or item.get("modelID"): item
+                        for item in catalog
+                        if isinstance(item, dict)
+                    }
+                if not isinstance(catalog, dict):
+                    continue
+                for model_id, item in catalog.items():
+                    if not isinstance(model_id, str) or not isinstance(item, dict):
+                        continue
+                    ident = item.get("id") or model_id
+                    if not isinstance(ident, str):
+                        continue
+                    selector = f"{provider_id}/{ident}"
+                    variants = item.get("variants") or []
+                    if isinstance(variants, dict):
+                        variants = list(variants)
+                    variants = [str(v.get("id") if isinstance(v, dict) else v) for v in variants]
+                    result = {
+                        "id": selector,
+                        "title": str(item.get("name") or ident)[:120],
+                        "provider": str(provider_id),
+                    }
+                    if variants:
+                        result["efforts"] = variants[:16]
+                    models.append(result)
+        self._models = models[:200]
+        return {
+            "models": self._models,
+            **({"current": self.current_model} if self.current_model else {}),
+        }
 
     async def read(self, state):
         items = await self.get(self.path + "/message?limit=24&order=desc")
@@ -455,8 +669,22 @@ class OpenCode:
             state = "waiting"
         return state, entries
 
-    async def send(self, state, text, key, check):
+    async def send(self, state, text, key, check, model=None, effort=None):
         check()
+        if model is not None:
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/#-]{0,191}", model):
+                raise ValueError("invalid model")
+            provider, selected = model.split("/", 1)
+            variant = effort
+            if "#" in selected:
+                selected, variant = selected.split("#", 1)
+            choices = {item["id"] for item in (await self.models())["models"]}
+            if choices and f"{provider}/{selected}" not in choices:
+                raise ValueError("model unavailable")
+            data = {"model": {"providerID": provider, "id": selected}}
+            if variant:
+                data["model"]["variant"] = variant
+            await self.post(self.path + "/model", data)
         response = await self.post(
             self.path + "/prompt", {"text": text, "id": "msg_" + key, "delivery": "queue"}
         )

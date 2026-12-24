@@ -25,6 +25,7 @@ DEVELOPMENT_FOLDERS = 'development.folders'
 DEVELOPMENT_OPEN = 'development.open'
 DEVELOPMENT_CREATE = 'development.create'
 DEVELOPMENT_READ = 'development.read'
+DEVELOPMENT_MODELS = 'development.models'
 DEVELOPMENT_SEND = 'development.send'
 DEVELOPMENT_REPLY = 'development.reply'
 THREAD_LIST = 'thread.list'
@@ -57,6 +58,7 @@ Name = Annotated[str, Field(pattern='^[a-z][a-z0-9-]{0,62}$')]
 Address = Annotated[str, Field(pattern='^[a-z][a-z0-9-]{0,62}/[a-z][a-z0-9-]{0,62}$')]
 Skill = Annotated[str, Field(pattern='^[a-zA-Z][a-zA-Z0-9_.-]{0,79}$')]
 ID = Annotated[str, Field(pattern='^[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}$')]
+ModelRef = Annotated[str, Field(pattern='^[a-zA-Z0-9][a-zA-Z0-9._:/#-]{0,191}$')]
 Text = Annotated[str, Field(pattern='\\S', min_length=1, max_length=8192)]
 Kind = Literal['message', 'question', 'evidence', 'proposal', 'request_task', 'started', 'result', 'blocked', 'canceled']
 TaskStatus = Literal['approval', 'ready', 'running', 'completed', 'canceled', 'blocked', 'waiting', 'waiting_children', 'expired']
@@ -119,10 +121,16 @@ class DevelopmentRead(Model):
     share: ID
 
 
+class DevelopmentModels(Model):
+    share: ID
+
+
 class DevelopmentSend(Model):
     share: ID
     text: Text
     clientRequestId: ID
+    model: ModelRef = None
+    effort: ID = None
 
 
 class DevelopmentReply(Model):

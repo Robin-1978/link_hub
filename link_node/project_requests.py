@@ -189,13 +189,20 @@ class Requests:
         self._pending_ids = ()
 
     def update_revision(self):
-        current = tuple(
+        pending = tuple(
             sorted(
                 (share, prompt.data["id"])
                 for share, prompts in self.pending.items()
                 for prompt in prompts.values()
             )
         )
+        live = tuple(
+            sorted(
+                (share, getattr(client, "live_revision", 0))
+                for share, client in self.clients.items()
+            )
+        )
+        current = (pending, live)
         if current != self._pending_ids:
             self._pending_ids = current
             self.revision += 1

@@ -7,6 +7,7 @@
     "Address": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,62}/[a-z][a-z0-9-]{0,62}$"},
     "Skill": {"type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,79}$"},
     "ID": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}$"},
+    "ModelRef": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:/#-]{0,191}$"},
     "Text": {"type": "string", "minLength": 1, "maxLength": 8192, "pattern": "\\S"},
     "Kind": {
       "type": "string",

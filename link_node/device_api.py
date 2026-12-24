@@ -95,6 +95,7 @@ class Session:
             rpc.DEVELOPMENT_OPEN: rpc.DevelopmentOpen,
             rpc.DEVELOPMENT_CREATE: rpc.DevelopmentCreate,
             rpc.DEVELOPMENT_READ: rpc.DevelopmentRead,
+            rpc.DEVELOPMENT_MODELS: rpc.DevelopmentModels,
             rpc.DEVELOPMENT_SEND: rpc.DevelopmentSend,
             rpc.DEVELOPMENT_REPLY: rpc.DevelopmentReply,
         }
