@@ -79,6 +79,28 @@ if (-not (Test-Path -LiteralPath $nodeHome)) {
 - Windows 上的 `node.sock` 记录临时本机端口和节点名。MCP 每次调用连接 `127.0.0.1`，先使用本地节点证书验证 TLS 1.3，再出示 Agent 令牌。无需开放入站端口。Linux 和 macOS 沿用 Unix 套接字。原目录未变时，IDE 继续使用原 MCP 配置。
 - 用 Ctrl+C 停止节点。Windows 后台运行器由 Job Object 管理，取消或超时会结束本轮子进程树。运行器仍继承所属账户的系统权限。
 
+### 同一台 Windows 上的两个 OpenCode 项目
+
+两个项目可以共用一个 Node 和同一套 OpenCode v2。根据希望共享的内容选择身份。
+
+| 使用方式 | 项目 A | 项目 B | 在 Link 中的效果 |
+|---|---|---|---|
+| 分开接单 | `mcp-app.json` | `mcp-api.json` | 对方可指定 `east/app` 或 `east/api`，各有独立的联系人、授权和收件箱 |
+| 共用身份 | `mcp-app.json` | `mcp-app.json` | 两边都以 `east/app` 收发，能看到同一份任务和消息。接单前用 `claim_task` 领取，避免重复执行 |
+
+这里假设原节点名为 `east`。已有节点在私有控制台点「本机身份」旁的加号，选择「Agent · MCP」，只补缺少的身份。保留原来的节点目录、证书及 Hub 令牌，无需重新 `init`。每个新身份要单独授权联系人。
+
+在 Link 仓库根目录用上面的 `$python` 和 `$nodeHome` 生成[项目级配置](https://opencode.ai/docs/mcp-servers/)。若共用身份，只生成第一份。
+
+```powershell
+& $python -m link_mcp --config opencode (Join-Path $nodeHome "mcp-app.json")
+& $python -m link_mcp --config opencode (Join-Path $nodeHome "mcp-api.json")
+```
+
+将输出中的 `mcp.servers.link` 合并到对应项目根目录的 `opencode.json` 或 `opencode.jsonc`，保留已有配置。只在本机保存这些路径，勿把含令牌的 `mcp-*.json` 复制进项目。分别在两个项目目录运行 `opencode mcp list`。首次加载可能暂时显示空列表或 `pending`，等几秒在同一服务上重查。看到 `link connected` 后，让每个项目中的 OpenCode 调用 `link` 的 `list_peers`，确认 `self` 符合上表。
+
+共享 Link 身份只共享该身份的协作记录。OpenCode 的项目文件、私有会话和工作目录仍由各项目管理。后台 ACP 运行器默认在每个任务的独立目录运行，不会根据消息自动切换到某个项目或部署代码。
+
 ### 长期运行本机控制台
 
 **用户属于各自的节点。** 下例在 `alpha` 创建本地用户 `alpha/robin` 和两个 Agent `alpha/codex`、`alpha/claude`。三者共享节点证书和网络连接，各自拥有联系人、来单权限和消息记录。即使另一台节点也创建了 `beta/robin`，两个同名用户也各自独立，无需在 Hub 注册个人账号。
@@ -259,7 +281,7 @@ link_node init ~/.link/beta beta bot
 - 地址为 `节点名/Agent名`。双方互列联系人才能正常对话。在 Alpha 配置 `"beta/bot": ["count"]` 表示 **Beta 能向 Alpha 申请 count**。空数组只允许通信。双方可以授予不同能力。
 - `link_node init ~/.link/lab lab writer reviewer` 可在同一台机器创建两个 Agent。互列联系人后走本机投递。只有本机联系人时可保留 `hub: null`。
 - 房间采用静态名单。例如各节点配置 `"rooms": {"team": ["alpha/bot", "beta/bot", "lab/reviewer"]}`，成员间按需配置联系人、配对和证书。发给 `#team` 的消息按收件人分别投递，发送方能逐一核对状态。任务只允许指定一位接收者。
-- 节点目录使用 `0700`，本机套接字使用 `0600`。同一系统账号下的进程属于同一信任范围。相互不信任的程序应分别运行在独立账号或隔离环境中。SQLite 存储本地明文，需保护目录和备份。
+- Linux 和 macOS 节点目录使用 `0700`，本机套接字使用 `0600`。Windows 使用[私有目录 ACL 和本机 TLS](#windows-节点)。同一系统账号下的进程属于同一信任范围。相互不信任的程序应分别运行在独立账号或隔离环境中。SQLite 存储本地明文，需保护目录和备份。
 
 ### 4. 可选的 WebRTC 直连
 
