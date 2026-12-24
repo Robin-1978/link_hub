@@ -4,7 +4,7 @@
 
 | 项目 | 支持范围 |
 |---|---|
-| 服务端 | `link_node` 0.7.0、`link_hub` 0.3.1。设备协议从 Hub 0.3.0 起可用 |
+| 服务端 | `link_node` 0.8.0、`link_hub` 0.3.1。设备协议从 Node 0.7.0 和 Hub 0.3.0 起可用 |
 | 当前可用 | 本机授权与撤销、设备会话、状态订阅、消息收发、发起任务和查询协作记录 |
 | 当前限制 | 每条绑定同时一个连接。依赖 Hub，暂不支持设备 P2P、远程管理、审批和系统推送 |
 | 客户端 | [Android 应用](../link_app/README.md)、[Dart 互通测试](../tests/test_app.py)、[Python 设备测试](../tests/test_devices.py) |

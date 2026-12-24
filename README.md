@@ -7,8 +7,8 @@
 | 组件 | 当前版本 | 在哪里运行 | 主要职责 |
 |---|---|---|---|
 | [link_hub](link_hub/__main__.py) | 0.3.1 | 双方可达的中转机 | 核对接入凭据、匹配节点或设备通道、转发密文 |
-| [link_node](link_node/__main__.py) | 0.7.0 | 每台参与机器 | 本地用户和 Agent、设备授权、消息、任务与运行器 |
-| [link_mcp](link_mcp/__main__.py) | 0.4.0 | 由 IDE 或 ACP 运行器启动 | 通过本机 Unix 套接字提供工具，前台 10 个，后台按任务授权 4 个 |
+| [link_node](link_node/__main__.py) | 0.8.0 | 每台参与机器 | 本地用户和 Agent、设备授权、消息、任务与运行器 |
+| [link_mcp](link_mcp/__main__.py) | 0.5.0 | 由 IDE 或 ACP 运行器启动 | 通过本机通道提供工具，前台 10 个，后台按任务授权 4 个 |
 | [link_app](link_app/README.md) | 0.1.0-dev | Android 10 及以上 | 绑定多个个人身份、查看工作台、收发消息、发起任务和跟踪协作记录 |
 
 **节点之间**默认通过自建 Hub 建连，双方可选 WebRTC 直连。直连中断或节点重启后，优先重试上次验证的 UDP 路径。**个人设备**通过 Hub 访问绑定的节点，当前只走中继。两条路径都在通信端点间建立独立的 TLS 会话。Hub 可观察路由、连接时间和流量大小。
@@ -21,13 +21,21 @@
 
 ## 快速体验
 
-使用 Linux 或 macOS，Python 3.10 及以上，SQLite 需支持 JSON 函数。以下命令在仓库根目录执行。三个项目可单独安装，示例将它们装进同一个虚拟环境。
+支持 Linux、macOS 和 [Windows](#windows-节点)。使用 Python 3.10 及以上版本，SQLite 需支持 JSON 函数。以下命令在仓库根目录执行。三个项目可单独安装，示例将它们装进同一个虚拟环境。
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install ./link_hub ./link_node ./link_mcp
 python examples/demo.py
+```
+
+Windows PowerShell 首次运行时使用以下命令。已有虚拟环境可跳过第一行。
+
+```powershell
+py -3.13 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install .\link_hub .\link_node .\link_mcp
+.\.venv\Scripts\python.exe examples\demo.py
 ```
 
 [演示程序](examples/demo.py)临时启动一个中继、两个节点和两个 MCP 服务，使用回环网络和[确定性计数程序](examples/count.py)，无需模型或 API Key。
@@ -49,6 +57,27 @@ python examples/console.py
 3. 在 Beta 的「网络与证书」查看本机证书指纹。Alpha 核对申请方地址和指纹后，点击「确认配对」。两端点击「开始会话」。
 4. 默认只开放消息。要试任务，在 Beta 会话的「权限」里添加 `review`，Alpha 选择「委托任务」并使用 `review`。Beta 可以手工提交结果或取消任务。演示没有自动运行器。
 5. 「本机身份」旁的加号可新增个人或 Agent。「本机会话」让同一节点的两个身份互为联系人，无需 Hub。按 Ctrl+C 结束演示，临时配置和会话会一起清理。
+
+### Windows 节点
+
+Windows 原生环境需要同时升级 Node 和 MCP。已有 Hub 与隧道可以保持运行。先关闭使用旧版本的本机 Node 和 MCP，保留节点目录，使用原 Windows 账户操作。在更新后的仓库根目录执行以下 PowerShell 命令，已有节点请把 `$nodeHome` 改为原目录。
+
+```powershell
+$python = ".\.venv\Scripts\python.exe"
+& $python -m pip install --upgrade .\link_node .\link_mcp
+$nodeHome = Join-Path $env:LOCALAPPDATA "Link\east"
+if (-not (Test-Path -LiteralPath $nodeHome)) {
+    # 仅首次创建时使用。将示例域名和节点名替换为自己的 Hub 配置。
+    & $python -m link_node init $nodeHome east bot --human owner --hub wss://relay.example/link
+}
+& $python -m link_node serve $nodeHome --web 8787
+```
+
+另开同目录的 PowerShell，执行 `.\.venv\Scripts\python.exe -m link_node console "$env:LOCALAPPDATA\Link\east"` 获取私有控制台地址。同机部署 Hub 时，给手机生成绑定码仍应使用手机可达的 WSS 地址。Hub 令牌只在初始化提示中输入，不能用 Cloudflare Tunnel 的安装令牌代替。
+
+- 选择本机支持 Windows ACL 的私有目录。初始化自动限制目录和新文件的访问。已有目录权限过宽会拒绝启动，请先在文件属性的「安全」页核对访问者，保留节点运行账户、SYSTEM 和必要的本机管理员。不要向其他账户共享节点目录。
+- Windows 上的 `node.sock` 记录临时本机端口和节点名。MCP 每次调用连接 `127.0.0.1`，先使用本地节点证书验证 TLS 1.3，再出示 Agent 令牌。无需开放入站端口。Linux 和 macOS 沿用 Unix 套接字。原目录未变时，IDE 继续使用原 MCP 配置。
+- 用 Ctrl+C 停止节点。Windows 后台运行器由 Job Object 管理，取消或超时会结束本轮子进程树。运行器仍继承所属账户的系统权限。
 
 ### 长期运行本机控制台
 

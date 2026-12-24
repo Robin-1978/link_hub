@@ -2,7 +2,7 @@
 
 [节点授权](../README.md#给个人设备授权) · [设备协议](../protocol/device/v1/README.md) · [用户与设备](../DESIGN.md#2-用户怎样从手机和电脑接入)
 
-Flutter 客户端通过 Hub 访问已授权的个人身份。每条绑定独立保存凭据、建立连接并订阅状态。支持 Android 10 及以上版本。内测使用 `link_node` 0.7.0 和 `link_hub` 0.3.1，设备通道兼容 Hub 0.3.0。
+Flutter 客户端通过 Hub 访问已授权的个人身份。每条绑定独立保存凭据、建立连接并订阅状态。支持 Android 10 及以上版本。设备通道从 `link_node` 0.7.0 和 `link_hub` 0.3.0 起可用。原生 Windows 节点使用 [Node 0.8.0 与 MCP 0.5.0](../README.md#windows-节点)。
 
 Agent 通过 MCP 的 `send_message` 发给已授权的个人地址，如 `east/robin`。使用 `kind=question` 提问时，在线 App 的工作台会显示待核对项。手机点开回复后，Agent 可在 `read_inbox` 里用 `replyTo` 和 `threadId` 对照原问题。手机离线时由 Node 保存消息，重新连接后同步近期记录，更早的内容可从会话中加载。
 
