@@ -56,6 +56,7 @@ class FakeNode implements Channel {
   bool writable = true, dropReceipt = false;
   String self = 'east/robin';
   int revision = 1;
+  List<Json> developmentMessages = const [];
   @override
   Stream<void> get changes => changed.stream;
   @override
@@ -107,7 +108,7 @@ class FakeNode implements Channel {
       case Wire.developmentRead:
         return {
           'state': prompt == null ? 'running' : 'waiting',
-          'messages': <Json>[],
+          'messages': developmentMessages,
           'prompt': ?prompt,
         };
       case Wire.developmentSend:
@@ -472,6 +473,51 @@ void main() {
     expect(find.text('正在开发'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
+
+  testWidgets(
+    'development page reads native output on the first change signal',
+    (tester) async {
+      final project = <String, dynamic>{
+        'id': 'active',
+        'agent': 'codex',
+        'provider': 'codex',
+        'title': '当前开发',
+      };
+      final fake = FakeNode()
+        ..admin = {
+          'identities': <Json>[
+            {
+              'name': 'codex',
+              'self': 'east/codex',
+              'human': false,
+              'provider': 'codex',
+              'peers': <Json>[],
+              'rooms': <String>[],
+            },
+          ],
+          'development': [project],
+        };
+      final session = createSession(fake, admin: true);
+      await session.start();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: linkTheme(),
+          home: DevelopmentPage(session, project),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('正在开发'), findsOneWidget);
+
+      fake.developmentMessages = [
+        {'role': 'assistant', 'text': '新的 Codex 输出'},
+      ];
+      fake.changed.add(null);
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pumpAndSettle();
+      expect(find.text('新的 Codex 输出'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 
   test('a lost direct write is never replayed on the fallback', () async {
     final relay = FakeNode()..p2p = 'cloudflare';
