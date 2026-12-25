@@ -180,6 +180,7 @@ def build_server(profile: dict) -> MCPServer:
             raise ValueError("invalid attachment id")
         destination = Path(path).expanduser()
         part = destination.with_name(destination.name + ".part")
+        destination.parent.mkdir(parents=True, exist_ok=True)
         offset = 0
         digest = hashlib.sha256()
         metadata = None
@@ -210,7 +211,6 @@ def build_server(profile: dict) -> MCPServer:
                 os.fsync(handle.fileno())
             if not metadata or offset != metadata["size"] or digest.hexdigest() != metadata["sha256"]:
                 raise ValueError("attachment SHA-256 or size does not match")
-            destination.parent.mkdir(parents=True, exist_ok=True)
             os.replace(part, destination)
             return {"path": str(destination), "attachment": metadata}
         except BaseException:

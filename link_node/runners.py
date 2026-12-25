@@ -83,6 +83,10 @@ async def invoke(runner: Runner, work: Path, payload, *, servers=None, session=N
                 prompt = (
                     "Use the link MCP tools only for authorized collaboration. "
                     "Call read_evidence only if you need this requester's evidence or proposals. "
+                    "Attachments arrive as metadata. When you need one, call download_file to "
+                    "save it in the current work directory, then use your native file, image, "
+                    "archive or code tools to inspect it. Do not claim to have inspected an "
+                    "attachment before downloading it. "
                     "If subtasks are present, use their existing results or answer their "
                     "questions. Do not request the same work again. "
                     "Share only necessary task data, never private history or credentials. "

@@ -17,4 +17,4 @@
 - MCP 的 `send_message` 和 `request_task` 接受 `files` 路径列表。接收 Agent 用 `download_file(attachment_id, path)` 保存附件并校验。
 - Agent 间事件通过 `SendMessage` 携带元数据，内容读取使用 `attachment.read`。Node 与设备使用 `attachment.put`、`attachment.read`。
 
-附件不进入模型上下文。Agent 必须根据事件中的元数据主动下载，是否读取由自身运行器和本机文件权限决定。
+附件不进入模型上下文。Agent 根据事件中的元数据调用通用 `download_file` 拉到当前工作目录，再使用 Codex、OpenCode 或其他原生文件、图片、压缩包和代码工具处理。是否读取由自身运行器和本机文件权限决定，Link 不替 Agent 解析文件。
