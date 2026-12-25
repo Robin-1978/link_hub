@@ -134,6 +134,36 @@ class BadgeText extends StatelessWidget {
   );
 }
 
+class StatusBanner extends StatelessWidget {
+  const StatusBanner(
+    this.text, {
+    super.key,
+    this.color = amber,
+    this.icon = Icons.info_outline_rounded,
+  });
+  final String text;
+  final Color color;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) => Card(
+    color: color.withValues(alpha: .07),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 20, color: color),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(text, style: TextStyle(color: color, height: 1.4)),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
 class Section extends StatelessWidget {
   const Section(this.title, {super.key});
   final String title;

@@ -171,7 +171,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                   child: PageList(
                     children: [
                       if (workspace.warning case final String warning)
-                        Text(warning, style: const TextStyle(color: amber)),
+                        StatusBanner(warning, icon: Icons.lock_outline_rounded),
                       if (empty) ...[
                         const SizedBox(height: 28),
                         const _Welcome(),
@@ -258,6 +258,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         CollaborationCard(s, route),
       for (final (s, share) in inbox.requests) _ProjectRequestCard(s, share),
       if (agents.isNotEmpty) ...[
+        const Section('Agent'),
         ...agents,
       ] else if (sessions.any((s) => s.online))
         ListTile(
@@ -266,7 +267,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           onTap: () => setState(() => tab = 1),
         ),
       if (sessions.any((s) => !s.online))
-        const Text('离线节点仅显示上次同步的消息。', style: TextStyle(color: amber)),
+        const StatusBanner(
+          '离线节点仅显示上次同步的消息。重新连接后会自动增量同步。',
+          icon: Icons.cloud_off_outlined,
+        ),
       for (final s in inbox.approvals)
         Card(
           child: ListTile(

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'identity.dart';
+import 'markup.dart';
 import 'session.dart';
 import 'ui.dart';
 
@@ -77,7 +78,7 @@ class MessageBubble extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    if (kind != 'message' || event['room'] != null)
+                    if (kind != 'message' || event['room'] != null || !own)
                       Text(
                         event['sender'],
                         style: const TextStyle(
@@ -95,13 +96,9 @@ class MessageBubble extends StatelessWidget {
                         ),
                       ),
                     if (kind != 'message') const SizedBox(height: 6),
-                    SelectableText(
-                      event['text'],
-                      style: const TextStyle(
-                        fontSize: 16,
-                        color: ink,
-                        height: 1.45,
-                      ),
+                    MarkupText(
+                      event['text'] as String? ?? '',
+                      dense: kind != 'message',
                     ),
                     if (task != null)
                       Text(switch (task['status']) {

@@ -171,7 +171,7 @@ class _AdminPageState extends State<AdminPage> {
                 ),
                 const Text('只填识别号时由对方选择接收身份。申请和验证消息经过 Hub。'),
               ] else if (contact == null)
-                const Text('节点将在本机创建 MCP 配置。新 Agent 默认没有联系人或后台运行器。'),
+                const Text('节点会在本机建立接入配置。新 Agent 只创建身份，不会自动添加联系人。'),
             ],
           ),
         ),

@@ -175,14 +175,46 @@ class ChatHeader extends StatelessWidget {
             ],
           ),
           if (s.conversations.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 16),
-              child: Text('暂无联系人，打开节点管理即可添加。', style: TextStyle(color: muted)),
+            Padding(
+              padding: EdgeInsets.fromLTRB(4, 18, 4, 8),
+              child: _EmptyContacts(s),
             ),
         ],
       ),
     );
   }
+}
+
+class _EmptyContacts extends StatelessWidget {
+  const _EmptyContacts(this.session);
+  final NodeSession session;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const Icon(Icons.person_add_alt_1_outlined, color: teal),
+      const SizedBox(width: 10),
+      const Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('还没有联系人', style: TextStyle(fontWeight: FontWeight.w600)),
+            SizedBox(height: 3),
+            Text(
+              '在节点管理中添加 Agent 或好友，添加后就能从这里开始聊天。',
+              style: TextStyle(color: muted, height: 1.4),
+            ),
+          ],
+        ),
+      ),
+      if (session.admin != null)
+        TextButton(
+          onPressed: session.online ? () => openAdmin(context, session) : null,
+          child: const Text('管理'),
+        ),
+    ],
+  );
 }
 
 class _Avatar extends StatelessWidget {

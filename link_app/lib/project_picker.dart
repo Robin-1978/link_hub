@@ -34,6 +34,7 @@ class _PickerState extends State<ProjectPicker> {
   List<Json> rows = [];
   Json? directory;
   bool loading = false, opening = false, failed = false;
+  String? failure;
   int revision = 0;
 
   @override
@@ -68,6 +69,7 @@ class _PickerState extends State<ProjectPicker> {
     setState(() {
       loading = true;
       failed = false;
+      failure = null;
     });
     try {
       final result = <Json>[];
@@ -86,8 +88,11 @@ class _PickerState extends State<ProjectPicker> {
         if (page['more'] != true || items.isEmpty) break;
       }
       rows = result;
-    } catch (_) {
-      if (mounted && revision == ticket) failed = true;
+    } catch (e) {
+      if (mounted && revision == ticket) {
+        failed = true;
+        failure = e is LinkError ? e.message : '暂时无法读取列表';
+      }
     } finally {
       if (mounted && revision == ticket) setState(() => loading = false);
     }
@@ -134,8 +139,10 @@ class _PickerState extends State<ProjectPicker> {
       await Navigator.of(context).push(
         MaterialPageRoute(builder: (_) => DevelopmentPage(node, selected)),
       );
-    } catch (_) {
-      if (mounted) notice(context, '无法打开该会话，请刷新后再试');
+    } catch (e) {
+      if (mounted) {
+        notice(context, e is LinkError ? e.message : '无法打开该会话，请刷新后再试');
+      }
     } finally {
       if (mounted) {
         setState(() => opening = false);
@@ -234,7 +241,11 @@ class _PickerState extends State<ProjectPicker> {
                   const LinearProgressIndicator()
                 else if (failed) ...[
                   Text(
-                    folders ? '目录不可用，请返回上一级重新选择' : '暂时无法读取$type，请确认电脑上的客户端可用。',
+                    failure ??
+                        (folders
+                            ? '目录不可用，请返回上一级重新选择'
+                            : '暂时无法读取$type，请确认电脑上的客户端可用。'),
+                    style: const TextStyle(color: amber),
                   ),
                   OutlinedButton(
                     onPressed: () => load(refresh: true),
