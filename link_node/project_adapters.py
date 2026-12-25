@@ -60,12 +60,26 @@ def codex_display(item):
             text += "\n\n状态：" + status
         return [("tool", text)]
     if kind == "fileChange":
-        paths = []
-        for change in item.get("changes") or []:
-            path = change.get("path") or change.get("relativePath") or change.get("kind")
-            if path:
-                paths.append(str(path))
-        return [("tool", "修改文件\n" + _short("\n".join(paths) or "文件变更"))]
+        changes = item.get("changes") or []
+        if isinstance(changes, dict):
+            changes = [dict(change, path=path) if isinstance(change, dict) else {"path": path}
+                       for path, change in changes.items()]
+        rendered = []
+        for change in changes:
+            if not isinstance(change, dict):
+                continue
+            path = change.get("path") or change.get("relativePath") or "文件变更"
+            change_kind = change.get("kind")
+            if isinstance(change_kind, dict):
+                change_kind = change_kind.get("type") or change_kind.get("kind")
+            title = str(path)
+            if change_kind:
+                title = f"{change_kind} · {title}"
+            diff = change.get("diff") or change.get("patch") or change.get("unified_diff")
+            if not diff and isinstance(change.get("content"), str):
+                diff = change["content"]
+            rendered.append(title + ("\n" + _short(str(diff), 6000) if diff else ""))
+        return [("tool", "修改文件\n" + _short("\n\n".join(rendered) or "文件变更"))]
     if kind in {"mcpToolCall", "dynamicToolCall", "collabAgentToolCall"}:
         name = item.get("tool") or item.get("server") or kind
         status = item.get("status")

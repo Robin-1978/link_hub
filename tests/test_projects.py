@@ -12,7 +12,7 @@ from link_node import contacts, development, projects
 from link_node.__main__ import Node
 from link_node.config import Hub, Runner, initialize
 from link_node.device_api import Session
-from link_node.project_adapters import Codex, Entry, OpenCode
+from link_node.project_adapters import Codex, Entry, OpenCode, codex_display
 from link_node.project_requests import Prompt, codex_prompt, opencode_prompt
 from test_devices import enable_chat_runner
 
@@ -50,6 +50,22 @@ def test_only_new_contacts_get_chat_and_never_task_access(machine, tmp_path):
     contacts.update(machine, "bot", peer, ["review"], auto_reply=False)
     contacts.update(machine, "bot", peer, [], certificate=pem)
     assert peer not in agent.chatFrom and agent.contacts[peer] == ["review"]
+
+
+def test_codex_file_changes_keep_the_native_diff():
+    entries = codex_display(
+        {
+            "type": "fileChange",
+            "changes": [
+                {
+                    "path": "src/app.py",
+                    "kind": {"type": "update"},
+                    "diff": "@@ -1 +1 @@\n-old\n+new",
+                }
+            ],
+        }
+    )
+    assert entries == [("tool", "修改文件\nupdate · src/app.py\n@@ -1 +1 @@\n-old\n+new")]
 
 
 @pytest.fixture
