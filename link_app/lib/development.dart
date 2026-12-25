@@ -274,6 +274,14 @@ class _DevelopmentState extends State<DevelopmentPage>
     }
   }
 
+  void exitToWorkbench() {
+    if (sending || interrupting) {
+      notice(context, '当前操作正在提交，请稍候');
+      return;
+    }
+    Navigator.of(context).popUntil((route) => route.isFirst);
+  }
+
   Future<void> submit() async {
     if (sending || attaching || !known || !node.canSend) return;
     final text = draft.text.trim();
@@ -594,6 +602,11 @@ class _DevelopmentState extends State<DevelopmentPage>
                     )
                   : const Icon(Icons.refresh_rounded),
               tooltip: '重新读取最新进度',
+            ),
+            IconButton(
+              onPressed: sending || interrupting ? null : exitToWorkbench,
+              icon: const Icon(Icons.close_rounded),
+              tooltip: '回到工作台',
             ),
           ],
         ),
