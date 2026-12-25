@@ -563,6 +563,42 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('development page shows a submitted instruction immediately', (
+    tester,
+  ) async {
+    final project = <String, dynamic>{
+      'id': 'active',
+      'agent': 'codex',
+      'provider': 'codex',
+      'title': '当前开发',
+    };
+    final fake = FakeNode()
+      ..admin = {
+        'identities': <Json>[
+          {
+            'name': 'codex',
+            'self': 'east/codex',
+            'human': false,
+            'provider': 'codex',
+            'peers': <Json>[],
+            'rooms': <String>[],
+          },
+        ],
+        'development': [project],
+      };
+    final session = createSession(fake, admin: true);
+    await session.start();
+    await tester.pumpWidget(
+      MaterialApp(theme: linkTheme(), home: DevelopmentPage(session, project)),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '手机指令立即显示');
+    await tester.tap(find.text('排队'));
+    await tester.pumpAndSettle();
+    expect(find.text('手机指令立即显示'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   test('a lost direct write is never replayed on the fallback', () async {
     final relay = FakeNode()..p2p = 'cloudflare';
     final direct = FakeNode();

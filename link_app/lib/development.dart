@@ -252,9 +252,11 @@ class _DevelopmentState extends State<DevelopmentPage>
         allowCachedShare: true,
       );
       if (!mounted || !known) return;
+      var accepted = false;
       switch (result['state']) {
         case 'accepted':
         case 'queued':
+          accepted = true;
           draft.clear();
           uncertain = null;
           receipt = result['state'] == 'queued'
@@ -264,6 +266,22 @@ class _DevelopmentState extends State<DevelopmentPage>
           notice(context, '电脑上的 $agent 暂时无法连接，指令未提交');
         default:
           uncertain = key;
+      }
+      if (accepted && mounted) {
+        // The native client may acknowledge queue/add before its next
+        // thread/list snapshot contains the user item. Show the instruction
+        // immediately and let the authoritative read merge over it later.
+        final next = [
+          ...entries,
+          <String, dynamic>{'role': 'user', 'text': text},
+        ];
+        setState(() {
+          entries = next;
+          if (state == 'idle' || state == 'failed') state = 'running';
+        });
+        unawaited(
+          node.cacheDevelopment(share, {'state': 'running', 'messages': next}),
+        );
       }
     } catch (e) {
       if (mounted && known) uncertain = key;
