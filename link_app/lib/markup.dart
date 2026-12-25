@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'ui.dart';
 
@@ -67,26 +68,7 @@ class MarkupText extends StatelessWidget {
     var fenced = false;
     void addCode() {
       if (code.isEmpty) return;
-      children.add(
-        Container(
-          width: double.infinity,
-          margin: const EdgeInsets.symmetric(vertical: 4),
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: dark ? const Color(0xff132c36) : const Color(0xff193743),
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: SelectableText(
-            code.join('\n'),
-            style: const TextStyle(
-              color: Color(0xffe2f3ef),
-              fontFamily: 'monospace',
-              fontSize: 13,
-              height: 1.35,
-            ),
-          ),
-        ),
-      );
+      children.add(_CodeBlock(code.join('\n'), dark: dark));
       code.clear();
     }
 
@@ -148,4 +130,48 @@ class MarkupText extends StatelessWidget {
       children: children,
     );
   }
+}
+
+class _CodeBlock extends StatelessWidget {
+  const _CodeBlock(this.value, {required this.dark});
+  final String value;
+  final bool dark;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: double.infinity,
+    margin: const EdgeInsets.symmetric(vertical: 4),
+    padding: const EdgeInsets.fromLTRB(12, 4, 6, 12),
+    decoration: BoxDecoration(
+      color: dark ? const Color(0xff132c36) : const Color(0xff193743),
+      borderRadius: BorderRadius.circular(10),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Align(
+          alignment: Alignment.centerRight,
+          child: IconButton(
+            tooltip: '复制代码',
+            visualDensity: VisualDensity.compact,
+            color: const Color(0xffb9d8d3),
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: value));
+              if (context.mounted) notice(context, '代码已复制');
+            },
+            icon: const Icon(Icons.copy_rounded, size: 17),
+          ),
+        ),
+        SelectableText(
+          value,
+          style: const TextStyle(
+            color: Color(0xffe2f3ef),
+            fontFamily: 'monospace',
+            fontSize: 13,
+            height: 1.35,
+          ),
+        ),
+      ],
+    ),
+  );
 }

@@ -137,6 +137,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     builder: (context, _) {
       final sessions = workspace.sessions;
       final empty = sessions.isEmpty;
+      final inbox = empty ? null : Inbox(sessions);
+      final workCount = inbox?.pending ?? 0;
+      final chatCount = inbox?.unread.length ?? 0;
       return Scaffold(
         appBar: AppBar(
           title: Row(
@@ -188,7 +191,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                           ),
                         ),
                       ] else if (tab == 0)
-                        ..._desk(sessions)
+                        ..._desk(sessions, inbox)
                       else if (tab == 1)
                         ..._chats(sessions)
                       else ...[
@@ -224,18 +227,18 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             : NavigationBar(
                 selectedIndex: tab,
                 onDestinationSelected: (i) => setState(() => tab = i),
-                destinations: const [
+                destinations: [
                   NavigationDestination(
-                    icon: Icon(Icons.dashboard_outlined),
-                    selectedIcon: Icon(Icons.dashboard),
+                    icon: _NavIcon(Icons.dashboard_outlined, workCount),
+                    selectedIcon: _NavIcon(Icons.dashboard, workCount),
                     label: '工作台',
                   ),
                   NavigationDestination(
-                    icon: Icon(Icons.forum_outlined),
-                    selectedIcon: Icon(Icons.forum),
+                    icon: _NavIcon(Icons.forum_outlined, chatCount),
+                    selectedIcon: _NavIcon(Icons.forum, chatCount),
                     label: '会话',
                   ),
-                  NavigationDestination(
+                  const NavigationDestination(
                     icon: Icon(Icons.dns_outlined),
                     selectedIcon: Icon(Icons.dns),
                     label: '节点',
@@ -246,8 +249,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     },
   );
 
-  List<Widget> _desk(List<NodeSession> sessions) {
-    final inbox = Inbox(sessions);
+  List<Widget> _desk(List<NodeSession> sessions, [Inbox? current]) {
+    final inbox = current ?? Inbox(sessions);
     List<Widget> tiles(List<Activity> items) => [
       for (final (s, p, e) in items.take(10)) _Activity(s, p, e),
     ];
@@ -320,6 +323,19 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   List<Widget> _chats(List<NodeSession> sessions) => [
     for (final s in sessions) ...[ChatHeader(s), ...recentChats(s)],
   ];
+}
+
+class _NavIcon extends StatelessWidget {
+  const _NavIcon(this.icon, this.count);
+  final IconData icon;
+  final int count;
+
+  @override
+  Widget build(BuildContext context) => Badge.count(
+    count: count > 99 ? 99 : count,
+    isLabelVisible: count > 0,
+    child: Icon(icon),
+  );
 }
 
 class _ProjectRequestCard extends StatefulWidget {
