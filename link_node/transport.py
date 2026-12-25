@@ -318,7 +318,7 @@ async def prefer_direct(relay, store, home, peer, paths, direct, resume, rpc_cli
         _, result = await asyncio.gather(forwarding, upgrade, return_exceptions=True)
         if isinstance(result, tuple):
             pipe, _ = result
-            await pipe.pc.close()
+            await direct.close_pipe(pipe)
 
 
 def connect_hub(cfg, route, limit=LIMIT):

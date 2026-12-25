@@ -64,7 +64,9 @@ class DeviceRoutes:
                 await self.relay.send(error(ident, rpc.INVALID_PARAMS))
         finally:
             if pipe and not accepted:
-                await pipe.pc.close()
+                from .direct import close_pipe
+
+                await close_pipe(pipe)
 
     def _select(self, channel):
         if channel is self.active:
@@ -83,7 +85,9 @@ class DeviceRoutes:
                 task.cancel()
                 await asyncio.gather(task, return_exceptions=True)
         if channel is not self.relay and self.pipe:
-            await self.pipe.pc.close()
+            from .direct import close_pipe
+
+            await close_pipe(self.pipe)
             self.pipe = None
         if not self.readers:
             raise EOFError()
@@ -133,4 +137,6 @@ class DeviceRoutes:
         if self.upgrade and isinstance(outcomes[-1], tuple):
             self.pipe = outcomes[-1][0]
         if self.pipe:
-            await self.pipe.pc.close()
+            from .direct import close_pipe
+
+            await close_pipe(self.pipe)

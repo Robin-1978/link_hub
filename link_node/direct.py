@@ -57,6 +57,39 @@ class DataPipe:
             raise ConnectionError("direct path closed during negotiation")
 
 
+def _cancel_ice_transactions(pc):
+    """Cancel aioice retry handles before its UDP transport is closed.
+
+    aiortc 1.15 can leave a STUN transaction timer behind when an ICE
+    negotiation is cancelled during the answer timeout. Closing the UDP
+    transport first then makes the timer call ``sendto`` on a dead socket and
+    produces an avoidable asyncio error. These are private aioice fields, so
+    every access is guarded and the normal close path remains the fallback.
+    """
+    for ice in getattr(pc, "_RTCPeerConnection__iceTransports", ()):
+        connection = getattr(ice, "_connection", None)
+        if connection is None:
+            continue
+        for pair in getattr(connection, "_check_list", ()):
+            task = getattr(pair, "task", None)
+            if task is not None and not task.done():
+                task.cancel()
+        for protocol in getattr(connection, "_protocols", ()):
+            for transaction in tuple(getattr(protocol, "transactions", {}).values()):
+                handle = getattr(transaction, "_Transaction__timeout_handle", None)
+                if handle is not None:
+                    handle.cancel()
+                future = getattr(transaction, "_Transaction__future", None)
+                if future is not None and not future.done():
+                    future.cancel()
+
+
+async def close_pipe(pipe):
+    """Close a direct pipe without leaving STUN retries behind."""
+    _cancel_ice_transactions(pipe.pc)
+    await pipe.pc.close()
+
+
 class Pipe(DataPipe):
     def __init__(self, stun):
         servers = [RTCIceServer(urls=stun)] if stun else []
@@ -74,6 +107,9 @@ class Pipe(DataPipe):
         ice = self.pc.sctp.transport.transport
         pair = ice._connection._nominated[1]
         return pair.local_addr, pair.remote_addr
+
+    async def close(self):
+        await close_pipe(self)
 
     async def answer(self, sdp):
         # This transport has exactly one application data channel and no media.
@@ -129,12 +165,12 @@ async def probe(relay, signals, config, initiator, peer, authenticate):
             return pipe, channel
         except asyncio.CancelledError:
             if pipe:
-                await pipe.pc.close()
+                await pipe.close()
             raise
         except Exception as exc:
             # Optional ICE/SDP errors must not take down a healthy authenticated relay.
             log.info("direct path to %s unavailable (%s)", peer, type(exc).__name__)
             if pipe:
-                await pipe.pc.close()
+                await pipe.close()
             if initiator:
                 await asyncio.sleep(RETRY)
