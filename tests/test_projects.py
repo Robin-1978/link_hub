@@ -339,7 +339,7 @@ async def test_codex_late_watcher_keeps_an_active_item_live():
     assert client.live_active
 
 
-async def test_native_model_selection_is_forwarded():
+async def test_native_model_selection_is_forwarded(tmp_path):
     codex = Codex(dict(native="native"))
     calls = []
 
@@ -357,7 +357,7 @@ async def test_native_model_selection_is_forwarded():
             }
         return {}
 
-    codex.grant["directory"] = "/tmp"
+    codex.grant["directory"] = str(tmp_path)
     codex.rpc = codex_rpc
     assert await codex.send("idle", "继续", "key", lambda: None, model="gpt-test") == "accepted"
     assert calls[-1][0] == "turn/start"
@@ -370,7 +370,7 @@ async def test_native_model_selection_is_forwarded():
         if path == "/api/model":
             return {"all": {"openai": {"models": {"gpt-test": {"name": "测试模型"}}}}}
         if path == opencode.path:
-            return {"id": "ses_123", "location": {"directory": "/tmp"}}
+            return {"id": "ses_123", "location": {"directory": str(tmp_path)}}
         if path == "/api/session/active":
             return []
         return []
@@ -381,7 +381,7 @@ async def test_native_model_selection_is_forwarded():
 
     opencode.get = get
     opencode.post = post
-    opencode.grant["directory"] = "/tmp"
+    opencode.grant["directory"] = str(tmp_path)
     assert (
         await opencode.send("idle", "继续", "key", lambda: None, model="openai/gpt-test")
         == "accepted"

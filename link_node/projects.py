@@ -105,7 +105,7 @@ async def materialize_attachments(node, device, grant, attachments):
             os.chmod(target, 0o600)
         except OSError:
             pass
-        paths.append(str(target.relative_to(grant["directory"])))
+        paths.append(target.relative_to(grant["directory"]).as_posix())
     return paths
 
 

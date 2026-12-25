@@ -15,12 +15,21 @@ USE_LOOPBACK = os.name == "nt"
 if os.name == "nt":
     import msvcrt
 
-    from .windows import create_home as create_home, require_private as require_private
+    from .windows import (
+        create_home as create_home,
+        private_directory as private_directory,
+        require_private as require_private,
+    )
 else:
     import fcntl
 
     def create_home(home):
         home.mkdir(mode=0o700, parents=True, exist_ok=False)
+
+    def private_directory(path):
+        path.mkdir(mode=0o700, parents=True, exist_ok=True)
+        path.chmod(0o700)
+        require_private(path)
 
     def require_private(home):
         if home.stat().st_mode & 0o077:

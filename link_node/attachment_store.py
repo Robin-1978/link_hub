@@ -6,6 +6,7 @@ import shutil
 import time
 from pathlib import Path
 
+from .local import private_directory
 from .events import Attachment
 
 MAX_SIZE = 32 * 1024 * 1024
@@ -18,7 +19,7 @@ class AttachmentStore:
     def __init__(self, db, home: Path):
         self.db = db
         self.root = home / "attachments"
-        self.root.mkdir(mode=0o700, exist_ok=True)
+        private_directory(self.root)
 
     @staticmethod
     def metadata(value):

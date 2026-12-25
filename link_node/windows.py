@@ -43,6 +43,28 @@ def current_sid():
         token.Close()
 
 
+def _private_dacl():
+    descriptor = security.ConvertStringSecurityDescriptorToSecurityDescriptor(
+        f"D:P(A;OICI;FA;;;{current_sid()})(A;OICI;FA;;;SY)", security.SDDL_REVISION_1
+    )
+    return descriptor.GetSecurityDescriptorDacl()
+
+
+def _protect(path):
+    # pathlib.mkdir cannot pass SECURITY_ATTRIBUTES. Replace the DACL
+    # explicitly so Windows defaults cannot widen access to local data.
+    protected = getattr(security, "PROTECTED_DACL_SECURITY_INFORMATION", 0x80000000)
+    security.SetNamedSecurityInfo(
+        str(path),
+        security.SE_FILE_OBJECT,
+        security.DACL_SECURITY_INFORMATION | protected,
+        None,
+        None,
+        _private_dacl(),
+        None,
+    )
+
+
 def create_home(home):
     # Supply a protected DACL to CreateDirectory, before writing any secrets.
     home.parent.mkdir(parents=True, exist_ok=True)
@@ -57,6 +79,25 @@ def create_home(home):
             raise FileExistsError(home) from exc
         raise OSError(f"cannot create private node directory: {home}") from exc
     require_private(home)
+
+
+def private_directory(path):
+    """Create or repair a private directory used for local node data."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.exists():
+        sa = pywintypes.SECURITY_ATTRIBUTES()
+        sa.SECURITY_DESCRIPTOR = security.ConvertStringSecurityDescriptorToSecurityDescriptor(
+            f"D:P(A;OICI;FA;;;{current_sid()})(A;OICI;FA;;;SY)", security.SDDL_REVISION_1
+        )
+        try:
+            win32file.CreateDirectory(str(path), sa)
+        except pywintypes.error as exc:
+            if exc.winerror != 183:
+                raise OSError(f"cannot create private directory: {path}") from exc
+    _protect(path)
+    for child in path.iterdir():
+        _protect(child)
+    require_private(path)
 
 
 def require_private(home):

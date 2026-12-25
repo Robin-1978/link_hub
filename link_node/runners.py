@@ -92,6 +92,14 @@ async def invoke(
         # the working directory and its own message/delegation channel.
         env = os.environ.copy()
         env.setdefault("LANG", "C.UTF-8")
+        if os.name == "nt":
+            # Windows normally exposes USERPROFILE but not HOME. A number of
+            # native CLIs and their MCP tooling use HOME when locating the
+            # same login state they use on Unix, so provide the equivalent
+            # value without replacing an explicitly configured environment.
+            profile = env.get("USERPROFILE") or str(Path.home())
+            env.setdefault("USERPROFILE", profile)
+            env.setdefault("HOME", profile)
     else:
         # JSON integrations remain deliberately minimal. Native clients are a
         # separate path because their normal configuration is part of their
