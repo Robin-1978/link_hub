@@ -255,10 +255,11 @@ class Requests:
                 WebSocketException,
             ) as error:
                 log.warning(
-                    "native project watcher failed share=%s provider=%s error=%s",
+                    "native project watcher failed share=%s provider=%s error=%s detail=%s",
                     share,
                     grant["provider"],
                     type(error).__name__,
+                    str(error)[:200],
                 )
             finally:
                 self.pending.pop(share, None)

@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 import os
 import re
 from contextlib import asynccontextmanager
@@ -13,6 +14,8 @@ from websockets.asyncio.client import unix_connect
 from websockets.exceptions import WebSocketException
 
 from .project_requests import codex_prompt, opencode_prompt
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -93,7 +96,7 @@ async def cli(grant, *args):
     env = {
         k: v for k, v in os.environ.items() if k not in ("OPENCODE_SERVER_URL", "OPENCODE_SERVER")
     }
-    if grant.get("provider") == "codex":
+    if grant["provider"] == "codex":
         # A service launched outside the interactive IDE may not inherit the
         # Codex home override. Keep discovery and the app-server transport on
         # the same local account and state database.
@@ -224,6 +227,12 @@ class Codex:
             raise
         except (ConnectionError, OSError, WebSocketException):
             pass
+        except Exception as error:
+            log.warning(
+                "Codex App Server reader failed error=%s detail=%s",
+                type(error).__name__,
+                str(error)[:200],
+            )
         finally:
             self._reader_done.set()
             for answer in tuple(self._rpc_pending.values()):
