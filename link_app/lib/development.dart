@@ -202,8 +202,9 @@ class _DevelopmentState extends State<DevelopmentPage>
       final nextState = reply['state'] as String? ?? 'offline';
       final nextQueued = reply['queued'] as int? ?? 0;
       final nextReason = reply['reason'] as String?;
-      final nextQueue =
-          (reply['queue'] as List? ?? const []).whereType<Json>().toList();
+      final nextQueue = (reply['queue'] as List? ?? const [])
+          .whereType<Json>()
+          .toList();
       final candidatePrompt = reply['prompt'] as Json?;
       final nextPrompt = candidatePrompt?['id'] == node.pendingPrompt(share)
           ? candidatePrompt
@@ -217,8 +218,12 @@ class _DevelopmentState extends State<DevelopmentPage>
       final queuedChanged = queued != nextQueued;
       final reasonChanged = unavailableReason != nextReason;
       final queueChanged = !_sameQueue(queue, nextQueue);
-      if (stateChanged || entriesChanged || promptChanged || queuedChanged ||
-          reasonChanged || queueChanged) {
+      if (stateChanged ||
+          entriesChanged ||
+          promptChanged ||
+          queuedChanged ||
+          reasonChanged ||
+          queueChanged) {
         setState(() {
           state = nextState;
           queued = nextQueued;
@@ -351,9 +356,7 @@ class _DevelopmentState extends State<DevelopmentPage>
 
   Future<void> pickAttachments() async {
     if (attaching || sending || !known || !node.canSend) return;
-    final picked = await FilePicker.pickFiles(
-      type: FileType.any,
-    );
+    final picked = await FilePicker.pickFiles(type: FileType.any);
     if (!mounted || picked.isEmpty) return;
     setState(() => attaching = true);
     try {
@@ -363,7 +366,9 @@ class _DevelopmentState extends State<DevelopmentPage>
         uploaded.add(await node.uploadAttachment(File(file.path!)));
       }
       if (mounted) {
-        setState(() => pendingAttachments = [...pendingAttachments, ...uploaded]);
+        setState(
+          () => pendingAttachments = [...pendingAttachments, ...uploaded],
+        );
       }
     } catch (error) {
       if (mounted) notice(context, error);
@@ -402,10 +407,7 @@ class _DevelopmentState extends State<DevelopmentPage>
     });
     timer?.cancel();
     try {
-      final result = await node.interruptProject(
-        share,
-        allowCachedShare: true,
-      );
+      final result = await node.interruptProject(share, allowCachedShare: true);
       if (!mounted) return;
       final nextQueued = result['queued'] as int? ?? queued;
       final resultState = result['state'];
@@ -562,9 +564,8 @@ class _DevelopmentState extends State<DevelopmentPage>
         ? '电脑离线'
         : switch (state) {
             'idle' => '可以继续',
-            'waiting' => prompt == null
-                ? (queued > 0 ? '排队中（$queued）' : '请查看电脑')
-                : '等你确认',
+            'waiting' =>
+              prompt == null ? (queued > 0 ? '排队中（$queued）' : '请查看电脑') : '等你确认',
             'running' => '正在开发',
             'failed' => '上一轮未完成',
             'offline' => '$agent 未就绪',
@@ -573,6 +574,10 @@ class _DevelopmentState extends State<DevelopmentPage>
     final reason = !node.online
         ? '电脑离线，连接恢复后会自动读取最新进度。'
         : unavailableReason ?? '$agent 尚未就绪，请先在电脑上启动并登录原生客户端。';
+    final canStop =
+        available &&
+        prompt == null &&
+        (state == 'running' || state == 'waiting');
     return PopScope(
       canPop: !sending && !interrupting,
       child: Scaffold(
@@ -944,36 +949,6 @@ class _DevelopmentState extends State<DevelopmentPage>
                         style: const TextStyle(color: teal),
                       ),
                     ),
-                  if (available && prompt == null &&
-                      (state == 'running' || state == 'waiting'))
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-                      child: Align(
-                        alignment: Alignment.centerRight,
-                        child: OutlinedButton.icon(
-                          onPressed: interrupting ? null : interrupt,
-                          icon: interrupting
-                              ? const SizedBox.square(
-                                  dimension: 16,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : Icon(
-                                  queued > 0
-                                      ? Icons.skip_next_rounded
-                                      : Icons.stop_circle_outlined,
-                                ),
-                          label: Text(
-                            interrupting
-                                ? '处理中'
-                                : queued > 0
-                                ? '停止当前，继续队列'
-                                : '停止当前',
-                          ),
-                        ),
-                      ),
-                    ),
                   if (uncertain != null)
                     ListTile(
                       title: const Text('提交结果待核对，请先查看进度。'),
@@ -1035,7 +1010,9 @@ class _DevelopmentState extends State<DevelopmentPage>
                                   child: TextField(
                                     controller: draft,
                                     readOnly:
-                                        sending || attaching || uncertain != null,
+                                        sending ||
+                                        attaching ||
+                                        uncertain != null,
                                     minLines: 1,
                                     maxLines: 4,
                                     maxLength: Wire.textLimit,
@@ -1055,8 +1032,7 @@ class _DevelopmentState extends State<DevelopmentPage>
                                 ),
                                 const SizedBox(width: 8),
                                 IconButton(
-                                  onPressed:
-                                      !available || sending || attaching
+                                  onPressed: !available || sending || attaching
                                       ? null
                                       : pickAttachments,
                                   tooltip: '添加附件',
@@ -1069,6 +1045,49 @@ class _DevelopmentState extends State<DevelopmentPage>
                                         )
                                       : const Icon(Icons.attach_file_rounded),
                                 ),
+                                if (canStop) ...[
+                                  const SizedBox(width: 2),
+                                  Tooltip(
+                                    message: queued > 0
+                                        ? '停止当前，继续队列'
+                                        : '停止当前运行',
+                                    child: OutlinedButton.icon(
+                                      onPressed: interrupting || sending
+                                          ? null
+                                          : interrupt,
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: amber,
+                                        side: BorderSide(
+                                          color: amber.withValues(alpha: .5),
+                                        ),
+                                        minimumSize: const Size(0, 48),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                        ),
+                                      ),
+                                      icon: interrupting
+                                          ? const SizedBox.square(
+                                              dimension: 16,
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 2,
+                                              ),
+                                            )
+                                          : Icon(
+                                              queued > 0
+                                                  ? Icons.skip_next_rounded
+                                                  : Icons.stop_circle_outlined,
+                                              size: 18,
+                                            ),
+                                      label: Text(
+                                        interrupting
+                                            ? '处理中'
+                                            : queued > 0
+                                            ? '停止并继续'
+                                            : '停止',
+                                      ),
+                                    ),
+                                  ),
+                                ],
                                 const SizedBox(width: 2),
                                 FilledButton(
                                   onPressed:

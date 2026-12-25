@@ -631,7 +631,7 @@ void main() {
       MaterialApp(theme: linkTheme(), home: DevelopmentPage(session, project)),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('停止当前').first);
+    await tester.tap(find.byTooltip('停止当前运行'));
     await tester.pumpAndSettle();
     expect(find.text('停止当前运行？'), findsOneWidget);
     await tester.tap(find.text('停止当前').last);
