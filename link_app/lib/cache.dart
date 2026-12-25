@@ -74,6 +74,17 @@ class DeviceCache {
   bool _sameMessage(Json a, Json b) =>
       a['role'] == b['role'] && a['text'] == b['text'];
 
+  bool _staleMessage(Json old, Json incoming) {
+    if (old['role'] != incoming['role'] ||
+        old['text'] is! String ||
+        incoming['text'] is! String) {
+      return false;
+    }
+    final oldText = old['text'] as String;
+    final incomingText = incoming['text'] as String;
+    return oldText == incomingText || oldText.startsWith(incomingText);
+  }
+
   List<Json> _mergeDevelopment(List<Json> old, List<Json> incoming) {
     if (old.isEmpty) return incoming;
     if (incoming.isEmpty) return old;
@@ -82,9 +93,18 @@ class DeviceCache {
     // prefix as duplicate messages.
     if (incoming.length <= old.length &&
         incoming.asMap().entries.every(
-          (e) => _sameMessage(old[e.key], e.value),
+          (e) => _staleMessage(old[e.key], e.value),
         )) {
       return old;
+    }
+    // A page may be a stale middle slice after the native watcher reconnects.
+    // Keep the longer local history instead of appending that slice again.
+    for (var start = 0; start + incoming.length <= old.length; start++) {
+      if (incoming.asMap().entries.every(
+        (e) => _staleMessage(old[start + e.key], e.value),
+      )) {
+        return old;
+      }
     }
     if (old.length >= incoming.length &&
         old

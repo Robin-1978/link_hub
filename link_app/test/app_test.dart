@@ -543,7 +543,7 @@ void main() {
         'development': [project],
       }
       ..developmentMessages = [
-        {'role': 'assistant', 'text': '第一段输出'},
+        {'role': 'assistant', 'text': '第一段输出，更多实时内容'},
         {'role': 'tool', 'text': '执行中'},
       ];
     final session = createSession(fake, admin: true);

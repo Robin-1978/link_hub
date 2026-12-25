@@ -190,7 +190,7 @@ void main() {
       'state': 'running',
       'messages': [
         {'role': 'user', 'text': '开始'},
-        {'role': 'assistant', 'text': '已收到'},
+        {'role': 'assistant', 'text': '已收到，正在继续'},
         {'role': 'tool', 'text': '正在执行'},
       ],
     });
@@ -203,7 +203,7 @@ void main() {
     });
     expect(
       (local.development('share-1')!['messages'] as List).map((e) => e['text']),
-      ['开始', '已收到', '正在执行'],
+      ['开始', '已收到，正在继续', '正在执行'],
     );
   });
 

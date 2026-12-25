@@ -136,7 +136,12 @@ class _DevelopmentState extends State<DevelopmentPage>
     if (prefix.length > full.length) return false;
     for (var i = 0; i < prefix.length; i++) {
       if (prefix[i]['role'] != full[i]['role'] ||
-          prefix[i]['text'] != full[i]['text']) {
+          prefix[i]['text'] is! String ||
+          full[i]['text'] is! String ||
+          !(full[i]['text'] == prefix[i]['text'] ||
+              (full[i]['text'] as String).startsWith(
+                prefix[i]['text'] as String,
+              ))) {
         return false;
       }
     }
