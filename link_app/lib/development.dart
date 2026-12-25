@@ -605,7 +605,7 @@ class _DevelopmentState extends State<DevelopmentPage>
             ),
             IconButton(
               onPressed: sending || interrupting ? null : exitToWorkbench,
-              icon: const Icon(Icons.close_rounded),
+              icon: const Icon(Icons.dashboard_outlined),
               tooltip: '回到工作台',
             ),
           ],
