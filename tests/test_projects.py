@@ -325,6 +325,20 @@ async def test_codex_live_events_are_readable_and_versioned():
     assert not client.live_active
 
 
+async def test_codex_late_watcher_keeps_an_active_item_live():
+    client = Codex(dict(native="native"))
+    client.event(
+        dict(
+            method="item/started",
+            params={
+                "threadId": "native",
+                "item": {"id": "item", "type": "commandExecution", "command": "pwd"},
+            },
+        )
+    )
+    assert client.live_active
+
+
 async def test_native_model_selection_is_forwarded():
     codex = Codex(dict(native="native"))
     calls = []

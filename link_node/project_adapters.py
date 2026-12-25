@@ -436,6 +436,11 @@ class Codex:
         }:
             item = params.get("item")
             if isinstance(item, dict):
+                # A watcher can attach after turn/started. Codex then sends
+                # the currently active item without replaying that turn event.
+                # Treat the item as live so development.read includes it.
+                if method == "item/started":
+                    self.live_active = True
                 ident = item.get("id") or f"live-{len(self.live_order)}"
                 if ident not in self.live_items:
                     self.live_order.append(ident)
@@ -447,6 +452,7 @@ class Codex:
             "item/reasoning/summaryTextDelta",
             "item/commandExecution/outputDelta",
         }:
+            self.live_active = True
             ident = params.get("itemId") or params.get("id") or f"live-{len(self.live_order)}"
             if ident not in self.live_items:
                 kind = {
@@ -495,7 +501,11 @@ class Codex:
 
     async def watch(self, items):
         async def subscribe():
-            await self.verify()
+            state = await self.verify()
+            # The app-server may already have an active turn when Link
+            # attaches. There may be no new turn/started event for this
+            # watcher, so initialize the live view from the thread status.
+            self.live_active = state in ("running", "waiting")
             self.pending = items
             info = (await self.rpc("thread/resume", threadId=self.ident, excludeTurns=True))[
                 "thread"
