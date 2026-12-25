@@ -308,7 +308,7 @@ class _DevelopmentState extends State<DevelopmentPage>
             'waiting' => prompt == null ? '请查看电脑' : '等你确认',
             'running' => '正在开发',
             'failed' => '上一轮未完成',
-            'offline' => '暂时连不上 $agent',
+            'offline' => '$agent 未就绪',
             _ => '正在连接',
           };
     return PopScope(
@@ -372,6 +372,51 @@ class _DevelopmentState extends State<DevelopmentPage>
                                 ),
                               ),
                             ),
+                            Tooltip(
+                              message: selectedModel == null
+                                  ? '沿用会话模型'
+                                  : '本次使用 $chosenModelLabel',
+                              child: TextButton.icon(
+                                onPressed:
+                                    available &&
+                                        !loadingModels &&
+                                        state != 'running' &&
+                                        state != 'waiting'
+                                    ? chooseModel
+                                    : null,
+                                style: TextButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 6,
+                                  ),
+                                  minimumSize: Size.zero,
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                ),
+                                icon: loadingModels
+                                    ? const SizedBox(
+                                        width: 14,
+                                        height: 14,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : const Icon(Icons.tune_rounded, size: 16),
+                                label: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 92,
+                                  ),
+                                  child: Text(
+                                    selectedModel == null
+                                        ? '会话模型'
+                                        : chosenModelLabel,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 4),
                             BadgeText(
                               status,
                               color:
@@ -380,43 +425,6 @@ class _DevelopmentState extends State<DevelopmentPage>
                                       state == 'waiting'
                                   ? amber
                                   : teal,
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                selectedModel == null
-                                    ? '默认使用会话模型'
-                                    : '本次选择 · $chosenModelLabel',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: muted,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ),
-                            TextButton.icon(
-                              onPressed:
-                                  available &&
-                                      !loadingModels &&
-                                      state != 'running' &&
-                                      state != 'waiting'
-                                  ? chooseModel
-                                  : null,
-                              icon: loadingModels
-                                  ? const SizedBox(
-                                      width: 14,
-                                      height: 14,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                      ),
-                                    )
-                                  : const Icon(Icons.tune_rounded, size: 17),
-                              label: const Text('模型'),
                             ),
                           ],
                         ),
@@ -430,7 +438,9 @@ class _DevelopmentState extends State<DevelopmentPage>
                               child: Hint(
                                 Icons.terminal_rounded,
                                 '继续开发',
-                                '描述下一步要做的事，$agent 会在这台电脑的原会话中继续。这里显示分享后的进度。',
+                                state == 'offline'
+                                    ? '$agent 尚未就绪，请先在电脑上启动并登录原生客户端。'
+                                    : '描述下一步要做的事，$agent 会在这台电脑的原会话中继续。这里显示分享后的进度。',
                               ),
                             ),
                           )

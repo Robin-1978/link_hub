@@ -18,14 +18,15 @@ def test_system_snapshot_is_bounded_and_cross_platform(tmp_path):
         node.store.db.close()
 
 
-def test_agent_token_can_read_snapshot_but_human_token_cannot(tmp_path):
+def test_only_admin_device_paths_can_read_snapshot(tmp_path):
     home = tmp_path / "node"
     initialize(home, "east", ["agent"], human="owner")
     node = Node(home)
     try:
         token = node.cfg.agents["agent"].token
-        assert node.call(token, "system_resources", {})["schema"] == "linkhub.system.v1"
         with pytest.raises(ValueError, match="unauthorized"):
             node.call(node.cfg.agents["owner"].token, "system_resources", {})
+        with pytest.raises(ValueError, match="unknown operation"):
+            node.call(token, "system_resources", {})
     finally:
         node.store.db.close()

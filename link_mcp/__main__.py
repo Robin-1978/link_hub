@@ -65,15 +65,6 @@ def task_tools(server, call):
         return sent | {"pending": True}
 
 
-def capability_tools(server, call):
-    """Read-only host capabilities exposed by the local Node broker."""
-
-    @server.tool()
-    async def system_resources() -> dict[str, Any]:
-        """Read CPU, memory, disk and uptime for this Node. Never returns secrets or paths."""
-        return await call("system_resources")
-
-
 async def open_local(path: Path):
     limit = 8 * 1024 * 1024
     if not USE_LOOPBACK:
@@ -118,7 +109,6 @@ def build_server(profile: dict) -> MCPServer:
             writer.close()
 
     if profile.get("scope") == "chat":
-        capability_tools(server, call)
         return server
 
     @server.tool()
@@ -129,7 +119,6 @@ def build_server(profile: dict) -> MCPServer:
     if profile.get("scope") == "task":
         task_tools(server, call)
         return server
-    capability_tools(server, call)
 
     @server.tool()
     async def list_threads(peer: str, limit: int = 25, before: int | None = None) -> dict[str, Any]:

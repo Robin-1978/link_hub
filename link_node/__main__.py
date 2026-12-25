@@ -84,8 +84,6 @@ class Node:
                 ],
                 "rooms": [room for room, roster in cfg.rooms.items() if owner in roster],
             }
-        if method == "system_resources":
-            return self.system_resources()
         if method == "list_threads":
             return store.threads(owner, **params)
         if method == "send_message":

@@ -60,6 +60,7 @@ class _ConversationState extends State<Conversation> {
   final timeline = ScrollController();
   bool sending = false, loading = false;
   bool checkingHost = false;
+  Timer? refreshTimer;
   Json? hostSnapshot;
   Json? reply;
   String? threadId;
@@ -84,6 +85,9 @@ class _ConversationState extends State<Conversation> {
       thread = cachedHistory();
     }
     restoreDraft();
+    refreshTimer = Timer.periodic(const Duration(seconds: 8), (_) {
+      if (mounted && node.online) unawaited(node.refresh());
+    });
     if (event?['kind'] == 'question' && node.canDraft && message.text.isEmpty) {
       reply = event;
     }
@@ -126,6 +130,7 @@ class _ConversationState extends State<Conversation> {
     message.dispose();
     timeline.dispose();
     keyboard.dispose();
+    refreshTimer?.cancel();
     super.dispose();
   }
 
@@ -149,13 +154,14 @@ class _ConversationState extends State<Conversation> {
     unawaited(loadThread());
   }
 
-  Future<void> loadThread({bool older = false}) async {
+  Future<void> loadThread({bool older = false, bool fresh = false}) async {
     final ticket = ++generation;
     try {
       final page = await node.readThread(
         peer,
         threadId!,
         before: older ? thread?.before : null,
+        fresh: fresh,
       );
       if (!mounted || ticket != generation) return;
       setState(() {
@@ -328,6 +334,16 @@ class _ConversationState extends State<Conversation> {
     }
   }
 
+  Future<void> refreshConversation() async {
+    if (node.connecting) return;
+    try {
+      await node.refresh();
+      if (mounted && member && threaded) await loadThread(fresh: true);
+    } catch (e) {
+      if (mounted) notice(context, e);
+    }
+  }
+
   String bytes(Object? value) {
     if (value is! num) return '—';
     const units = ['B', 'KB', 'MB', 'GB', 'TB'];
@@ -436,14 +452,19 @@ class _ConversationState extends State<Conversation> {
       final suffix = !member
           ? '会话不可用'
           : !node.online
-          ? '离线'
-          : !node.writable
-          ? '只读'
-          : localChat == true
-          ? '自动回复'
-          : localChat == false
-          ? '自动回复已关'
-          : '';
+          ? ''
+          : [
+              if (!node.writable) '只读',
+              if (localChat == true) '自动回复',
+              if (localChat == false) '自动回复已关',
+            ].join(' · ');
+      final pathLabel = node.online ? node.connectionPath : '离线';
+      final pathIcon = !node.online
+          ? Icons.cloud_off_outlined
+          : node.connectionPath == 'P2P 直连'
+          ? Icons.link_rounded
+          : Icons.cloud_outlined;
+      final pathColor = node.online ? teal : amber;
       return PopScope(
         canPop: !sending,
         onPopInvokedWithResult: (popped, _) {
@@ -465,18 +486,35 @@ class _ConversationState extends State<Conversation> {
                   style: const TextStyle(fontSize: 18),
                   overflow: TextOverflow.ellipsis,
                 ),
-                Text(
-                  [
-                    node.personal ? node.label : '发自 $identity',
-                    if (suffix.isNotEmpty) suffix,
-                  ].join(' · '),
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: muted,
-                    fontWeight: FontWeight.w400,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        [
+                          node.personal ? node.label : '发自 $identity',
+                          if (suffix.isNotEmpty) suffix,
+                        ].join(' · '),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: muted,
+                          fontWeight: FontWeight.w400,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Icon(pathIcon, size: 14, color: pathColor),
+                    const SizedBox(width: 3),
+                    Text(
+                      pathLabel,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: pathColor,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -493,7 +531,7 @@ class _ConversationState extends State<Conversation> {
                   tooltip: '查看本机状态',
                 ),
               IconButton(
-                onPressed: node.connecting ? null : node.refresh,
+                onPressed: node.connecting ? null : refreshConversation,
                 icon: Icon(
                   node.online
                       ? Icons.refresh_rounded

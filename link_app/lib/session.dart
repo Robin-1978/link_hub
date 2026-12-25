@@ -563,8 +563,16 @@ class NodeSession extends ChangeNotifier {
   Future<Json> listThreads(String peer, {int? before}) =>
       _read(Wire.threadList, {'peer': peer, 'before': ?before});
 
-  Future<History> readThread(String peer, String id, {int? before}) async {
-    if (before == null && _identity?['sync'] != null && cache != null) {
+  Future<History> readThread(
+    String peer,
+    String id, {
+    int? before,
+    bool fresh = false,
+  }) async {
+    if (!fresh &&
+        before == null &&
+        _identity?['sync'] != null &&
+        cache != null) {
       final page = history[peer];
       final matched =
           page?.events.where((e) => e['threadId'] == id).toList() ?? [];
