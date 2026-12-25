@@ -41,7 +41,8 @@ class MessageBubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final kind = event['kind'];
     final task = event['task'] as Json?;
-    final attachments = (event['attachments'] as List?)?.cast<Json>() ?? const [];
+    final attachments =
+        (event['attachments'] as List?)?.cast<Json>() ?? const [];
     final failed = [
       'rejected',
       'expired',
@@ -52,7 +53,10 @@ class MessageBubble extends StatelessWidget {
         kind == 'message' && event['room'] == null && event['caseId'] == null;
     final receipt = own && (latest || event['delivery'] != 'delivered');
     final hasActions =
-        onCase != null || onReply != null || task != null || attachments.isNotEmpty;
+        onCase != null ||
+        onReply != null ||
+        task != null ||
+        attachments.isNotEmpty;
     final position = own ? Alignment.centerRight : Alignment.centerLeft;
     if (kind == 'started' && onCase != null) {
       return Center(
@@ -84,11 +88,21 @@ class MessageBubble extends StatelessWidget {
                 margin: const EdgeInsets.only(bottom: 12),
                 padding: EdgeInsets.fromLTRB(14, 11, 14, hasActions ? 4 : 11),
                 decoration: BoxDecoration(
-                  color: own ? pale : Colors.white,
+                  color: own ? userSurface : assistantSurface,
                   borderRadius: BorderRadius.circular(18).copyWith(
                     topLeft: own ? null : const Radius.circular(5),
                     topRight: own ? const Radius.circular(5) : null,
                   ),
+                  border: Border.all(
+                    color: own ? teal.withValues(alpha: .10) : border,
+                  ),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x080c3540),
+                      blurRadius: 7,
+                      offset: Offset(0, 2),
+                    ),
+                  ],
                 ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -120,15 +134,21 @@ class MessageBubble extends StatelessWidget {
                       Padding(
                         padding: const EdgeInsets.only(top: 8),
                         child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 8,
+                          ),
                           decoration: BoxDecoration(
-                            color: own ? Colors.white.withValues(alpha: .72) : mist,
+                            color: own
+                                ? Colors.white.withValues(alpha: .72)
+                                : mist,
                             borderRadius: BorderRadius.circular(12),
                           ),
                           child: Row(
                             children: [
                               Icon(
-                                (attachment['mime'] as String? ?? '').startsWith('image/')
+                                (attachment['mime'] as String? ?? '')
+                                        .startsWith('image/')
                                     ? Icons.image_outlined
                                     : Icons.insert_drive_file_outlined,
                                 color: teal,
@@ -142,13 +162,18 @@ class MessageBubble extends StatelessWidget {
                                       attachment['name'] as String? ?? '附件',
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(fontWeight: FontWeight.w600),
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                      ),
                                     ),
                                     Text(
                                       '${bytes(attachment['size'])} · ${attachment['mime'] ?? '文件'}',
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(fontSize: 11, color: muted),
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        color: muted,
+                                      ),
                                     ),
                                   ],
                                 ),

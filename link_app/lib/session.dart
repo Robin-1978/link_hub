@@ -192,6 +192,10 @@ class NodeSession extends ChangeNotifier {
   bool connecting = false;
   bool writable = false;
   bool supportsThreads = false;
+  // Increments as soon as the transport receives a sync.changed notification.
+  // It is intentionally separate from revision, which only advances after the
+  // full chat cache synchronization has finished.
+  int changeSignal = 0;
   bool get canSend => online && writable;
   bool get canDraft =>
       writable ||
@@ -345,7 +349,9 @@ class NodeSession extends ChangeNotifier {
       });
       channel.changes.listen((_) {
         if (_channel == channel) {
+          changeSignal++;
           _changed = true;
+          _notify();
           if (online) unawaited(refresh());
         }
       });
@@ -614,6 +620,18 @@ class NodeSession extends ChangeNotifier {
         'before': ?before,
       }),
     );
+  }
+
+  /// Read the current non-threaded conversation directly from the Node. This
+  /// keeps an open page current even while the background cache sync is still
+  /// processing a larger snapshot.
+  Future<void> refreshConversation(String peer) async {
+    final page = History.read(
+      await _read(Wire.messageList, {..._scope, 'peer': peer}),
+    );
+    if (!online || !conversations.contains(peer)) return;
+    history[peer] = page.refreshed(history[peer]);
+    _notify();
   }
 
   Future<Json> readCase(String caseId, int cursor) =>

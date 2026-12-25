@@ -3,11 +3,14 @@
 import asyncio
 import hashlib
 import json
+import logging
 
 from websockets.exceptions import WebSocketException
 
 from ._protocol import LIMIT, DevelopmentModels, DevelopmentReply, DevelopmentSend
 from .project_adapters import PROVIDERS
+
+log = logging.getLogger(__name__)
 
 UNAVAILABLE = (
     OSError,
@@ -138,7 +141,14 @@ async def dispatch(node, device, query):
             return await asyncio.wait_for(perform(adapter), 12)
     except PermissionError:
         raise
-    except UNAVAILABLE:
+    except UNAVAILABLE as error:
+        log.warning(
+            "native project request unavailable share=%s provider=%s operation=%s error=%s",
+            share,
+            grant["provider"],
+            type(query).__name__,
+            type(error).__name__,
+        )
         if reply:
             return {"state": "unknown"}
         if send:

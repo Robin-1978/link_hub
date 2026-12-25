@@ -257,6 +257,12 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
 
     final agents = sessions.expand(agentCards).toList();
     return [
+      _DeskSummary(
+        nodes: sessions.length,
+        online: sessions.where((s) => s.online).length,
+        agents: agents.length,
+        attention: inbox.pending,
+      ),
       for (final (s, route) in inbox.collaborations)
         CollaborationCard(s, route),
       for (final (s, share) in inbox.requests) _ProjectRequestCard(s, share),
@@ -323,6 +329,125 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   List<Widget> _chats(List<NodeSession> sessions) => [
     for (final s in sessions) ...[ChatHeader(s), ...recentChats(s)],
   ];
+}
+
+class _DeskSummary extends StatelessWidget {
+  const _DeskSummary({
+    required this.nodes,
+    required this.online,
+    required this.agents,
+    required this.attention,
+  });
+  final int nodes, online, agents, attention;
+
+  @override
+  Widget build(BuildContext context) {
+    final ready = online > 0;
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: Container(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: ready
+                ? const [Color(0xffe4f7f0), Color(0xfff7fbfa)]
+                : const [Color(0xfffff4e7), Color(0xfffffbf6)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+        ),
+        padding: const EdgeInsets.fromLTRB(18, 17, 18, 15),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: ready
+                        ? teal.withValues(alpha: .12)
+                        : amber.withValues(alpha: .12),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Icon(
+                    ready ? Icons.bolt_rounded : Icons.cloud_off_outlined,
+                    color: ready ? teal : amber,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        ready ? '工作台已就绪' : '等待节点连接',
+                        style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        ready ? '消息和开发进度会自动同步到这里' : '连接后会自动恢复会话和开发进度',
+                        style: const TextStyle(color: muted, fontSize: 13),
+                      ),
+                    ],
+                  ),
+                ),
+                StatusPill(
+                  ready ? '在线' : '离线',
+                  color: ready ? teal : amber,
+                  icon: ready ? Icons.circle : Icons.cloud_off_outlined,
+                ),
+              ],
+            ),
+            const SizedBox(height: 15),
+            Wrap(
+              spacing: 18,
+              runSpacing: 8,
+              children: [
+                _SummaryMetric(Icons.dns_outlined, '$online/$nodes 个节点在线'),
+                _SummaryMetric(Icons.smart_toy_outlined, '$agents 个 Agent'),
+                if (attention > 0)
+                  _SummaryMetric(
+                    Icons.notifications_active_outlined,
+                    '$attention 项待处理',
+                    color: amber,
+                  )
+                else
+                  const _SummaryMetric(Icons.done_all_rounded, '没有待处理项'),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SummaryMetric extends StatelessWidget {
+  const _SummaryMetric(this.icon, this.label, {this.color = muted});
+  final IconData icon;
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Icon(icon, size: 16, color: color),
+      const SizedBox(width: 5),
+      Text(
+        label,
+        style: TextStyle(
+          color: color,
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    ],
+  );
 }
 
 class _NavIcon extends StatelessWidget {

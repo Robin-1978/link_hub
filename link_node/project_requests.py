@@ -2,11 +2,14 @@
 
 import asyncio
 import json
+import logging
 import re
 
 from websockets.exceptions import WebSocketException
 
 from .events import new_id
+
+log = logging.getLogger(__name__)
 
 
 def label(item, key):
@@ -250,8 +253,13 @@ class Requests:
                 AttributeError,
                 asyncio.TimeoutError,
                 WebSocketException,
-            ):
-                pass
+            ) as error:
+                log.warning(
+                    "native project watcher failed share=%s provider=%s error=%s",
+                    share,
+                    grant["provider"],
+                    type(error).__name__,
+                )
             finally:
                 self.pending.pop(share, None)
                 self.clients.pop(share, None)

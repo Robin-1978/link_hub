@@ -430,6 +430,49 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
   }
+
+  testWidgets('development hard refresh restores a temporarily missing grant', (
+    tester,
+  ) async {
+    final project = <String, dynamic>{
+      'id': 'active',
+      'agent': 'codex',
+      'provider': 'codex',
+      'title': '当前开发',
+    };
+    final fake = FakeNode()
+      ..admin = {
+        'identities': <Json>[
+          {
+            'name': 'codex',
+            'self': 'east/codex',
+            'human': false,
+            'provider': 'codex',
+            'peers': <Json>[],
+            'rooms': <String>[],
+          },
+        ],
+        'development': [project],
+      };
+    final session = createSession(fake, admin: true);
+    await session.start();
+    fake.admin!.remove('development');
+    await session.refresh();
+    await tester.pumpWidget(
+      MaterialApp(theme: linkTheme(), home: DevelopmentPage(session, project)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('重新读取最新进度'), findsOneWidget);
+
+    fake.admin!['development'] = [project];
+    await tester.tap(find.byTooltip('重新读取最新进度'));
+    await tester.pumpAndSettle();
+    expect(fake.methods, contains(Wire.syncSnapshot));
+    expect(fake.methods, contains(Wire.developmentRead));
+    expect(find.text('正在开发'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   test('a lost direct write is never replayed on the fallback', () async {
     final relay = FakeNode()..p2p = 'cloudflare';
     final direct = FakeNode();

@@ -48,6 +48,7 @@ class _DevelopmentState extends State<DevelopmentPage>
   int revision = 0;
   int refreshToken = 0;
   int nodeRevision = -1;
+  int nodeChangeSignal = -1;
 
   @override
   void initState() {
@@ -84,40 +85,45 @@ class _DevelopmentState extends State<DevelopmentPage>
     if (node.pendingPrompt(share) != prompt?['id']) prompt = null;
     final changed = node.revision != nodeRevision;
     if (changed) nodeRevision = node.revision;
+    final signaled = node.changeSignal != nodeChangeSignal;
+    if (signaled) nodeChangeSignal = node.changeSignal;
     if (!visible || !node.online) {
       timer?.cancel();
       timer = null;
       prompt = null;
       revision++;
-      if (!visible) {
-        entries = [];
-        draft.clear();
-        receipt = null;
-      }
+      // Keep the last native output visible while a grant or connection is
+      // being re-established. Clearing it here made a transient snapshot gap
+      // look like Codex had permanently lost the session.
       state = 'offline';
     } else if ((state == 'offline' && timer == null) ||
         (prompt == null && node.pendingPrompt(share) != null)) {
       unawaited(refresh());
-    } else if (changed && !reading && !sending) {
-      // Native adapters turn provider deltas into sync.changed. Refresh the
-      // open page immediately instead of waiting for the fallback timer.
+    } else if ((changed || signaled) && !reading && !sending) {
+      // Read the native session as soon as the transport announces a change.
+      // Do not wait for the slower all-conversations cache synchronization.
       unawaited(refresh());
     }
     setState(() {});
   }
 
   Future<void> refresh({bool force = false}) async {
-    if ((reading && !force) ||
-        sending ||
-        !visible ||
-        !node.online ||
-        !foreground) {
+    if ((reading && !force) || sending || !foreground) {
       return;
     }
     timer?.cancel();
     final token = ++refreshToken;
     reading = true;
     try {
+      // A hard refresh must be able to recover the project list itself. The
+      // old guard returned before Node could reconnect when the last snapshot
+      // had no grant or the relay had briefly gone offline.
+      if (force || !node.online || !visible) await node.refresh();
+      if (!mounted || token != refreshToken) return;
+      if (!node.online || !visible) {
+        setState(() => state = 'offline');
+        return;
+      }
       final reply = await node.project(share);
       if (!mounted || !visible || token != refreshToken) return;
       final next = (reply['messages'] as List).cast<Json>();
@@ -313,6 +319,8 @@ class _DevelopmentState extends State<DevelopmentPage>
     final available = node.canSend && visible;
     final status = !visible
         ? '已停止分享'
+        : reading || node.connecting
+        ? '正在同步'
         : !node.online
         ? '电脑离线'
         : switch (state) {
@@ -330,9 +338,14 @@ class _DevelopmentState extends State<DevelopmentPage>
           title: Text(widget.share['title'], overflow: TextOverflow.ellipsis),
           actions: [
             IconButton(
-              onPressed: available ? () => refresh(force: true) : null,
-              icon: const Icon(Icons.refresh_rounded),
-              tooltip: '刷新进度',
+              onPressed: node.connecting ? null : () => refresh(force: true),
+              icon: reading || node.connecting
+                  ? const SizedBox.square(
+                      dimension: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.refresh_rounded),
+              tooltip: '重新读取最新进度',
             ),
           ],
         ),

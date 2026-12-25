@@ -8,6 +8,9 @@ const muted = Color(0xff526577);
 const amber = Color(0xff9b500a);
 const mist = Color(0xfff3f6f8);
 const pale = Color(0xffdbf4eb);
+const assistantSurface = Color(0xfff7fafb);
+const userSurface = Color(0xffd9f3ea);
+const border = Color(0xffdfe8ec);
 
 ThemeData linkTheme() {
   final colors = ColorScheme.fromSeed(
@@ -17,9 +20,32 @@ ThemeData linkTheme() {
     useMaterial3: true,
     colorScheme: colors,
     scaffoldBackgroundColor: mist,
+    textTheme: const TextTheme(
+      headlineMedium: TextStyle(
+        color: ink,
+        fontSize: 28,
+        fontWeight: FontWeight.w800,
+        height: 1.15,
+      ),
+      titleLarge: TextStyle(
+        color: ink,
+        fontSize: 20,
+        fontWeight: FontWeight.w700,
+      ),
+      titleMedium: TextStyle(
+        color: ink,
+        fontSize: 16,
+        fontWeight: FontWeight.w700,
+      ),
+      bodyLarge: TextStyle(color: ink, height: 1.45),
+      bodyMedium: TextStyle(color: ink, height: 1.4),
+      labelLarge: TextStyle(fontWeight: FontWeight.w700),
+    ),
     appBarTheme: const AppBarTheme(
       backgroundColor: mist,
       surfaceTintColor: Colors.transparent,
+      scrolledUnderElevation: 0,
+      toolbarHeight: 64,
       titleTextStyle: TextStyle(
         color: ink,
         fontSize: 21,
@@ -30,11 +56,13 @@ ThemeData linkTheme() {
       elevation: 0,
       margin: EdgeInsets.zero,
       color: Colors.white,
+      shadowColor: Color(0x120c3540),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-        side: const BorderSide(color: Color(0xffe3eaee)),
+        borderRadius: BorderRadius.all(Radius.circular(18)),
+        side: BorderSide(color: border),
       ),
     ),
+    dividerTheme: const DividerThemeData(color: border, thickness: 1),
     navigationBarTheme: const NavigationBarThemeData(
       backgroundColor: Colors.white,
       indicatorColor: pale,
@@ -130,6 +158,43 @@ class BadgeText extends StatelessWidget {
     child: Text(
       label,
       style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w600),
+    ),
+  );
+}
+
+class StatusPill extends StatelessWidget {
+  const StatusPill(
+    this.label, {
+    super.key,
+    this.color = teal,
+    this.icon = Icons.circle,
+  });
+  final String label;
+  final Color color;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+    decoration: BoxDecoration(
+      color: color.withValues(alpha: .09),
+      borderRadius: BorderRadius.circular(999),
+      border: Border.all(color: color.withValues(alpha: .16)),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 10, color: color),
+        const SizedBox(width: 5),
+        Text(
+          label,
+          style: TextStyle(
+            color: color,
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ],
     ),
   );
 }

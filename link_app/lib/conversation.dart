@@ -71,6 +71,7 @@ class _ConversationState extends State<Conversation> {
   bool get member =>
       node.address == identity && node.conversations.contains(peer);
   int revision = -1, generation = 0;
+  int changeSignal = -1;
   bool get threaded => node.supportsThreads && !peer.startsWith('#');
 
   @override
@@ -149,11 +150,21 @@ class _ConversationState extends State<Conversation> {
       }
       return;
     }
-    if (!threaded || !node.online || node.revision == revision) return;
+    final signaled = node.changeSignal != changeSignal;
+    if (signaled) changeSignal = node.changeSignal;
+    if (!node.online || (!signaled && node.revision == revision)) return;
     revision = node.revision;
+    if (!threaded) {
+      if (signaled) unawaited(refreshConversationFromNode());
+      return;
+    }
     threadId ??=
         node.history[peer]?.events.lastOrNull?['threadId'] ?? newThreadId();
-    unawaited(loadThread());
+    if (signaled) {
+      unawaited(loadThread(fresh: true));
+    } else {
+      unawaited(loadThread());
+    }
   }
 
   Future<void> loadThread({bool older = false, bool fresh = false}) async {
@@ -174,6 +185,14 @@ class _ConversationState extends State<Conversation> {
         setState(() => thread ??= History([], null));
         notice(context, e);
       }
+    }
+  }
+
+  Future<void> refreshConversationFromNode() async {
+    try {
+      await node.refreshConversation(peer);
+    } catch (e) {
+      if (mounted) notice(context, e);
     }
   }
 
@@ -310,9 +329,7 @@ class _ConversationState extends State<Conversation> {
 
   Future<void> pickAttachments() async {
     if (!node.canSend || !member || sending || attaching) return;
-    final picked = await FilePicker.pickFiles(
-      type: FileType.any,
-    );
+    final picked = await FilePicker.pickFiles(type: FileType.any);
     if (!mounted || picked.isEmpty) return;
     setState(() => attaching = true);
     try {
