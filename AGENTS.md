@@ -3,8 +3,9 @@
 ## Network
 
 When direct access to external official documentation or GitHub is unavailable,
-use the HTTP proxy `operator-provided HTTP proxy` for that command only. Keep
-internal node, Hub and localhost traffic direct.
+use an operator-provided HTTP proxy for that command only. Keep internal node,
+Hub and localhost traffic direct. Proxy settings are build-machine policy and
+must not be copied into Link Hub code, runtime configuration or releases.
 
 ## Android build environment
 
