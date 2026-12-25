@@ -272,7 +272,10 @@ class Requests:
                 await asyncio.wait_for(ready.wait(), 3)
             except asyncio.TimeoutError:
                 return None
-        return self.clients.get(share)
+        client = self.clients.get(share)
+        if client is not None and getattr(client, "closed", False):
+            return None
+        return client
 
     async def run(self):
         jobs = self.jobs

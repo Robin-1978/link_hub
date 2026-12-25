@@ -60,7 +60,7 @@ class AutoChannel implements Channel {
       result = await path.call(method, params);
     } on LinkError catch (e) {
       // Only safe reads may cross over to the surviving route automatically.
-      final other = _peer ?? _relay;
+      final other = path == _peer ? _relay : _peer;
       if (!e.retry ||
           other == null ||
           other == path ||
@@ -70,6 +70,11 @@ class AutoChannel implements Channel {
             Wire.messageSync,
             Wire.caseGet,
             Wire.threadList,
+            Wire.developmentList,
+            Wire.developmentFolders,
+            Wire.developmentOpen,
+            Wire.developmentRead,
+            Wire.developmentModels,
           }.contains(method)) {
         rethrow;
       }

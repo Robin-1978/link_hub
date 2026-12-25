@@ -10,6 +10,7 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 from websockets.asyncio.client import unix_connect
+from websockets.exceptions import WebSocketException
 
 from .project_requests import codex_prompt, opencode_prompt
 
@@ -92,6 +93,11 @@ async def cli(grant, *args):
     env = {
         k: v for k, v in os.environ.items() if k not in ("OPENCODE_SERVER_URL", "OPENCODE_SERVER")
     }
+    if grant.get("provider") == "codex":
+        # A service launched outside the interactive IDE may not inherit the
+        # Codex home override. Keep discovery and the app-server transport on
+        # the same local account and state database.
+        env.setdefault("CODEX_HOME", str(Path.home() / ".codex"))
     proc = await asyncio.create_subprocess_exec(
         grant["executable"],
         *args,
@@ -119,6 +125,47 @@ async def cli(grant, *args):
             await proc.wait()
 
 
+class _StdioChannel:
+    """Small JSONL transport for Codex App Server on Windows.
+
+    Codex exposes the daemon over a Unix socket on Unix systems. Windows
+    builds expose the same protocol through the portable stdio listener. Keep
+    this wrapper compatible with the websocket object used by ``Codex`` so
+    request handling and notifications share one implementation.
+    """
+
+    def __init__(self, process):
+        self.process = process
+
+    async def send(self, payload):
+        if self.process.stdin is None:
+            raise ConnectionError("Codex App Server stdin unavailable")
+        data = payload.encode() if isinstance(payload, str) else bytes(payload)
+        self.process.stdin.write(data + b"\n")
+        await self.process.stdin.drain()
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        if self.process.stdout is None:
+            raise StopAsyncIteration
+        line = await self.process.stdout.readline()
+        if not line:
+            raise StopAsyncIteration
+        return line
+
+    async def close(self):
+        if self.process.returncode is not None:
+            return
+        self.process.terminate()
+        try:
+            await asyncio.wait_for(self.process.wait(), 2)
+        except asyncio.TimeoutError:
+            self.process.kill()
+            await self.process.wait()
+
+
 class Codex:
     def __init__(self, grant):
         self.grant = grant
@@ -130,6 +177,7 @@ class Codex:
         self.pending = {}
         self._rpc_pending = {}
         self._reader_task = None
+        self._reader_done = asyncio.Event()
         self.ready = asyncio.Event()
         self.live_items = {}
         self.live_order = []
@@ -140,6 +188,8 @@ class Codex:
         self._models = None
 
     async def rpc(self, method, **params):
+        if self._reader_done.is_set():
+            raise ConnectionError("Codex App Server connection closed")
         self.serial += 1
         ident = self.serial
         loop = asyncio.get_running_loop()
@@ -170,11 +220,58 @@ class Codex:
                             answer.set_exception(ValueError("Codex returned an invalid response"))
                 elif "method" in data:
                     self.event(data)
-        except (asyncio.CancelledError, ConnectionError):
+        except asyncio.CancelledError:
+            raise
+        except (ConnectionError, OSError, WebSocketException):
             pass
+        finally:
+            self._reader_done.set()
+            for answer in tuple(self._rpc_pending.values()):
+                if not answer.done():
+                    answer.set_exception(ConnectionError("Codex App Server connection closed"))
 
     @asynccontextmanager
     async def connect(self):
+        if os.name == "nt":
+            # ``daemon version`` returns a Unix socket path on Unix. The
+            # Windows daemon endpoint is not consumable by Python's asyncio
+            # Unix-socket API, so use Codex's cross-platform stdio listener
+            # against the same CODEX_HOME and persisted state database.
+            env = {
+                k: v
+                for k, v in os.environ.items()
+                if k not in ("OPENCODE_SERVER_URL", "OPENCODE_SERVER")
+            }
+            env.setdefault("CODEX_HOME", str(Path.home() / ".codex"))
+            process = await asyncio.create_subprocess_exec(
+                self.grant["executable"],
+                "app-server",
+                "--listen",
+                "stdio://",
+                cwd=self.grant["directory"],
+                env=env,
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL,
+            )
+            self.ws = _StdioChannel(process)
+            self._reader_done.clear()
+            self._reader_task = asyncio.create_task(self._read_loop())
+            try:
+                await self.rpc(
+                    "initialize",
+                    clientInfo={"name": "link_node", "title": "Link", "version": "0.17.0"},
+                    capabilities={"experimentalApi": True},
+                )
+                await self.ws.send(json.dumps({"method": "initialized"}))
+                yield self
+            finally:
+                self._reader_task.cancel()
+                await asyncio.gather(self._reader_task, return_exceptions=True)
+                self._reader_task = None
+                await self.ws.close()
+            return
+
         daemon = await cli(self.grant, "app-server", "daemon", "version")
         if daemon["status"] != "running":
             raise ValueError("Codex app server not running")
@@ -185,6 +282,7 @@ class Codex:
             close_timeout=0.4,
             max_size=16 * 1024 * 1024,
         ) as self.ws:
+            self._reader_done.clear()
             self._reader_task = asyncio.create_task(self._read_loop())
             await self.rpc(
                 "initialize",
@@ -385,7 +483,15 @@ class Codex:
             self.ready.set()
 
         await asyncio.wait_for(subscribe(), 12)
-        await asyncio.Future()
+        # Do not leave Requests with a dead client when the daemon closes its
+        # socket. The reader is also the liveness signal for this long-lived
+        # watcher. Requests will remove the client and establish a fresh one.
+        await self._reader_done.wait()
+        raise ConnectionError("Codex App Server connection closed")
+
+    @property
+    def closed(self):
+        return self._reader_done.is_set()
 
     async def read(self, state):
         page = await self.rpc(
