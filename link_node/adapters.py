@@ -17,7 +17,7 @@ def adapter_command(adapter, executable=None):
     return command
 
 
-async def acp(proc, cwd, prompt, servers, session=None):
+async def acp(proc, cwd, prompt, servers, session=None, on_permission=None):
     async def write(obj):
         proc.stdin.write(json.dumps({"jsonrpc": "2.0", **obj}).encode() + b"\n")
         await proc.stdin.drain()
@@ -56,11 +56,12 @@ async def acp(proc, cwd, prompt, servers, session=None):
                             raise ValueError("response exceeds limit")
                         chunks.append(content["text"])
             elif "id" in packet:
-                # The node offers no implicit file, terminal or approval access.
                 if packet.get("method") == "session/request_permission":
-                    await write(
-                        {"id": packet["id"], "result": {"outcome": {"outcome": "cancelled"}}}
-                    )
+                    if on_permission is None:
+                        result = {"outcome": {"outcome": "cancelled"}}
+                    else:
+                        result = await on_permission(packet.get("params") or {})
+                    await write({"id": packet["id"], "result": result})
                 else:
                     await write(
                         {"id": packet["id"], "error": {"code": -32601, "message": "Unavailable"}}

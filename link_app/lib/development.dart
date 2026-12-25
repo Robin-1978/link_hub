@@ -30,6 +30,9 @@ class _DevelopmentState extends State<DevelopmentPage>
   NodeSession get node => widget.node;
   String get share => widget.share['id'];
   bool get visible => node.projects.any((s) => s['id'] == share);
+  // Keep a cached grant usable while the admin snapshot is being rebuilt.
+  // The Node still performs the authoritative grant check on every request.
+  bool get known => visible || node.cachedDevelopment(share) != null;
   String get agent => agentName(widget.share["provider"]);
   String state = 'loading';
   String? receipt;
@@ -39,6 +42,7 @@ class _DevelopmentState extends State<DevelopmentPage>
   String? selectedModel;
   String? selectedEffort;
   String? currentModel;
+  final expandedTools = <String>{};
   Json? prompt;
   Timer? timer;
   bool reading = false,
@@ -83,7 +87,7 @@ class _DevelopmentState extends State<DevelopmentPage>
 
   void changed() {
     if (!mounted) return;
-    final beforeVisible = visible;
+    final beforeKnown = known;
     final beforeOnline = node.online;
     final beforeState = state;
     final beforePrompt = prompt?['id'];
@@ -92,7 +96,7 @@ class _DevelopmentState extends State<DevelopmentPage>
     if (changed) nodeRevision = node.revision;
     final signaled = node.changeSignal != nodeChangeSignal;
     if (signaled) nodeChangeSignal = node.changeSignal;
-    if (!visible || !node.online) {
+    if (!known || !node.online) {
       timer?.cancel();
       timer = null;
       prompt = null;
@@ -109,7 +113,7 @@ class _DevelopmentState extends State<DevelopmentPage>
       // Do not wait for the slower all-conversations cache synchronization.
       unawaited(refresh());
     }
-    if (beforeVisible != visible ||
+    if (beforeKnown != known ||
         beforeOnline != node.online ||
         beforeState != state ||
         beforePrompt != prompt?['id']) {
@@ -142,14 +146,14 @@ class _DevelopmentState extends State<DevelopmentPage>
       // A hard refresh must be able to recover the project list itself. The
       // old guard returned before Node could reconnect when the last snapshot
       // had no grant or the relay had briefly gone offline.
-      if (force || !node.online || !visible) await node.refresh();
+      if (force || !node.online || !known) await node.refresh();
       if (!mounted || token != refreshToken) return;
-      if (!node.online || !visible) {
+      if (!node.online || !known) {
         if (state != 'offline') setState(() => state = 'offline');
         return;
       }
-      final reply = await node.project(share);
-      if (!mounted || !visible || token != refreshToken) return;
+      final reply = await node.project(share, allowCachedShare: true);
+      if (!mounted || !known || token != refreshToken) return;
       final next = (reply['messages'] as List).cast<Json>();
       final nextState = reply['state'] as String? ?? 'offline';
       final candidatePrompt = reply['prompt'] as Json?;
@@ -189,7 +193,7 @@ class _DevelopmentState extends State<DevelopmentPage>
         if (force && mounted) {
           setState(() => manualRefreshing = false);
         }
-        if (mounted && foreground && visible && node.online && !sending) {
+        if (mounted && foreground && known && node.online && !sending) {
           final fallback = state == 'running' || receipt != null
               ? const Duration(seconds: 30)
               : const Duration(seconds: 60);
@@ -200,7 +204,7 @@ class _DevelopmentState extends State<DevelopmentPage>
   }
 
   Future<void> submit() async {
-    if (sending || !visible || !node.canSend) return;
+    if (sending || !known || !node.canSend) return;
     final text = draft.text.trim();
     if (text.isEmpty) return;
     final key = uncertain ?? 'dev-${randomToken()}';
@@ -218,8 +222,9 @@ class _DevelopmentState extends State<DevelopmentPage>
         request: key,
         model: state == 'idle' ? selectedModel : null,
         effort: state == 'idle' ? selectedEffort : null,
+        allowCachedShare: true,
       );
-      if (!mounted || !visible) return;
+      if (!mounted || !known) return;
       switch (result['state']) {
         case 'accepted':
         case 'queued':
@@ -234,7 +239,7 @@ class _DevelopmentState extends State<DevelopmentPage>
           uncertain = key;
       }
     } catch (e) {
-      if (mounted && visible) uncertain = key;
+      if (mounted && known) uncertain = key;
     } finally {
       if (mounted) {
         setState(() => sending = false);
@@ -256,11 +261,20 @@ class _DevelopmentState extends State<DevelopmentPage>
     return '会话模型';
   }
 
+  String toolPreview(String text) {
+    final split = text.indexOf('\n\n');
+    final head = split < 0 ? text : text.substring(0, split);
+    final output = split < 0 ? '' : text.substring(split + 2).trim();
+    if (output.isEmpty) return text;
+    final excerpt = output.length <= 360 ? output : '${output.substring(0, 360)}…';
+    return '$head\n\n$excerpt\n\n输出较长，点击展开完整结果';
+  }
+
   Future<void> chooseModel() async {
-    if (loadingModels || state == 'running' || state == 'waiting') return;
+    if (loadingModels) return;
     setState(() => loadingModels = true);
     try {
-      final result = await node.models(share);
+      final result = await node.models(share, allowCachedShare: true);
       if (!mounted) return;
       modelChoices = (result['models'] as List? ?? const []).cast<Json>();
       currentModel = result['current'];
@@ -358,8 +372,8 @@ class _DevelopmentState extends State<DevelopmentPage>
 
   @override
   Widget build(BuildContext context) {
-    final available = node.canSend && visible;
-    final status = !visible
+    final available = node.canSend && known;
+    final status = !known
         ? '已停止分享'
         : node.connecting
         ? '正在同步'
@@ -446,9 +460,7 @@ class _DevelopmentState extends State<DevelopmentPage>
                               child: TextButton.icon(
                                 onPressed:
                                     available &&
-                                        !loadingModels &&
-                                        state != 'running' &&
-                                        state != 'waiting'
+                                        !loadingModels
                                     ? chooseModel
                                     : null,
                                 style: TextButton.styleFrom(
@@ -523,6 +535,11 @@ class _DevelopmentState extends State<DevelopmentPage>
                               final intermediate =
                                   !own && e['role'] != 'assistant';
                               final role = e['role'];
+                              final text = e['text'] as String? ?? '';
+                              final collapsible = role == 'tool' && text.length > 900;
+                              final collapsed =
+                                  collapsible && !expandedTools.contains(text);
+                              final displayText = collapsed ? toolPreview(text) : text;
                               final label = role == 'user'
                                   ? '你'
                                   : role == 'assistant'
@@ -605,10 +622,29 @@ class _DevelopmentState extends State<DevelopmentPage>
                                             ],
                                           ),
                                           const SizedBox(height: 7),
-                                          MarkupText(
-                                            e['text'],
-                                            dense: intermediate,
-                                          ),
+                                          MarkupText(displayText, dense: intermediate),
+                                          if (collapsible)
+                                            Align(
+                                              alignment: Alignment.centerRight,
+                                              child: TextButton.icon(
+                                                onPressed: () => setState(() {
+                                                  if (collapsed) {
+                                                    expandedTools.add(text);
+                                                  } else {
+                                                    expandedTools.remove(text);
+                                                  }
+                                                }),
+                                                icon: Icon(
+                                                  collapsed
+                                                      ? Icons.unfold_more_rounded
+                                                      : Icons.unfold_less_rounded,
+                                                  size: 17,
+                                                ),
+                                                label: Text(
+                                                  collapsed ? '展开完整结果' : '收起结果',
+                                                ),
+                                              ),
+                                            ),
                                         ],
                                       ),
                                     ),
@@ -664,7 +700,7 @@ class _DevelopmentState extends State<DevelopmentPage>
                         child: const Text('清除'),
                       ),
                     ),
-                  if (visible)
+                  if (known)
                     Material(
                       color: Colors.white,
                       child: Padding(

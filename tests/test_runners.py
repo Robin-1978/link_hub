@@ -66,6 +66,33 @@ emit(id=3,result={"stopReason":"end_turn"})
     assert await invoke(worker, tmp_path, {"chat": {"text": "hello"}}) == {"text": "ok"}
 
 
+async def test_acp_permission_callback_keeps_the_native_turn_alive(tmp_path):
+    worker = program(
+        "acp",
+        """import sys,json
+def read(): return json.loads(input())
+def emit(**payload): print(json.dumps({"jsonrpc":"2.0",**payload}),flush=True)
+assert read()["method"] == "initialize"
+emit(id=1,result={"protocolVersion":1})
+assert read()["method"] == "session/new"
+emit(id=2,result={"sessionId":"s"})
+assert read()["method"] == "session/prompt"
+emit(method="session/request_permission",id=100,params={"toolCall":{"title":"shell"},"options":[
+    {"optionId":"once","name":"允许一次","kind":"allow_once"},
+    {"optionId":"deny","name":"拒绝","kind":"reject_once"}]})
+assert read()["result"] == {"outcome":{"outcome":"selected","optionId":"once"}}
+emit(method="session/update",params={"sessionId":"s","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"continued"}}})
+emit(id=3,result={"stopReason":"end_turn"})
+""",
+    )
+
+    async def allow(params):
+        assert params["toolCall"]["title"] == "shell"
+        return {"outcome": {"outcome": "selected", "optionId": "once"}}
+
+    assert await invoke(worker, tmp_path, {}, on_permission=allow) == {"text": "continued"}
+
+
 async def test_chat_preserves_native_codex_tools(tmp_path, monkeypatch):
     monkeypatch.setenv("NATIVE_RUNNER_TEST", "yes")
     worker = program(

@@ -391,7 +391,7 @@ Codex 和 OpenCode 的命令确认、权限请求与选择题会直接出现在�
 | kind | 本机启动方式 | 行为 |
 |---|---|---|
 | `json` | 固定的程序及参数 | 标准输入读取一行 JSON，包含 `request`、`checkpoint`、`history`。标准输出只写一行 `{"text":"结果"}` 或 `{"question":"需要补充什么"}` |
-| `acp` | 例如 `["opencode", "acp"]` | 首次使用 `session/new`。根据 [ACP 能力声明](https://agentclientprotocol.com/protocol/v1/overview)，后续优先 `session/resume`，其次 `session/load`，两者都不支持时每轮新建。忽略加载时的回放，拒绝权限请求 |
+| `acp` | 例如 `["opencode", "acp"]` | 首次使用 `session/new`。根据 [ACP 能力声明](https://agentclientprotocol.com/protocol/v1/overview)，后续优先 `session/resume`，其次 `session/load`，两者都不支持时每轮新建。忽略加载时的回放。原生权限请求会回到当前 Link 对话，收到允许或拒绝后继续，超时自动取消 |
 | `codex` | 例如 `["codex"]` | 追加 `exec --json --skip-git-repo-check -`，不覆盖 Codex 的默认沙箱、审批、模型、MCP 或技能配置。记录本机 `thread.started`，后续用 [指定编号恢复](https://developers.openai.com/codex/noninteractive/) 的 `resume <id> -`，不使用 `--last` |
 
 后台输入只带当前请求、交接进度及必要的本次回答或子任务结果，不再自动附带最近 8 条历史。JSON 程序保留兼容字段 `history`，默认是空数组，追问恢复时只有唤醒它的那条回答，也可直接读 `answer`。JSON 程序继续使用独立工作目录和精简环境。ACP 和 Codex 原生程序直接继承当前用户的 HOME、PATH、XDG 配置、登录状态、MCP、技能和其他默认环境，`passEnv` 只为旧式 JSON 集成保留。运行器输出会发回请求者，启用前应核对能披露的材料。

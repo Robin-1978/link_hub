@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import inspect
 import json
 import logging
 import os
@@ -20,7 +21,69 @@ log = logging.getLogger(__name__)
 CHILD_GRACE = 1.0
 
 
-async def invoke(runner: Runner, work: Path, payload, *, servers=None, session=None):
+async def native_permission(node, request: Event, timeout, params):
+    """Send an ACP permission request through the same Link conversation."""
+    tool = params.get("toolCall") if isinstance(params, dict) else None
+    tool = tool if isinstance(tool, dict) else {}
+    title = tool.get("title") or tool.get("name") or tool.get("kind") or "原生工具"
+    options = params.get("options") if isinstance(params, dict) else None
+    options = options if isinstance(options, list) else []
+    choices = []
+    for option in options:
+        if not isinstance(option, dict):
+            continue
+        ident = option.get("optionId")
+        if not isinstance(ident, str) or not ident:
+            continue
+        label = option.get("name") or option.get("kind") or ident
+        choices.append((ident, str(label), str(option.get("kind") or "")))
+    detail = f"原生客户端请求权限\n{title}"
+    if tool.get("content"):
+        detail += "\n" + str(tool["content"])[:2000]
+    if choices:
+        detail += "\n\n可选操作：\n" + "\n".join(
+            f"{ident} · {label}" for ident, label, _ in choices
+        )
+        detail += "\n请回复选项编号，或回复允许/拒绝。"
+    else:
+        detail += "\n请回复允许或拒绝。"
+    question_id = node.store._report(request, "question", detail[:8192])
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        row = node.store.db.execute(
+            """SELECT body FROM events
+               WHERE owner=? AND peer=? AND thread=? AND state='received'
+                 AND json_extract(body,'$.replyTo')=?
+               ORDER BY seq LIMIT 1""",
+            (request.to, request.sender, request.threadId, question_id),
+        ).fetchone()
+        if row:
+            answer = Event.model_validate_json(row["body"]).text.strip().casefold()
+            for ident, label, kind in choices:
+                if answer in {ident.casefold(), label.casefold(), kind.casefold()}:
+                    return {"outcome": {"outcome": "selected", "optionId": ident}}
+            if answer in {"允许", "同意", "确认", "允许一次", "yes", "y", "allow"}:
+                for ident, _, kind in choices:
+                    if kind in {"allow_once", "allow_always"}:
+                        return {"outcome": {"outcome": "selected", "optionId": ident}}
+            if answer in {"拒绝", "否", "取消", "no", "n", "deny", "reject"}:
+                for ident, _, kind in choices:
+                    if kind in {"reject_once", "reject_always"}:
+                        return {"outcome": {"outcome": "selected", "optionId": ident}}
+            return {"outcome": {"outcome": "cancelled"}}
+        await asyncio.sleep(min(0.25, max(0.01, deadline - time.monotonic())))
+    return {"outcome": {"outcome": "cancelled"}}
+
+
+async def invoke(
+    runner: Runner,
+    work: Path,
+    payload,
+    *,
+    servers=None,
+    session=None,
+    on_permission=None,
+):
     work.mkdir(parents=True, exist_ok=True, mode=0o700)
     if runner.kind in {"acp", "codex"}:
         # Native clients must behave like the same user's normal CLI. Keep the
@@ -104,7 +167,7 @@ async def invoke(runner: Runner, work: Path, payload, *, servers=None, session=N
                     "the requested answer, without a progress summary. If no result is available, "
                     "explicitly report the missing evidence.\n" + prompt
                 )
-            return await acp(proc, work, prompt, servers or [], session)
+            return await acp(proc, work, prompt, servers or [], session, on_permission)
         proc.stdin.write(((data if runner.kind == "json" else prompt) + "\n").encode())
         await proc.stdin.drain()
         proc.stdin.close()
@@ -152,6 +215,9 @@ async def run_turn(node, job, runner, work, data, timeout, session=None):
             if node.store.suspend(job):
                 return
 
+    async def permission(params):
+        return await native_permission(node, Event.model_validate(job["request"]), timeout, params)
+
     with mcp_servers(node, job, runner, timeout, requested.set) as servers:
         owner = job["request"]["to"]
         children = node.store.children(owner, job["taskId"])
@@ -172,7 +238,15 @@ async def run_turn(node, job, runner, work, data, timeout, session=None):
                 }
                 for child in children
             ]
-        run = asyncio.create_task(invoke(runner, work, data, servers=servers, session=session))
+        invoke_args = {"servers": servers, "session": session}
+        parameters = inspect.signature(invoke).parameters.values()
+        if any(
+            parameter.name == "on_permission"
+            or parameter.kind is inspect.Parameter.VAR_KEYWORD
+            for parameter in parameters
+        ):
+            invoke_args["on_permission"] = permission
+        run = asyncio.create_task(invoke(runner, work, data, **invoke_args))
         node.running[job["taskId"]] = run
         tasks = [run]
         if servers:
@@ -207,6 +281,10 @@ async def run_turn(node, job, runner, work, data, timeout, session=None):
 async def reply_to_chat(node, runner, item):
     seq, event = item
     session = NativeSession(node, event.model_dump(exclude_none=True))
+
+    async def permission(params):
+        return await native_permission(node, event, runner.timeout, params)
+
     try:
         # Chat receives only a short-lived, read-only capability profile. It
         # cannot delegate or use the project task MCP scope.
@@ -227,6 +305,7 @@ async def reply_to_chat(node, runner, item):
                     },
                     servers=servers,
                     session=session,
+                    on_permission=permission,
                 ),
                 timeout=runner.timeout,
             )
