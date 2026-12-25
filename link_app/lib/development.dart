@@ -555,6 +555,7 @@ class _DevelopmentState extends State<DevelopmentPage>
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     final available = node.canSend && known;
     final status = !known
         ? '已停止分享'
@@ -606,9 +607,9 @@ class _DevelopmentState extends State<DevelopmentPage>
                     margin: const EdgeInsets.fromLTRB(14, 4, 14, 4),
                     padding: const EdgeInsets.fromLTRB(12, 6, 8, 6),
                     decoration: BoxDecoration(
-                      color: Colors.white,
+                      color: scheme.surface,
                       borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: const Color(0xffe1eaed)),
+                      border: Border.all(color: scheme.outlineVariant),
                     ),
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.center,
@@ -748,7 +749,7 @@ class _DevelopmentState extends State<DevelopmentPage>
                         vertical: 10,
                       ),
                       decoration: BoxDecoration(
-                        color: const Color(0xfffff8e8),
+                        color: scheme.tertiaryContainer,
                         borderRadius: BorderRadius.circular(14),
                         border: Border.all(color: amber.withValues(alpha: .3)),
                       ),
@@ -770,7 +771,7 @@ class _DevelopmentState extends State<DevelopmentPage>
                     Card(
                       margin: const EdgeInsets.fromLTRB(14, 0, 14, 6),
                       elevation: 0,
-                      color: const Color(0xfffff8e8),
+                      color: scheme.tertiaryContainer,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(14),
                         side: BorderSide(color: amber.withValues(alpha: .25)),
@@ -844,12 +845,12 @@ class _DevelopmentState extends State<DevelopmentPage>
                                   ? const Color(0xff7d5d16)
                                   : amber;
                               final cardColor = role == 'user'
-                                  ? const Color(0xffdcf5ed)
+                                  ? scheme.primaryContainer
                                   : role == 'assistant'
-                                  ? Colors.white
+                                  ? scheme.surface
                                   : role == 'tool'
-                                  ? const Color(0xfff4f7fa)
-                                  : const Color(0xfffff8e8);
+                                  ? scheme.surfaceContainerHighest
+                                  : scheme.tertiaryContainer;
                               final icon = role == 'user'
                                   ? Icons.person_outline_rounded
                                   : role == 'assistant'
@@ -950,7 +951,7 @@ class _DevelopmentState extends State<DevelopmentPage>
                   ),
                   if (available && prompt != null)
                     ListTile(
-                      tileColor: Colors.white,
+                      tileColor: scheme.surface,
                       leading: const Icon(
                         Icons.front_hand_outlined,
                         color: amber,
@@ -996,7 +997,7 @@ class _DevelopmentState extends State<DevelopmentPage>
                     ),
                   if (known)
                     Material(
-                      color: Colors.white,
+                      color: scheme.surface,
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
                         child: Column(
@@ -1030,9 +1031,12 @@ class _DevelopmentState extends State<DevelopmentPage>
                                   ],
                                 ),
                               ),
-                            const Text(
+                            Text(
                               '开发指令可修改项目文件、运行命令',
-                              style: TextStyle(fontSize: 12, color: muted),
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: scheme.onSurfaceVariant,
+                              ),
                             ),
                             const SizedBox(height: 6),
                             Row(

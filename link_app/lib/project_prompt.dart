@@ -121,6 +121,7 @@ class _DecisionState extends State<_Decision> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.node,
     builder: (context, _) {
+      final scheme = Theme.of(context).colorScheme;
       final permission = widget.prompt['kind'] == 'permission';
       return SingleChildScrollView(
         padding: EdgeInsets.fromLTRB(
@@ -137,7 +138,7 @@ class _DecisionState extends State<_Decision> {
             children: [
               Text(
                 '${widget.node.label} · ${widget.share["title"]}',
-                style: const TextStyle(color: muted),
+                style: TextStyle(color: scheme.onSurfaceVariant),
               ),
               const SizedBox(height: 8),
               if (!current)

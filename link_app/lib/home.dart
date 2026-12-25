@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'admin.dart';
 import 'agents.dart';
+import 'appearance.dart';
 import 'binding_page.dart';
 import 'cache.dart';
 import 'inbox.dart';
@@ -18,7 +19,8 @@ import 'update_button.dart';
 import 'workspace.dart';
 
 class Home extends StatefulWidget {
-  const Home({super.key});
+  const Home({super.key, required this.appearance});
+  final AppearanceController appearance;
   @override
   State<Home> createState() => _HomeState();
 }
@@ -131,6 +133,40 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> appearanceSettings() async {
+    final choice = await showModalBottomSheet<AppAppearance>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const ListTile(
+              title: Text('外观'),
+              subtitle: Text('默认跟随手机系统的浅色或深色设置。'),
+            ),
+            for (final option in AppAppearance.values)
+              ListTile(
+                leading: Icon(option.icon),
+                title: Text(option.label),
+                trailing: widget.appearance.value == option
+                    ? const Icon(Icons.check, color: teal)
+                    : null,
+                onTap: () => Navigator.pop(context, option),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || choice == null) return;
+    try {
+      await widget.appearance.set(choice);
+      if (mounted) setState(() {});
+    } catch (_) {
+      if (mounted) notice(context, '无法保存外观设置，请重试');
+    }
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: workspace,
@@ -184,10 +220,14 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                           icon: const Icon(Icons.add_link),
                           label: const Text('绑定第一个节点'),
                         ),
-                        const Center(
+                        Center(
                           child: Text(
                             '仅连接你信任的节点',
-                            style: TextStyle(color: muted),
+                            style: TextStyle(
+                              color: Theme.of(
+                                context,
+                              ).colorScheme.onSurfaceVariant,
+                            ),
                           ),
                         ),
                       ] else if (tab == 0)
@@ -210,6 +250,15 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                             ),
                             trailing: const Icon(Icons.chevron_right),
                             onTap: cacheSettings,
+                          ),
+                        ),
+                        Card(
+                          child: ListTile(
+                            leading: Icon(widget.appearance.value.icon),
+                            title: const Text('外观'),
+                            subtitle: Text(widget.appearance.value.label),
+                            trailing: const Icon(Icons.chevron_right),
+                            onTap: appearanceSettings,
                           ),
                         ),
                         OutlinedButton.icon(
@@ -250,6 +299,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   );
 
   List<Widget> _desk(List<NodeSession> sessions, [Inbox? current]) {
+    final scheme = Theme.of(context).colorScheme;
     final inbox = current ?? Inbox(sessions);
     List<Widget> tiles(List<Activity> items) => [
       for (final (s, p, e) in items.take(10)) _Activity(s, p, e),
@@ -317,12 +367,16 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         ...tiles(inbox.unread),
       ],
       if (inbox.pending == 0 && inbox.unread.isEmpty)
-        const Row(
+        Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.done_all_rounded, size: 18, color: muted),
+            Icon(
+              Icons.done_all_rounded,
+              size: 18,
+              color: scheme.onSurfaceVariant,
+            ),
             SizedBox(width: 6),
-            Text('已全部处理', style: TextStyle(color: muted)),
+            Text('已全部处理', style: TextStyle(color: scheme.onSurfaceVariant)),
           ],
         ),
     ];
@@ -345,14 +399,20 @@ class _DeskSummary extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ready = online > 0;
+    final scheme = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
     return Card(
       clipBehavior: Clip.antiAlias,
       child: Container(
         decoration: BoxDecoration(
           gradient: LinearGradient(
             colors: ready
-                ? const [Color(0xffe4f7f0), Color(0xfff7fbfa)]
-                : const [Color(0xfffff4e7), Color(0xfffffbf6)],
+                ? (dark
+                      ? const [Color(0xff173c37), Color(0xff1b2c2f)]
+                      : const [Color(0xffe4f7f0), Color(0xfff7fbfa)])
+                : (dark
+                      ? const [Color(0xff3a2a18), Color(0xff2a2020)]
+                      : const [Color(0xfffff4e7), Color(0xfffffbf6)]),
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
           ),
@@ -368,13 +428,13 @@ class _DeskSummary extends StatelessWidget {
                   height: 40,
                   decoration: BoxDecoration(
                     color: ready
-                        ? teal.withValues(alpha: .12)
-                        : amber.withValues(alpha: .12),
+                        ? scheme.primary.withValues(alpha: .16)
+                        : scheme.tertiary.withValues(alpha: .16),
                     borderRadius: BorderRadius.circular(14),
                   ),
                   child: Icon(
                     ready ? Icons.bolt_rounded : Icons.cloud_off_outlined,
-                    color: ready ? teal : amber,
+                    color: ready ? scheme.primary : scheme.tertiary,
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -392,7 +452,10 @@ class _DeskSummary extends StatelessWidget {
                       const SizedBox(height: 3),
                       Text(
                         ready ? '消息和开发进度会自动同步到这里' : '连接后会自动恢复会话和开发进度',
-                        style: const TextStyle(color: muted, fontSize: 13),
+                        style: TextStyle(
+                          color: scheme.onSurfaceVariant,
+                          fontSize: 13,
+                        ),
                       ),
                     ],
                   ),
@@ -429,27 +492,30 @@ class _DeskSummary extends StatelessWidget {
 }
 
 class _SummaryMetric extends StatelessWidget {
-  const _SummaryMetric(this.icon, this.label, {this.color = muted});
+  const _SummaryMetric(this.icon, this.label, {this.color});
   final IconData icon;
   final String label;
-  final Color color;
+  final Color? color;
 
   @override
-  Widget build(BuildContext context) => Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      Icon(icon, size: 16, color: color),
-      const SizedBox(width: 5),
-      Text(
-        label,
-        style: TextStyle(
-          color: color,
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
+  Widget build(BuildContext context) {
+    final metricColor = color ?? Theme.of(context).colorScheme.onSurfaceVariant;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 16, color: metricColor),
+        const SizedBox(width: 5),
+        Text(
+          label,
+          style: TextStyle(
+            color: metricColor,
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+          ),
         ),
-      ),
-    ],
-  );
+      ],
+    );
+  }
 }
 
 class _NavIcon extends StatelessWidget {
@@ -533,9 +599,13 @@ class _Welcome extends StatelessWidget {
             ).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 12),
-          const Text(
+          Text(
             '尚未配置 Hub。扫码后从你的 Node 获取连接地址，以后打开 App 自动重连。',
-            style: TextStyle(color: muted, height: 1.6, fontSize: 16),
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+              height: 1.6,
+              fontSize: 16,
+            ),
           ),
           const SizedBox(height: 20),
           const Divider(),
@@ -601,7 +671,10 @@ class _Activity extends StatelessWidget {
               const SizedBox(height: 4),
               Text(
                 '${session.personal ? session.label : session.address} · ${eventTime(event)}',
-                style: const TextStyle(color: muted, fontSize: 12),
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  fontSize: 12,
+                ),
               ),
             ],
           ),
@@ -623,6 +696,7 @@ class _NodeCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final d = session.device;
+    final scheme = Theme.of(context).colorScheme;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -631,7 +705,10 @@ class _NodeCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                Icon(Icons.dns_rounded, color: session.online ? teal : muted),
+                Icon(
+                  Icons.dns_rounded,
+                  color: session.online ? teal : scheme.onSurfaceVariant,
+                ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
@@ -653,10 +730,13 @@ class _NodeCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 10),
-            Text(d.endpoint.hub, style: const TextStyle(color: muted)),
+            Text(
+              d.endpoint.hub,
+              style: TextStyle(color: scheme.onSurfaceVariant),
+            ),
             Text(
               '${d.endpoint.access} · ${stamp(session.synced)}',
-              style: const TextStyle(color: muted),
+              style: TextStyle(color: scheme.onSurfaceVariant),
             ),
             if (!session.online)
               Padding(

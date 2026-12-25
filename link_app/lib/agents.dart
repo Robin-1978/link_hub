@@ -22,10 +22,7 @@ List<Widget> agentCards(NodeSession node) {
         ))
       Padding(
         padding: const EdgeInsets.only(bottom: 8),
-        child: Text(
-          '请将 ${node.label} 的 Node 升级到 0.14.0，再打开开发项目',
-          style: const TextStyle(color: muted),
-        ),
+        child: _AgentUpgradeHint(node.label),
       ),
     for (final entry in agents.entries)
       _AgentCard(
@@ -36,6 +33,17 @@ List<Widget> agentCards(NodeSession node) {
         key: ValueKey((node, entry.key)),
       ),
   ];
+}
+
+class _AgentUpgradeHint extends StatelessWidget {
+  const _AgentUpgradeHint(this.label);
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Text(
+    '请将 $label 的 Node 升级到 0.14.0，再打开开发项目',
+    style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
+  );
 }
 
 class _AgentCard extends StatefulWidget {
@@ -80,6 +88,7 @@ class _AgentCardState extends State<_AgentCard> {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     final name = agentName(widget.name);
     final source = widget.source;
     final String? provider = source?['provider'] ?? widget.agent['provider'];
@@ -111,12 +120,16 @@ class _AgentCardState extends State<_AgentCard> {
               height: 44,
               width: 44,
               decoration: BoxDecoration(
-                color: isOpenCode ? const Color(0xffebeafa) : pale,
+                color: isOpenCode
+                    ? (Theme.of(context).brightness == Brightness.dark
+                          ? const Color(0xff39345d)
+                          : const Color(0xffebeafa))
+                    : scheme.primaryContainer,
                 borderRadius: BorderRadius.circular(14),
               ),
               child: Icon(
                 isOpenCode ? Icons.code_rounded : Icons.terminal_rounded,
-                color: isOpenCode ? const Color(0xff554a9f) : teal,
+                color: isOpenCode ? const Color(0xff887fe0) : scheme.primary,
               ),
             ),
             title: Text(
@@ -139,8 +152,8 @@ class _AgentCardState extends State<_AgentCard> {
             trailing: FilledButton.tonal(
               onPressed: hasChat ? chat : null,
               style: FilledButton.styleFrom(
-                backgroundColor: pale,
-                foregroundColor: teal,
+                backgroundColor: scheme.primaryContainer,
+                foregroundColor: scheme.onPrimaryContainer,
                 minimumSize: const Size(68, 42),
               ),
               child: const Text('聊天'),
@@ -161,7 +174,7 @@ class _AgentCardState extends State<_AgentCard> {
                 source == null
                     ? Icons.lock_outline_rounded
                     : Icons.chevron_right_rounded,
-                color: muted,
+                color: scheme.onSurfaceVariant,
               ),
               onTap: !node.canSend
                   ? null

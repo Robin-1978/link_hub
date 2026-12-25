@@ -75,6 +75,7 @@ class ChatHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = session;
+    final scheme = Theme.of(context).colorScheme;
     final canSwitch = s.identities.length > 1 && s.online;
     return Padding(
       padding: const EdgeInsets.only(top: 6),
@@ -123,11 +124,7 @@ class ChatHeader extends StatelessWidget {
                             ),
                           ),
                           if (canSwitch)
-                            const Icon(
-                              Icons.expand_more_rounded,
-                              color: muted,
-                              size: 21,
-                            ),
+                            const Icon(Icons.expand_more_rounded, size: 21),
                         ],
                       ),
                       const SizedBox(height: 4),
@@ -136,7 +133,7 @@ class ChatHeader extends StatelessWidget {
                           Icon(
                             Icons.circle,
                             size: 8,
-                            color: s.online ? teal : muted,
+                            color: s.online ? teal : scheme.onSurfaceVariant,
                           ),
                           const SizedBox(width: 6),
                           Expanded(
@@ -144,9 +141,9 @@ class ChatHeader extends StatelessWidget {
                               '${s.personal ? "我的会话" : "以 Agent 身份发送"} · ${s.online ? s.connectionPath : "离线"}${s.online && !s.writable ? " · 只读" : ""}',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 12,
-                                color: muted,
+                                color: scheme.onSurfaceVariant,
                               ),
                             ),
                           ),
@@ -190,31 +187,39 @@ class _EmptyContacts extends StatelessWidget {
   final NodeSession session;
 
   @override
-  Widget build(BuildContext context) => Row(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      const Icon(Icons.person_add_alt_1_outlined, color: teal),
-      const SizedBox(width: 10),
-      const Expanded(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('还没有联系人', style: TextStyle(fontWeight: FontWeight.w600)),
-            SizedBox(height: 3),
-            Text(
-              '在节点管理中添加 Agent 或好友，添加后就能从这里开始聊天。',
-              style: TextStyle(color: muted, height: 1.4),
-            ),
-          ],
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Icon(Icons.person_add_alt_1_outlined, color: teal),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                '还没有联系人',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                '在节点管理中添加 Agent 或好友，添加后就能从这里开始聊天。',
+                style: TextStyle(color: scheme.onSurfaceVariant, height: 1.4),
+              ),
+            ],
+          ),
         ),
-      ),
-      if (session.admin != null)
-        TextButton(
-          onPressed: session.online ? () => openAdmin(context, session) : null,
-          child: const Text('管理'),
-        ),
-    ],
-  );
+        if (session.admin != null)
+          TextButton(
+            onPressed: session.online
+                ? () => openAdmin(context, session)
+                : null,
+            child: const Text('管理'),
+          ),
+      ],
+    );
+  }
 }
 
 class _Avatar extends StatelessWidget {
@@ -231,7 +236,7 @@ class _Avatar extends StatelessWidget {
       Color(0xff5f518b),
     ];
     final color = room
-        ? muted
+        ? Theme.of(context).colorScheme.onSurfaceVariant
         : colors[peer.split('/').last.codeUnitAt(0) % colors.length];
     return Badge.count(
       isLabelVisible: unread > 0,
@@ -292,6 +297,7 @@ class _PeerTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     final page = s.history[peer];
     final messages = page?.events ?? const <Json>[];
     final threaded = s.supportsThreads && !peer.startsWith('#');
@@ -350,9 +356,9 @@ class _PeerTile extends StatelessWidget {
                             if (last != null)
                               Text(
                                 eventTime(last),
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 12,
-                                  color: muted,
+                                  color: scheme.onSurfaceVariant,
                                 ),
                               ),
                           ],
@@ -365,8 +371,8 @@ class _PeerTile extends StatelessWidget {
                             color: draft != null
                                 ? amber
                                 : unread > 0
-                                ? ink
-                                : muted,
+                                ? scheme.onSurface
+                                : scheme.onSurfaceVariant,
                           ),
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
@@ -379,11 +385,11 @@ class _PeerTile extends StatelessWidget {
             ),
           ),
           if (detail)
-            const Divider(
+            Divider(
               height: 1,
               indent: 14,
               endIndent: 14,
-              color: Color(0xffecf0f2),
+              color: scheme.outlineVariant,
             ),
           if (detail)
             Padding(
@@ -393,7 +399,10 @@ class _PeerTile extends StatelessWidget {
                   Expanded(
                     child: Text(
                       _path(s, peer),
-                      style: const TextStyle(fontSize: 12, color: muted),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: scheme.onSurfaceVariant,
+                      ),
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),

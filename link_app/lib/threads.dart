@@ -170,6 +170,7 @@ class _ThreadPickerState extends State<ThreadPicker> {
     listenable: widget.node,
     builder: (context, _) {
       final s = widget.node;
+      final scheme = Theme.of(context).colorScheme;
       final peer = widget.peer;
       if (s.address != sender || !s.conversations.contains(peer)) {
         return const SafeArea(child: ListTile(title: Text('当前身份已无法访问此会话')));
@@ -205,7 +206,10 @@ class _ThreadPickerState extends State<ThreadPicker> {
                           ),
                           Text(
                             peer,
-                            style: const TextStyle(fontSize: 13, color: muted),
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: scheme.onSurfaceVariant,
+                            ),
                             overflow: TextOverflow.ellipsis,
                           ),
                         ],
@@ -221,7 +225,10 @@ class _ThreadPickerState extends State<ThreadPicker> {
                 ),
               ),
               if (!s.online)
-                const Text('离线 · 仅显示本机缓存', style: TextStyle(color: muted)),
+                Text(
+                  '离线 · 仅显示本机缓存',
+                  style: TextStyle(color: scheme.onSurfaceVariant),
+                ),
               const Divider(height: 1),
               Expanded(
                 child: ListView(

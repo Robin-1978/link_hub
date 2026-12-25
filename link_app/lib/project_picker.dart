@@ -155,6 +155,7 @@ class _PickerState extends State<ProjectPicker> {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     final folder = folders ? directory : widget.parent;
     final filter = search.text.trim().toLowerCase();
     final visible = rows.where(
@@ -191,8 +192,8 @@ class _PickerState extends State<ProjectPicker> {
                   agentName(widget.source['provider']),
                   if (folders) '工作区' else if (sessions) '开发会话',
                 ].join('  /  '),
-                style: const TextStyle(
-                  color: muted,
+                style: TextStyle(
+                  color: scheme.onSurfaceVariant,
                   fontWeight: FontWeight.w500,
                 ),
               ),
@@ -231,10 +232,7 @@ class _PickerState extends State<ProjectPicker> {
                       ),
                       title: const Text('打开其他目录'),
                       subtitle: const Text('选择已有目录，或新建文件夹'),
-                      trailing: const Icon(
-                        Icons.chevron_right_rounded,
-                        color: muted,
-                      ),
+                      trailing: const Icon(Icons.chevron_right_rounded),
                     ),
                   ),
                 if (loading)
@@ -301,10 +299,7 @@ class _PickerState extends State<ProjectPicker> {
                                     ),
                                 ].join(' · '),
                               ),
-                        trailing: const Icon(
-                          Icons.chevron_right_rounded,
-                          color: muted,
-                        ),
+                        trailing: const Icon(Icons.chevron_right_rounded),
                       ),
                     ),
                 ] else if (!busy && !failed)
@@ -317,7 +312,7 @@ class _PickerState extends State<ProjectPicker> {
                             : sessions
                             ? '还没有会话，发条指令开始开发'
                             : '尚未发现项目',
-                        style: const TextStyle(color: muted),
+                        style: TextStyle(color: scheme.onSurfaceVariant),
                       ),
                     ),
                   ),
@@ -395,71 +390,74 @@ class _NewSessionState extends State<_NewSession> {
   }
 
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !sending,
-    child: SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(
-        20,
-        0,
-        20,
-        MediaQuery.viewInsetsOf(context).bottom + 20,
-      ),
-      child: SafeArea(
-        top: false,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('新建会话', style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 6),
-            Text(
-              '${widget.node.label}  /  ${widget.project['title']}',
-              style: const TextStyle(color: muted),
-            ),
-            const SizedBox(height: 16),
-            if (widget.newFolder) ...[
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return PopScope(
+      canPop: !sending,
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          0,
+          20,
+          MediaQuery.viewInsetsOf(context).bottom + 20,
+        ),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('新建会话', style: Theme.of(context).textTheme.titleLarge),
+              const SizedBox(height: 6),
+              Text(
+                '${widget.node.label}  /  ${widget.project['title']}',
+                style: TextStyle(color: scheme.onSurfaceVariant),
+              ),
+              const SizedBox(height: 16),
+              if (widget.newFolder) ...[
+                TextField(
+                  controller: folder,
+                  autofocus: true,
+                  enabled: !sending && !uncertain,
+                  textInputAction: TextInputAction.next,
+                  decoration: const InputDecoration(labelText: '新文件夹名称'),
+                ),
+                const SizedBox(height: 12),
+              ],
               TextField(
-                controller: folder,
-                autofocus: true,
+                controller: instruction,
+                autofocus: !widget.newFolder,
                 enabled: !sending && !uncertain,
-                textInputAction: TextInputAction.next,
-                decoration: const InputDecoration(labelText: '新文件夹名称'),
+                minLines: 2,
+                maxLines: 5,
+                maxLength: 8192,
+                decoration: const InputDecoration(
+                  labelText: '第一条指令',
+                  hintText: '希望 Agent 做什么？',
+                ),
               ),
-              const SizedBox(height: 12),
-            ],
-            TextField(
-              controller: instruction,
-              autofocus: !widget.newFolder,
-              enabled: !sending && !uncertain,
-              minLines: 2,
-              maxLines: 5,
-              maxLength: 8192,
-              decoration: const InputDecoration(
-                labelText: '第一条指令',
-                hintText: '希望 Agent 做什么？',
-              ),
-            ),
-            if (error != null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Text(error!, style: const TextStyle(color: amber)),
-              ),
-            FilledButton(
-              onPressed: sending
-                  ? null
-                  : uncertain
-                  ? () => Navigator.of(context).pop()
-                  : submit,
-              child: Text(
-                sending
-                    ? '正在发送…'
+              if (error != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Text(error!, style: const TextStyle(color: amber)),
+                ),
+              FilledButton(
+                onPressed: sending
+                    ? null
                     : uncertain
-                    ? '返回核对'
-                    : '发送并开始',
+                    ? () => Navigator.of(context).pop()
+                    : submit,
+                child: Text(
+                  sending
+                      ? '正在发送…'
+                      : uncertain
+                      ? '返回核对'
+                      : '发送并开始',
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }

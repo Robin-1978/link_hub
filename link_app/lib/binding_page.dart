@@ -87,6 +87,7 @@ class _BindingPageState extends State<BindingPage> {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     final endpoint = invitation?.endpoint;
     return PopScope(
       canPop: !busy,
@@ -109,9 +110,9 @@ class _BindingPageState extends State<BindingPage> {
                   icon: const Icon(Icons.qr_code_scanner),
                   label: const Text('扫描二维码'),
                 ),
-                const Text(
+                Text(
                   '绑定码含一次性凭据，请勿发送给其他人。',
-                  style: TextStyle(color: muted),
+                  style: TextStyle(color: scheme.onSurfaceVariant),
                 ),
               ] else ...[
                 const Section('确认绑定节点'),
@@ -128,9 +129,12 @@ class _BindingPageState extends State<BindingPage> {
                   if (endpoint.admin)
                     const Text('确认后，这台手机可以使用节点的所有身份、审批申请并管理任务权限。'),
                   Fingerprint('节点证书 · SHA-256', endpoint.pin),
-                  const Text(
+                  Text(
                     '请与电脑上的节点指纹逐段核对。只向自己信任的节点申请绑定。',
-                    style: TextStyle(color: muted, height: 1.5),
+                    style: TextStyle(
+                      color: scheme.onSurfaceVariant,
+                      height: 1.5,
+                    ),
                   ),
                   FilledButton(onPressed: bind, child: const Text('指纹一致，申请绑定')),
                   TextButton(

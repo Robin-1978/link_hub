@@ -12,42 +12,60 @@ const assistantSurface = Color(0xfff7fafb);
 const userSurface = Color(0xffd9f3ea);
 const border = Color(0xffdfe8ec);
 
-ThemeData linkTheme() {
+ThemeData linkTheme({Brightness brightness = Brightness.light}) {
+  final dark = brightness == Brightness.dark;
+  final canvas = dark ? const Color(0xff0d1517) : mist;
+  final card = dark ? const Color(0xff172326) : Colors.white;
+  final input = dark ? const Color(0xff1e2d30) : Colors.white;
+  final foreground = dark ? const Color(0xffe4f1ef) : ink;
+  final outline = dark ? const Color(0xff385256) : border;
+  final accent = dark ? const Color(0xff6bd7c8) : teal;
   final colors = ColorScheme.fromSeed(
     seedColor: teal,
+    brightness: brightness,
   ).copyWith(primary: teal, surface: Colors.white, onSurface: ink);
+  final scheme = colors.copyWith(
+    primary: accent,
+    onPrimary: dark ? const Color(0xff003731) : Colors.white,
+    surface: card,
+    onSurface: foreground,
+    outline: outline,
+    secondary: dark ? const Color(0xff9ed8cc) : teal,
+    onSecondary: dark ? const Color(0xff073a34) : Colors.white,
+  );
   return ThemeData(
     useMaterial3: true,
-    colorScheme: colors,
-    scaffoldBackgroundColor: mist,
-    textTheme: const TextTheme(
+    brightness: brightness,
+    colorScheme: scheme,
+    scaffoldBackgroundColor: canvas,
+    textTheme: TextTheme(
       headlineMedium: TextStyle(
-        color: ink,
+        color: foreground,
         fontSize: 28,
         fontWeight: FontWeight.w800,
         height: 1.15,
       ),
       titleLarge: TextStyle(
-        color: ink,
+        color: foreground,
         fontSize: 20,
         fontWeight: FontWeight.w700,
       ),
       titleMedium: TextStyle(
-        color: ink,
+        color: foreground,
         fontSize: 16,
         fontWeight: FontWeight.w700,
       ),
-      bodyLarge: TextStyle(color: ink, height: 1.45),
-      bodyMedium: TextStyle(color: ink, height: 1.4),
+      bodyLarge: TextStyle(color: foreground, height: 1.45),
+      bodyMedium: TextStyle(color: foreground, height: 1.4),
       labelLarge: TextStyle(fontWeight: FontWeight.w700),
     ),
-    appBarTheme: const AppBarTheme(
-      backgroundColor: mist,
+    appBarTheme: AppBarTheme(
+      backgroundColor: canvas,
       surfaceTintColor: Colors.transparent,
       scrolledUnderElevation: 0,
       toolbarHeight: 64,
       titleTextStyle: TextStyle(
-        color: ink,
+        color: foreground,
         fontSize: 21,
         fontWeight: FontWeight.w700,
       ),
@@ -55,27 +73,30 @@ ThemeData linkTheme() {
     cardTheme: CardThemeData(
       elevation: 0,
       margin: EdgeInsets.zero,
-      color: Colors.white,
-      shadowColor: Color(0x120c3540),
+      color: card,
+      shadowColor: dark ? Colors.transparent : const Color(0x120c3540),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.all(Radius.circular(18)),
-        side: BorderSide(color: border),
+        side: BorderSide(color: outline),
       ),
     ),
-    dividerTheme: const DividerThemeData(color: border, thickness: 1),
-    navigationBarTheme: const NavigationBarThemeData(
-      backgroundColor: Colors.white,
-      indicatorColor: pale,
+    dividerTheme: DividerThemeData(color: outline, thickness: 1),
+    navigationBarTheme: NavigationBarThemeData(
+      backgroundColor: card,
+      indicatorColor: dark ? const Color(0xff244743) : pale,
       height: 72,
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: Colors.white,
+      fillColor: input,
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
     ),
+    dialogTheme: DialogThemeData(backgroundColor: card),
+    bottomSheetTheme: BottomSheetThemeData(backgroundColor: card),
+    popupMenuTheme: PopupMenuThemeData(color: card),
   );
 }
 
@@ -149,17 +170,29 @@ class BadgeText extends StatelessWidget {
   final String label;
   final Color color;
   @override
-  Widget build(BuildContext context) => Container(
-    decoration: BoxDecoration(
-      color: color.withValues(alpha: .1),
-      borderRadius: BorderRadius.circular(8),
-    ),
-    padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
-    child: Text(
-      label,
-      style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w600),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final badgeColor = color == teal
+        ? scheme.primary
+        : color == amber
+        ? scheme.tertiary
+        : color;
+    return Container(
+      decoration: BoxDecoration(
+        color: badgeColor.withValues(alpha: .1),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
+      child: Text(
+        label,
+        style: TextStyle(
+          color: badgeColor,
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
 }
 
 class StatusPill extends StatelessWidget {
@@ -174,29 +207,37 @@ class StatusPill extends StatelessWidget {
   final IconData icon;
 
   @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-    decoration: BoxDecoration(
-      color: color.withValues(alpha: .09),
-      borderRadius: BorderRadius.circular(999),
-      border: Border.all(color: color.withValues(alpha: .16)),
-    ),
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 10, color: color),
-        const SizedBox(width: 5),
-        Text(
-          label,
-          style: TextStyle(
-            color: color,
-            fontSize: 12,
-            fontWeight: FontWeight.w700,
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final pillColor = color == teal
+        ? scheme.primary
+        : color == amber
+        ? scheme.tertiary
+        : color;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+      decoration: BoxDecoration(
+        color: pillColor.withValues(alpha: .09),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: pillColor.withValues(alpha: .16)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 10, color: pillColor),
+          const SizedBox(width: 5),
+          Text(
+            label,
+            style: TextStyle(
+              color: pillColor,
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+            ),
           ),
-        ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+  }
 }
 
 class StatusBanner extends StatelessWidget {
@@ -211,22 +252,33 @@ class StatusBanner extends StatelessWidget {
   final IconData icon;
 
   @override
-  Widget build(BuildContext context) => Card(
-    color: color.withValues(alpha: .07),
-    child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, size: 20, color: color),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(text, style: TextStyle(color: color, height: 1.4)),
-          ),
-        ],
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final bannerColor = color == teal
+        ? scheme.primary
+        : color == amber
+        ? scheme.tertiary
+        : color;
+    return Card(
+      color: bannerColor.withValues(alpha: .07),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, size: 20, color: bannerColor),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                text,
+                style: TextStyle(color: bannerColor, height: 1.4),
+              ),
+            ),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class Section extends StatelessWidget {
@@ -237,8 +289,8 @@ class Section extends StatelessWidget {
     padding: const EdgeInsets.only(top: 8),
     child: Text(
       title,
-      style: const TextStyle(
-        color: ink,
+      style: TextStyle(
+        color: Theme.of(context).colorScheme.onSurface,
         fontSize: 16,
         fontWeight: FontWeight.w700,
       ),
@@ -266,7 +318,10 @@ class Hint extends StatelessWidget {
         Text(
           description,
           textAlign: TextAlign.center,
-          style: const TextStyle(color: muted, height: 1.55),
+          style: TextStyle(
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+            height: 1.55,
+          ),
         ),
       ],
     ),
@@ -285,7 +340,10 @@ class Fingerprint extends StatelessWidget {
         children: [
           Text(
             title,
-            style: const TextStyle(color: muted, fontWeight: FontWeight.w600),
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+              fontWeight: FontWeight.w600,
+            ),
           ),
           const SizedBox(height: 8),
           SelectableText(
@@ -293,10 +351,10 @@ class Fingerprint extends StatelessWidget {
               for (var i = 0; i < value.length; i += 24)
                 value.substring(i, (i + 23).clamp(0, value.length)),
             ].join('\n'),
-            style: const TextStyle(
+            style: TextStyle(
               fontFamily: 'monospace',
               fontSize: 16,
-              color: ink,
+              color: Theme.of(context).colorScheme.onSurface,
               height: 1.6,
             ),
           ),

@@ -39,6 +39,8 @@ class MessageBubble extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
     final kind = event['kind'];
     final task = event['task'] as Json?;
     final attachments =
@@ -74,7 +76,7 @@ class MessageBubble extends StatelessWidget {
             padding: const EdgeInsets.only(top: 6, bottom: 14),
             child: Text(
               eventTime(event),
-              style: const TextStyle(fontSize: 12, color: muted),
+              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
             ),
           ),
         Align(
@@ -88,21 +90,29 @@ class MessageBubble extends StatelessWidget {
                 margin: const EdgeInsets.only(bottom: 12),
                 padding: EdgeInsets.fromLTRB(14, 11, 14, hasActions ? 4 : 11),
                 decoration: BoxDecoration(
-                  color: own ? userSurface : assistantSurface,
+                  color: own
+                      ? (dark ? scheme.primaryContainer : userSurface)
+                      : (dark
+                            ? scheme.surfaceContainerHighest
+                            : assistantSurface),
                   borderRadius: BorderRadius.circular(18).copyWith(
                     topLeft: own ? null : const Radius.circular(5),
                     topRight: own ? const Radius.circular(5) : null,
                   ),
                   border: Border.all(
-                    color: own ? teal.withValues(alpha: .10) : border,
+                    color: own
+                        ? scheme.primary.withValues(alpha: .22)
+                        : scheme.outlineVariant,
                   ),
-                  boxShadow: const [
-                    BoxShadow(
-                      color: Color(0x080c3540),
-                      blurRadius: 7,
-                      offset: Offset(0, 2),
-                    ),
-                  ],
+                  boxShadow: dark
+                      ? const []
+                      : const [
+                          BoxShadow(
+                            color: Color(0x080c3540),
+                            blurRadius: 7,
+                            offset: Offset(0, 2),
+                          ),
+                        ],
                 ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -140,8 +150,8 @@ class MessageBubble extends StatelessWidget {
                           ),
                           decoration: BoxDecoration(
                             color: own
-                                ? Colors.white.withValues(alpha: .72)
-                                : mist,
+                                ? scheme.surface.withValues(alpha: .72)
+                                : scheme.surfaceContainer,
                             borderRadius: BorderRadius.circular(12),
                           ),
                           child: Row(
@@ -162,7 +172,7 @@ class MessageBubble extends StatelessWidget {
                                       attachment['name'] as String? ?? '附件',
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontWeight: FontWeight.w600,
                                       ),
                                     ),
@@ -170,9 +180,9 @@ class MessageBubble extends StatelessWidget {
                                       '${bytes(attachment['size'])} · ${attachment['mime'] ?? '文件'}',
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 11,
-                                        color: muted,
+                                        color: scheme.onSurfaceVariant,
                                       ),
                                     ),
                                   ],
@@ -201,7 +211,7 @@ class MessageBubble extends StatelessWidget {
                         'blocked' => '需要核对',
                         'expired' => '已过期',
                         _ => '等待同步',
-                      }, style: const TextStyle(color: muted)),
+                      }, style: TextStyle(color: scheme.onSurfaceVariant)),
                     if (hasActions || receipt || (!plain && own))
                       Wrap(
                         crossAxisAlignment: WrapCrossAlignment.center,
@@ -214,7 +224,9 @@ class MessageBubble extends StatelessWidget {
                                 deliveries[event['delivery']] ?? '待核对',
                                 style: TextStyle(
                                   fontSize: 12,
-                                  color: failed ? amber : muted,
+                                  color: failed
+                                      ? scheme.tertiary
+                                      : scheme.onSurfaceVariant,
                                 ),
                               ),
                             ),
@@ -338,59 +350,62 @@ class _CasePageState extends State<CasePage> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('协作记录'),
-      actions: [
-        IconButton(
-          onPressed: loading ? null : () => load(),
-          tooltip: '刷新',
-          icon: const Icon(Icons.refresh),
-        ),
-      ],
-    ),
-    bottomNavigationBar: SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-        child: FilledButton.icon(
-          icon: const Icon(Icons.chat_bubble_outline_rounded),
-          onPressed: () => Navigator.pop(context, <String, dynamic>{}),
-          label: Text(widget.node.canDraft ? '回到会话发消息' : '返回会话'),
-        ),
-      ),
-    ),
-    body: SafeArea(
-      child: PageList(
-        children: [
-          Text(
-            '${widget.node.address} · ${widget.caseId}',
-            style: const TextStyle(color: muted),
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('协作记录'),
+        actions: [
+          IconButton(
+            onPressed: loading ? null : () => load(),
+            tooltip: '刷新',
+            icon: const Icon(Icons.refresh),
           ),
-          if (error case final String msg)
-            Text(msg, style: const TextStyle(color: amber)),
-          for (final e in events)
-            MessageBubble(
-              e,
-              own: e['sender'] == widget.node.address,
-              onAttachment: downloadAttachment,
-              onReply:
-                  widget.node.canSend &&
-                      e['sender'] == widget.peer &&
-                      e['room'] == null
-                  ? () => Navigator.of(context).pop(e)
-                  : null,
-            ),
-          if (loading)
-            const LinearProgressIndicator()
-          else if (!finished && widget.node.online)
-            TextButton(
-              onPressed: () => load(more: true),
-              child: const Text('加载后续记录'),
-            )
-          else if (events.isEmpty && error == null)
-            const Text('暂无可见记录'),
         ],
       ),
-    ),
-  );
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+          child: FilledButton.icon(
+            icon: const Icon(Icons.chat_bubble_outline_rounded),
+            onPressed: () => Navigator.pop(context, <String, dynamic>{}),
+            label: Text(widget.node.canDraft ? '回到会话发消息' : '返回会话'),
+          ),
+        ),
+      ),
+      body: SafeArea(
+        child: PageList(
+          children: [
+            Text(
+              '${widget.node.address} · ${widget.caseId}',
+              style: TextStyle(color: scheme.onSurfaceVariant),
+            ),
+            if (error case final String msg)
+              Text(msg, style: const TextStyle(color: amber)),
+            for (final e in events)
+              MessageBubble(
+                e,
+                own: e['sender'] == widget.node.address,
+                onAttachment: downloadAttachment,
+                onReply:
+                    widget.node.canSend &&
+                        e['sender'] == widget.peer &&
+                        e['room'] == null
+                    ? () => Navigator.of(context).pop(e)
+                    : null,
+              ),
+            if (loading)
+              const LinearProgressIndicator()
+            else if (!finished && widget.node.online)
+              TextButton(
+                onPressed: () => load(more: true),
+                child: const Text('加载后续记录'),
+              )
+            else if (events.isEmpty && error == null)
+              const Text('暂无可见记录'),
+          ],
+        ),
+      ),
+    );
+  }
 }

@@ -6,21 +6,16 @@ import 'ui.dart';
 /// A small, dependency-free Markdown reader for agent output.
 /// It covers headings, lists, emphasis, inline code and fenced code blocks.
 class MarkupText extends StatelessWidget {
-  const MarkupText(
-    this.value, {
-    super.key,
-    this.dense = false,
-    this.dark = false,
-  });
+  const MarkupText(this.value, {super.key, this.dense = false, this.dark});
   final String value;
   final bool dense;
-  final bool dark;
+  final bool? dark;
 
-  Color get foreground => dark ? const Color(0xffe9f4f2) : ink;
-  Color get inlineBackground =>
-      dark ? const Color(0xff2b4651) : const Color(0xffe7eff0);
+  Color foreground(bool isDark) => isDark ? const Color(0xffe9f4f2) : ink;
+  Color inlineBackground(bool isDark) =>
+      isDark ? const Color(0xff2b4651) : const Color(0xffe7eff0);
 
-  TextSpan _inline(String text) {
+  TextSpan _inline(String text, bool isDark) {
     final spans = <TextSpan>[];
     final pattern = RegExp(r'(\*\*.+?\*\*|`.+?`|\*.+?\*)');
     var end = 0;
@@ -33,7 +28,10 @@ class MarkupText extends StatelessWidget {
         spans.add(
           TextSpan(
             text: part.substring(2, part.length - 2),
-            style: TextStyle(fontWeight: FontWeight.w700, color: foreground),
+            style: TextStyle(
+              fontWeight: FontWeight.w700,
+              color: foreground(isDark),
+            ),
           ),
         );
       } else if (part.startsWith('`')) {
@@ -42,8 +40,8 @@ class MarkupText extends StatelessWidget {
             text: part.substring(1, part.length - 1),
             style: TextStyle(
               fontFamily: 'monospace',
-              backgroundColor: inlineBackground,
-              color: foreground,
+              backgroundColor: inlineBackground(isDark),
+              color: foreground(isDark),
             ),
           ),
         );
@@ -51,7 +49,10 @@ class MarkupText extends StatelessWidget {
         spans.add(
           TextSpan(
             text: part.substring(1, part.length - 1),
-            style: TextStyle(fontStyle: FontStyle.italic, color: foreground),
+            style: TextStyle(
+              fontStyle: FontStyle.italic,
+              color: foreground(isDark),
+            ),
           ),
         );
       }
@@ -63,12 +64,13 @@ class MarkupText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = dark ?? Theme.of(context).brightness == Brightness.dark;
     final children = <Widget>[];
     final code = <String>[];
     var fenced = false;
     void addCode() {
       if (code.isEmpty) return;
-      children.add(_CodeBlock(code.join('\n'), dark: dark));
+      children.add(_CodeBlock(code.join('\n'), dark: isDark));
       code.clear();
     }
 
@@ -85,11 +87,11 @@ class MarkupText extends StatelessWidget {
       } else if (RegExp(r'^#{1,3}\s+').hasMatch(line)) {
         children.add(
           SelectableText.rich(
-            _inline(line.replaceFirst(RegExp(r'^#{1,3}\s+'), '')),
+            _inline(line.replaceFirst(RegExp(r'^#{1,3}\s+'), ''), isDark),
             style: TextStyle(
               fontWeight: FontWeight.w700,
               fontSize: dense ? 14 : 16,
-              color: foreground,
+              color: foreground(isDark),
             ),
           ),
         );
@@ -104,8 +106,11 @@ class MarkupText extends StatelessWidget {
               ),
               Expanded(
                 child: SelectableText.rich(
-                  _inline(line.replaceFirst(RegExp(r'^\s*[-*]\s+'), '')),
-                  style: TextStyle(color: foreground, height: 1.42),
+                  _inline(
+                    line.replaceFirst(RegExp(r'^\s*[-*]\s+'), ''),
+                    isDark,
+                  ),
+                  style: TextStyle(color: foreground(isDark), height: 1.42),
                 ),
               ),
             ],
@@ -114,9 +119,9 @@ class MarkupText extends StatelessWidget {
       } else {
         children.add(
           SelectableText.rich(
-            _inline(line),
+            _inline(line, isDark),
             style: TextStyle(
-              color: foreground,
+              color: foreground(isDark),
               fontSize: dense ? 13 : null,
               height: 1.42,
             ),

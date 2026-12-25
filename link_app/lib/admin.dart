@@ -255,6 +255,7 @@ class _AdminPageState extends State<AdminPage> {
   }
 
   List<Widget> replies() {
+    final mutedColor = Theme.of(context).colorScheme.onSurfaceVariant;
     final settings = <Widget>[];
     for (final a in node.identities) {
       if (a['human'] == true) continue;
@@ -287,9 +288,9 @@ class _AdminPageState extends State<AdminPage> {
         : [
             const Section('自动回复'),
             ...settings,
-            const Text(
+            Text(
               '仅影响你与这些 Agent 的聊天。回复会使用电脑上的模型额度。',
-              style: TextStyle(color: muted, fontSize: 13),
+              style: TextStyle(color: mutedColor, fontSize: 13),
             ),
           ];
   }

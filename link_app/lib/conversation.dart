@@ -421,6 +421,7 @@ class _ConversationState extends State<Conversation> {
   }
 
   Widget hostCard(Json data) {
+    final scheme = Theme.of(context).colorScheme;
     final memory = data['memory'] as Json?;
     final disk = data['disk'] as Json? ?? const <String, dynamic>{};
     final load = data['load'] as Json? ?? const <String, dynamic>{};
@@ -453,7 +454,10 @@ class _ConversationState extends State<Conversation> {
                 const Spacer(),
                 Text(
                   data['platform'] ?? '',
-                  style: const TextStyle(color: muted, fontSize: 12),
+                  style: TextStyle(
+                    color: scheme.onSurfaceVariant,
+                    fontSize: 12,
+                  ),
                 ),
                 IconButton(
                   onPressed: checkingHost ? null : inspectHost,
@@ -470,7 +474,7 @@ class _ConversationState extends State<Conversation> {
                 for (final item in items)
                   Text(
                     '${item.$1}  ${item.$2}',
-                    style: const TextStyle(color: muted),
+                    style: TextStyle(color: scheme.onSurfaceVariant),
                   ),
               ],
             ),
@@ -484,6 +488,7 @@ class _ConversationState extends State<Conversation> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: node,
     builder: (context, _) {
+      final scheme = Theme.of(context).colorScheme;
       final page = !member
           ? null
           : threaded
@@ -540,7 +545,7 @@ class _ConversationState extends State<Conversation> {
         },
         child: Scaffold(
           appBar: AppBar(
-            backgroundColor: Colors.white,
+            backgroundColor: scheme.surface,
             titleSpacing: 0,
             title: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -558,9 +563,9 @@ class _ConversationState extends State<Conversation> {
                           node.personal ? node.label : '发自 $identity',
                           if (suffix.isNotEmpty) suffix,
                         ].join(' · '),
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12,
-                          color: muted,
+                          color: scheme.onSurfaceVariant,
                           fontWeight: FontWeight.w400,
                         ),
                         maxLines: 1,
@@ -762,7 +767,7 @@ class _ConversationState extends State<Conversation> {
   );
 
   Widget _composer(bool editable, bool sendable, bool pending) => Material(
-    color: Colors.white,
+    color: Theme.of(context).colorScheme.surface,
     child: Padding(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
       child: Column(
