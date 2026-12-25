@@ -184,6 +184,29 @@ void main() {
     );
   });
 
+  test('development cache ignores a stale native prefix', () async {
+    final local = cache();
+    await local.mergeDevelopment('share-1', {
+      'state': 'running',
+      'messages': [
+        {'role': 'user', 'text': '开始'},
+        {'role': 'assistant', 'text': '已收到'},
+        {'role': 'tool', 'text': '正在执行'},
+      ],
+    });
+    await local.mergeDevelopment('share-1', {
+      'state': 'running',
+      'messages': [
+        {'role': 'user', 'text': '开始'},
+        {'role': 'assistant', 'text': '已收到'},
+      ],
+    });
+    expect(
+      (local.development('share-1')!['messages'] as List).map((e) => e['text']),
+      ['开始', '已收到', '正在执行'],
+    );
+  });
+
   test('read items disappear, approvals only leave after a decision', () async {
     final s = session(SyncNode(), cache());
     await s.start();

@@ -77,6 +77,15 @@ class DeviceCache {
   List<Json> _mergeDevelopment(List<Json> old, List<Json> incoming) {
     if (old.isEmpty) return incoming;
     if (incoming.isEmpty) return old;
+    // A native read can briefly return an older prefix while the watcher is
+    // reconnecting. Keep the longer local history instead of appending that
+    // prefix as duplicate messages.
+    if (incoming.length <= old.length &&
+        incoming.asMap().entries.every(
+          (e) => _sameMessage(old[e.key], e.value),
+        )) {
+      return old;
+    }
     if (old.length >= incoming.length &&
         old
             .sublist(old.length - incoming.length)

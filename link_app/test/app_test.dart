@@ -519,6 +519,50 @@ void main() {
     },
   );
 
+  testWidgets('development page keeps output when a stale snapshot arrives', (
+    tester,
+  ) async {
+    final project = <String, dynamic>{
+      'id': 'active',
+      'agent': 'codex',
+      'provider': 'codex',
+      'title': '当前开发',
+    };
+    final fake = FakeNode()
+      ..admin = {
+        'identities': <Json>[
+          {
+            'name': 'codex',
+            'self': 'east/codex',
+            'human': false,
+            'provider': 'codex',
+            'peers': <Json>[],
+            'rooms': <String>[],
+          },
+        ],
+        'development': [project],
+      }
+      ..developmentMessages = [
+        {'role': 'assistant', 'text': '第一段输出'},
+        {'role': 'tool', 'text': '执行中'},
+      ];
+    final session = createSession(fake, admin: true);
+    await session.start();
+    await tester.pumpWidget(
+      MaterialApp(theme: linkTheme(), home: DevelopmentPage(session, project)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('执行中'), findsOneWidget);
+
+    fake.developmentMessages = [
+      {'role': 'assistant', 'text': '第一段输出'},
+    ];
+    fake.changed.add(null);
+    await tester.pumpAndSettle();
+    expect(find.text('执行中'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   test('a lost direct write is never replayed on the fallback', () async {
     final relay = FakeNode()..p2p = 'cloudflare';
     final direct = FakeNode();

@@ -132,6 +132,17 @@ class _DevelopmentState extends State<DevelopmentPage>
     return true;
   }
 
+  bool _isPrefix(List<Json> prefix, List<Json> full) {
+    if (prefix.length > full.length) return false;
+    for (var i = 0; i < prefix.length; i++) {
+      if (prefix[i]['role'] != full[i]['role'] ||
+          prefix[i]['text'] != full[i]['text']) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   Future<void> refresh({bool force = false}) async {
     if ((reading && !force) || sending || !foreground) {
       return;
@@ -154,7 +165,14 @@ class _DevelopmentState extends State<DevelopmentPage>
       }
       final reply = await node.project(share, allowCachedShare: true);
       if (!mounted || !known || token != refreshToken) return;
-      final next = (reply['messages'] as List).cast<Json>();
+      final fetched = (reply['messages'] as List).cast<Json>();
+      // A model lookup and a snapshot notification can race with a live
+      // native turn. Never let an older or empty page erase output already
+      // shown in this open conversation.
+      final next =
+          fetched.isEmpty && entries.isNotEmpty || _isPrefix(fetched, entries)
+          ? entries
+          : fetched;
       final nextState = reply['state'] as String? ?? 'offline';
       final candidatePrompt = reply['prompt'] as Json?;
       final nextPrompt = candidatePrompt?['id'] == node.pendingPrompt(share)
@@ -182,7 +200,7 @@ class _DevelopmentState extends State<DevelopmentPage>
         });
       }
       nodeRevision = node.revision;
-      unawaited(node.cacheDevelopment(share, reply));
+      unawaited(node.cacheDevelopment(share, {...reply, 'messages': next}));
     } catch (_) {
       if (mounted && token == refreshToken && state != 'offline') {
         setState(() => state = 'offline');
@@ -195,8 +213,12 @@ class _DevelopmentState extends State<DevelopmentPage>
         }
         if (mounted && foreground && known && node.online && !sending) {
           final fallback = state == 'running' || receipt != null
-              ? const Duration(seconds: 30)
-              : const Duration(seconds: 60);
+              // sync.changed is the normal path. This quiet read is a
+              // recovery path for a missed notification or a relay switch.
+              // refresh() only rebuilds when the snapshot differs, so it does
+              // not cause the visible polling flicker from the old client.
+              ? const Duration(seconds: 5)
+              : const Duration(seconds: 20);
           timer = Timer(fallback, refresh);
         }
       }
@@ -266,7 +288,9 @@ class _DevelopmentState extends State<DevelopmentPage>
     final head = split < 0 ? text : text.substring(0, split);
     final output = split < 0 ? '' : text.substring(split + 2).trim();
     if (output.isEmpty) return text;
-    final excerpt = output.length <= 360 ? output : '${output.substring(0, 360)}…';
+    final excerpt = output.length <= 360
+        ? output
+        : '${output.substring(0, 360)}…';
     return '$head\n\n$excerpt\n\n输出较长，点击展开完整结果';
   }
 
@@ -458,9 +482,7 @@ class _DevelopmentState extends State<DevelopmentPage>
                                   ? '沿用会话模型'
                                   : '本次使用 $chosenModelLabel',
                               child: TextButton.icon(
-                                onPressed:
-                                    available &&
-                                        !loadingModels
+                                onPressed: available && !loadingModels
                                     ? chooseModel
                                     : null,
                                 style: TextButton.styleFrom(
@@ -536,10 +558,13 @@ class _DevelopmentState extends State<DevelopmentPage>
                                   !own && e['role'] != 'assistant';
                               final role = e['role'];
                               final text = e['text'] as String? ?? '';
-                              final collapsible = role == 'tool' && text.length > 900;
+                              final collapsible =
+                                  role == 'tool' && text.length > 900;
                               final collapsed =
                                   collapsible && !expandedTools.contains(text);
-                              final displayText = collapsed ? toolPreview(text) : text;
+                              final displayText = collapsed
+                                  ? toolPreview(text)
+                                  : text;
                               final label = role == 'user'
                                   ? '你'
                                   : role == 'assistant'
@@ -622,7 +647,10 @@ class _DevelopmentState extends State<DevelopmentPage>
                                             ],
                                           ),
                                           const SizedBox(height: 7),
-                                          MarkupText(displayText, dense: intermediate),
+                                          MarkupText(
+                                            displayText,
+                                            dense: intermediate,
+                                          ),
                                           if (collapsible)
                                             Align(
                                               alignment: Alignment.centerRight,
@@ -636,8 +664,10 @@ class _DevelopmentState extends State<DevelopmentPage>
                                                 }),
                                                 icon: Icon(
                                                   collapsed
-                                                      ? Icons.unfold_more_rounded
-                                                      : Icons.unfold_less_rounded,
+                                                      ? Icons
+                                                            .unfold_more_rounded
+                                                      : Icons
+                                                            .unfold_less_rounded,
                                                   size: 17,
                                                 ),
                                                 label: Text(
