@@ -421,7 +421,7 @@ void main() {
       expect(Inbox([session]).requests, isEmpty);
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'next');
-      await tester.tap(find.text('排队'));
+      await tester.tap(find.byTooltip('排队'));
       await tester.pumpAndSettle();
       expect(fake.writes.last['text'], 'next');
       expect(fake.writes.last.containsKey('asIdentity'), false);
@@ -596,7 +596,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), '手机指令立即显示');
-    await tester.tap(find.text('排队'));
+    await tester.tap(find.byTooltip('排队'));
     await tester.pumpAndSettle();
     expect(find.text('手机指令立即显示'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());

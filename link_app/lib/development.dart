@@ -1051,18 +1051,17 @@ class _DevelopmentState extends State<DevelopmentPage>
                                     message: queued > 0
                                         ? '停止当前，继续队列'
                                         : '停止当前运行',
-                                    child: OutlinedButton.icon(
+                                    child: IconButton(
                                       onPressed: interrupting || sending
                                           ? null
                                           : interrupt,
-                                      style: OutlinedButton.styleFrom(
+                                      style: IconButton.styleFrom(
                                         foregroundColor: amber,
+                                        backgroundColor: amber.withValues(
+                                          alpha: .1,
+                                        ),
                                         side: BorderSide(
                                           color: amber.withValues(alpha: .5),
-                                        ),
-                                        minimumSize: const Size(0, 48),
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 10,
                                         ),
                                       ),
                                       icon: interrupting
@@ -1078,34 +1077,41 @@ class _DevelopmentState extends State<DevelopmentPage>
                                                   : Icons.stop_circle_outlined,
                                               size: 18,
                                             ),
-                                      label: Text(
-                                        interrupting
-                                            ? '处理中'
-                                            : queued > 0
-                                            ? '停止并继续'
-                                            : '停止',
-                                      ),
                                     ),
                                   ),
                                 ],
                                 const SizedBox(width: 2),
-                                FilledButton(
-                                  onPressed:
-                                      !available ||
-                                          sending ||
-                                          attaching ||
-                                          state == 'loading' ||
-                                          state == 'offline'
-                                      ? null
-                                      : submit,
-                                  child: Text(
-                                    uncertain != null
-                                        ? '重试'
-                                        : sending
-                                        ? '提交中'
-                                        : state == 'running'
-                                        ? '排队'
-                                        : '发送',
+                                Tooltip(
+                                  message: uncertain != null
+                                      ? '重试'
+                                      : sending
+                                      ? '提交中'
+                                      : state == 'running'
+                                      ? '排队'
+                                      : '发送',
+                                  child: IconButton.filled(
+                                    onPressed:
+                                        !available ||
+                                            sending ||
+                                            attaching ||
+                                            state == 'loading' ||
+                                            state == 'offline'
+                                        ? null
+                                        : submit,
+                                    icon: sending
+                                        ? const SizedBox.square(
+                                            dimension: 18,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                            ),
+                                          )
+                                        : Icon(
+                                            uncertain != null
+                                                ? Icons.refresh_rounded
+                                                : state == 'running'
+                                                ? Icons.queue_play_next_rounded
+                                                : Icons.send_rounded,
+                                          ),
                                   ),
                                 ),
                               ],
