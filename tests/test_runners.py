@@ -110,7 +110,7 @@ print(json.dumps({"type":"turn.completed"}))""",
 
 async def test_native_runner_uses_the_user_environment(tmp_path, monkeypatch):
     monkeypatch.setenv("NATIVE_DEFAULT", "yes")
-    monkeypatch.setenv("NATIVE_HOME", os.environ["HOME"])
+    monkeypatch.setenv("NATIVE_HOME", os.environ.get("HOME") or os.environ["USERPROFILE"])
     worker = program(
         "acp",
         """import os,sys,json
