@@ -159,10 +159,12 @@ class _DevelopmentState extends State<DevelopmentPage>
     }
     reading = true;
     try {
-      // A hard refresh must be able to recover the project list itself. The
-      // old guard returned before Node could reconnect when the last snapshot
-      // had no grant or the relay had briefly gone offline.
-      if (force || !node.online || !known) await node.refresh();
+      // A hard refresh of this page must not wait for NodeSession.refresh(),
+      // which also synchronizes every normal chat. Read the selected native
+      // session directly while the binding is online and known. Full session
+      // recovery is still needed when the connection or grant snapshot is
+      // genuinely missing.
+      if (!node.online || !known) await node.refresh();
       if (!mounted || token != refreshToken) return;
       if (!node.online || !known) {
         if (state != 'offline') setState(() => state = 'offline');

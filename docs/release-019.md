@@ -8,3 +8,6 @@ remove it.
 This closes the short gap where `queue/add` was acknowledged before the native
 client exposed the user item in `thread/list`. The existing live watcher,
 monotonic merge and quiet recovery read remain enabled.
+
+The refresh button reads the selected native session directly. It no longer
+waits for a full Node chat synchronization before showing development progress.

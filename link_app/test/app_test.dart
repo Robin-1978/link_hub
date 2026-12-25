@@ -599,6 +599,43 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('development refresh reads the project without chat sync', (
+    tester,
+  ) async {
+    final project = <String, dynamic>{
+      'id': 'active',
+      'agent': 'codex',
+      'provider': 'codex',
+      'title': '当前开发',
+    };
+    final fake = FakeNode()
+      ..admin = {
+        'identities': <Json>[
+          {
+            'name': 'codex',
+            'self': 'east/codex',
+            'human': false,
+            'provider': 'codex',
+            'peers': <Json>[],
+            'rooms': <String>[],
+          },
+        ],
+        'development': [project],
+      };
+    final session = createSession(fake, admin: true);
+    await session.start();
+    await tester.pumpWidget(
+      MaterialApp(theme: linkTheme(), home: DevelopmentPage(session, project)),
+    );
+    await tester.pumpAndSettle();
+    fake.methods.clear();
+    await tester.tap(find.byTooltip('重新读取最新进度'));
+    await tester.pumpAndSettle();
+    expect(fake.methods, contains(Wire.developmentRead));
+    expect(fake.methods, isNot(contains(Wire.syncSnapshot)));
+    await tester.pumpWidget(const SizedBox());
+  });
+
   test('a lost direct write is never replayed on the fallback', () async {
     final relay = FakeNode()..p2p = 'cloudflare';
     final direct = FakeNode();
