@@ -38,9 +38,11 @@ class _DevelopmentState extends State<DevelopmentPage>
   String get agent => agentName(widget.share["provider"]);
   String state = 'loading';
   int queued = 0;
+  String? unavailableReason;
   String? receipt;
   String? uncertain;
   List<Json> entries = [];
+  List<Json> queue = [];
   List<Json> pendingAttachments = [];
   List<Json> modelChoices = [];
   String? selectedModel;
@@ -70,7 +72,9 @@ class _DevelopmentState extends State<DevelopmentPage>
     if (cached != null) {
       state = cached['state'] ?? 'idle';
       queued = cached['queued'] as int? ?? 0;
+      unavailableReason = cached['reason'] as String?;
       entries = (cached['messages'] as List? ?? const []).cast<Json>();
+      queue = (cached['queue'] as List? ?? const []).whereType<Json>().toList();
     }
     refresh();
   }
@@ -139,6 +143,14 @@ class _DevelopmentState extends State<DevelopmentPage>
     return true;
   }
 
+  bool _sameQueue(List<Json> a, List<Json> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i]['text'] != b[i]['text']) return false;
+    }
+    return true;
+  }
+
   bool _isPrefix(List<Json> prefix, List<Json> full) {
     if (prefix.length > full.length) return false;
     for (var i = 0; i < prefix.length; i++) {
@@ -189,6 +201,9 @@ class _DevelopmentState extends State<DevelopmentPage>
           : fetched;
       final nextState = reply['state'] as String? ?? 'offline';
       final nextQueued = reply['queued'] as int? ?? 0;
+      final nextReason = reply['reason'] as String?;
+      final nextQueue =
+          (reply['queue'] as List? ?? const []).whereType<Json>().toList();
       final candidatePrompt = reply['prompt'] as Json?;
       final nextPrompt = candidatePrompt?['id'] == node.pendingPrompt(share)
           ? candidatePrompt
@@ -200,10 +215,15 @@ class _DevelopmentState extends State<DevelopmentPage>
       // event signal already tells the user that new output arrived.
       reading = false;
       final queuedChanged = queued != nextQueued;
-      if (stateChanged || entriesChanged || promptChanged || queuedChanged) {
+      final reasonChanged = unavailableReason != nextReason;
+      final queueChanged = !_sameQueue(queue, nextQueue);
+      if (stateChanged || entriesChanged || promptChanged || queuedChanged ||
+          reasonChanged || queueChanged) {
         setState(() {
           state = nextState;
           queued = nextQueued;
+          unavailableReason = nextReason;
+          queue = nextQueue;
           prompt = nextPrompt;
           if (nextState != 'offline') {
             if (next.isNotEmpty &&
@@ -221,6 +241,7 @@ class _DevelopmentState extends State<DevelopmentPage>
         node.cacheDevelopment(share, {
           ...reply,
           'queued': nextQueued,
+          'queue': nextQueue,
           'messages': next,
         }),
       );
@@ -284,9 +305,16 @@ class _DevelopmentState extends State<DevelopmentPage>
           receipt = result['state'] == 'queued'
               ? '已排队，当前工作完成后继续'
               : '指令已提交，等待进度';
-          if (result['state'] == 'queued') queued++;
+          if (result['state'] == 'queued') {
+            queued++;
+          } else {
+            queue = [];
+          }
         case 'offline':
-          notice(context, '电脑上的 $agent 暂时无法连接，指令未提交');
+          notice(
+            context,
+            result['reason'] as String? ?? '电脑上的 $agent 暂时无法连接，指令未提交',
+          );
         default:
           uncertain = key;
       }
@@ -306,6 +334,7 @@ class _DevelopmentState extends State<DevelopmentPage>
           node.cacheDevelopment(share, {
             'state': 'running',
             'queued': queued,
+            'queue': queue,
             'messages': next,
           }),
         );
@@ -541,6 +570,9 @@ class _DevelopmentState extends State<DevelopmentPage>
             'offline' => '$agent 未就绪',
             _ => '正在连接',
           };
+    final reason = !node.online
+        ? '电脑离线，连接恢复后会自动读取最新进度。'
+        : unavailableReason ?? '$agent 尚未就绪，请先在电脑上启动并登录原生客户端。';
     return PopScope(
       canPop: !sending && !interrupting,
       child: Scaffold(
@@ -633,17 +665,26 @@ class _DevelopmentState extends State<DevelopmentPage>
                                         ),
                                       )
                                     : const Icon(Icons.tune_rounded, size: 16),
-                                label: ConstrainedBox(
-                                  constraints: const BoxConstraints(
-                                    maxWidth: 92,
-                                  ),
-                                  child: Text(
-                                    selectedModel == null
-                                        ? '会话模型'
-                                        : chosenModelLabel,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
+                                label: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    ConstrainedBox(
+                                      constraints: const BoxConstraints(
+                                        maxWidth: 82,
+                                      ),
+                                      child: Text(
+                                        selectedModel == null
+                                            ? '会话模型'
+                                            : chosenModelLabel,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                    const Icon(
+                                      Icons.expand_more_rounded,
+                                      size: 15,
+                                    ),
+                                  ],
                                 ),
                               ),
                             ),
@@ -662,6 +703,62 @@ class _DevelopmentState extends State<DevelopmentPage>
                       ],
                     ),
                   ),
+                  if (state == 'offline' && known)
+                    Container(
+                      margin: const EdgeInsets.fromLTRB(14, 0, 14, 6),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xfffff8e8),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: amber.withValues(alpha: .3)),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Icon(Icons.warning_amber_rounded, color: amber),
+                          const SizedBox(width: 9),
+                          Expanded(
+                            child: Text(
+                              reason,
+                              style: const TextStyle(fontSize: 13),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  if (queue.isNotEmpty)
+                    Card(
+                      margin: const EdgeInsets.fromLTRB(14, 0, 14, 6),
+                      elevation: 0,
+                      color: const Color(0xfffff8e8),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        side: BorderSide(color: amber.withValues(alpha: .25)),
+                      ),
+                      child: ExpansionTile(
+                        leading: const Icon(Icons.queue_rounded, color: amber),
+                        title: Text('排队指令（${queue.length}）'),
+                        subtitle: const Text('当前工作完成后按顺序执行'),
+                        children: [
+                          for (var i = 0; i < queue.length; i++)
+                            ListTile(
+                              dense: true,
+                              leading: CircleAvatar(
+                                radius: 12,
+                                child: Text('${i + 1}'),
+                              ),
+                              title: Text(
+                                queue[i]['text'] as String? ?? '未命名指令',
+                                maxLines: 3,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
                   Expanded(
                     child: entries.isEmpty
                         ? Center(
@@ -670,7 +767,7 @@ class _DevelopmentState extends State<DevelopmentPage>
                                 Icons.terminal_rounded,
                                 '继续开发',
                                 state == 'offline'
-                                    ? '$agent 尚未就绪，请先在电脑上启动并登录原生客户端。'
+                                    ? reason
                                     : '描述下一步要做的事，$agent 会在这台电脑的原会话中继续。这里显示分享后的进度。',
                               ),
                             ),

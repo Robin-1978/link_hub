@@ -30,6 +30,7 @@ class Session:
         self.address = f"{node.cfg.nodeId}/{self.name}"
         self.subscribed = False
         self.previous = None
+        self.notified = {}
         self.catalog = None
 
     def identity(self, name):
@@ -75,11 +76,60 @@ class Session:
                         share["pending"] = prompt.data["id"]
                 if granted:
                     view["admin"]["development"] = granted
-            return (self.node.store.db.total_changes, self.node.requests.revision), view
+            return (
+                (
+                    self.node.store.db.total_changes,
+                    self.node.devices.revision,
+                    management.revision,
+                    self.node.membership.online,
+                    self.node.membership.number,
+                ),
+                self.node.requests.revision,
+            ), view
         row = self.node.store.db.execute(
             "SELECT revision FROM revisions WHERE owner=?", (self.address,)
         ).fetchone()
         return ((row[0] if row else 0, self.node.requests.revision), self.identity(self.name))
+
+    def _identity_revisions(self, view):
+        if not self.admin:
+            return {
+                view["self"]: int((view.get("sync") or {}).get("revision", 0)),
+            }
+        return {
+            item["self"]: int((item.get("sync") or {}).get("revision", 0))
+            for item in (view.get("admin") or {}).get("identities", [])
+        }
+
+    def _change_params(self, current, previous):
+        """Build a metadata-only hint for the device incremental synchronizer."""
+        view = current[1]
+        revisions = self._identity_revisions(view)
+        changes = {}
+        for owner, revision in revisions.items():
+            before = self.notified.get(owner, 0)
+            if revision == before:
+                continue
+            changes[owner] = {
+                "revision": revision,
+                "peers": self.node.store.device_changed_peers(
+                    owner,
+                    before if revision >= before else 0,
+                ),
+            }
+        self.notified = revisions
+        # The database write counter is useful for the legacy version tuple,
+        # but it changes for ordinary messages too. Only device, management,
+        # or Hub membership revisions require a complete admin snapshot.
+        admin_changed = False
+        if self.admin:
+            prior_meta = previous[0][1:] if previous and isinstance(previous[0], tuple) else None
+            current_meta = current[0][1:] if isinstance(current[0], tuple) else None
+            admin_changed = prior_meta is None or current_meta != prior_meta
+        return {
+            "changes": changes,
+            "admin": admin_changed,
+        }
 
     def actor(self, name):
         if name is None:
@@ -149,6 +199,7 @@ class Session:
             if method == rpc.EVENTS_SUBSCRIBE:
                 self.subscribed = True
                 self.previous = version
+                self.notified = self._identity_revisions(version[1])
             snapshot = version[1] | {"writable": bool(self.binding["writable"]), "threads": True}
             policy = self.node.cfg.routing
             if policy.devices:
@@ -231,8 +282,13 @@ class Session:
             if self.subscribed:
                 version = self.version()
                 if version != self.previous:
+                    previous = self.previous
                     self.previous = version
                     await routes.send(
                         routes.active,
-                        {"jsonrpc": rpc.RPC_VERSION, "method": rpc.SYNC_CHANGED, "params": {}},
+                        {
+                            "jsonrpc": rpc.RPC_VERSION,
+                            "method": rpc.SYNC_CHANGED,
+                            "params": self._change_params(version, previous),
+                        },
                     )

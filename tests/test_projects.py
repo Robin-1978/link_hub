@@ -12,7 +12,13 @@ from link_node import contacts, development, projects
 from link_node.__main__ import Node
 from link_node.config import Hub, Runner, initialize
 from link_node.device_api import Session
-from link_node.project_adapters import Codex, Entry, OpenCode, codex_display
+from link_node.project_adapters import (
+    Codex,
+    Entry,
+    OpenCode,
+    codex_display,
+    queued_summaries,
+)
 from link_node.project_requests import Prompt, codex_prompt, opencode_prompt
 from test_devices import enable_chat_runner
 
@@ -66,6 +72,15 @@ def test_codex_file_changes_keep_the_native_diff():
         }
     )
     assert entries == [("tool", "修改文件\nupdate · src/app.py\n@@ -1 +1 @@\n-old\n+new")]
+
+
+def test_native_queue_projection_is_bounded_and_hides_metadata():
+    items = [
+        {"id": "private-1", "input": [{"type": "text", "text": "运行测试"}]},
+        {"id": "private-2", "payload": {"text": "检查日志"}},
+        {"id": "private-3", "input": [{"type": "image", "url": "secret"}]},
+    ]
+    assert queued_summaries(items) == ["运行测试", "检查日志"]
 
 
 @pytest.fixture

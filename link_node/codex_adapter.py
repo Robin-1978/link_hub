@@ -1,0 +1,515 @@
+"""Codex App Server adapter."""
+
+import asyncio
+import json
+import logging
+import os
+import re
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from websockets.asyncio.client import unix_connect
+from websockets.exceptions import WebSocketException
+
+from .project_adapters import Entry, _short, cli, check_project, codex_display
+from .project_requests import codex_prompt
+
+log = logging.getLogger(__name__)
+
+
+class _StdioChannel:
+    """Small JSONL transport for Codex App Server on Windows.
+
+    Codex exposes the daemon over a Unix socket on Unix systems. Windows
+    builds expose the same protocol through the portable stdio listener. Keep
+    this wrapper compatible with the websocket object used by ``Codex`` so
+    request handling and notifications share one implementation.
+    """
+
+    def __init__(self, process):
+        self.process = process
+
+    async def send(self, payload):
+        if self.process.stdin is None:
+            raise ConnectionError("Codex App Server stdin unavailable")
+        data = payload.encode() if isinstance(payload, str) else bytes(payload)
+        self.process.stdin.write(data + b"\n")
+        await self.process.stdin.drain()
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        if self.process.stdout is None:
+            raise StopAsyncIteration
+        line = await self.process.stdout.readline()
+        if not line:
+            raise StopAsyncIteration
+        return line
+
+    async def close(self):
+        if self.process.returncode is not None:
+            return
+        self.process.terminate()
+        try:
+            await asyncio.wait_for(self.process.wait(), 2)
+        except asyncio.TimeoutError:
+            self.process.kill()
+            await self.process.wait()
+
+
+class Codex:
+    def __init__(self, grant):
+        self.grant = grant
+        self.ident = grant["native"]
+        self.serial = 0
+        # A temporary turn can receive an approval before the persistent
+        # watcher is ready. Keep a real mapping so that request handling is
+        # safe in both modes.
+        self.pending = {}
+        self._rpc_pending = {}
+        self._reader_task = None
+        self._reader_done = asyncio.Event()
+        self.ready = asyncio.Event()
+        self.live_items = {}
+        self.live_order = []
+        self.live_active = False
+        self.live_turn = None
+        self.live_revision = 0
+        self.current_model = None
+        self._models = None
+
+    async def rpc(self, method, **params):
+        if self._reader_done.is_set():
+            raise ConnectionError("Codex App Server connection closed")
+        self.serial += 1
+        ident = self.serial
+        loop = asyncio.get_running_loop()
+        answer = loop.create_future()
+        self._rpc_pending[ident] = answer
+        await self.ws.send(json.dumps({"id": ident, "method": method, "params": params}))
+        try:
+            return await answer
+        finally:
+            self._rpc_pending.pop(ident, None)
+
+    async def _read_loop(self):
+        try:
+            async for raw in self.ws:
+                try:
+                    data = json.loads(raw)
+                except json.JSONDecodeError:
+                    continue
+                ident = data.get("id")
+                if ident in self._rpc_pending and "method" not in data:
+                    answer = self._rpc_pending[ident]
+                    if not answer.done():
+                        if "error" in data:
+                            answer.set_exception(ValueError("Codex rejected the request"))
+                        elif "result" in data:
+                            answer.set_result(data["result"])
+                        else:
+                            answer.set_exception(ValueError("Codex returned an invalid response"))
+                elif "method" in data:
+                    self.event(data)
+        except asyncio.CancelledError:
+            raise
+        except (ConnectionError, OSError, WebSocketException):
+            pass
+        except Exception as error:
+            log.warning(
+                "Codex App Server reader failed error=%s detail=%s",
+                type(error).__name__,
+                str(error)[:200],
+            )
+        finally:
+            self._reader_done.set()
+            for answer in tuple(self._rpc_pending.values()):
+                if not answer.done():
+                    answer.set_exception(ConnectionError("Codex App Server connection closed"))
+
+    @asynccontextmanager
+    async def connect(self):
+        if os.name == "nt":
+            # ``daemon version`` returns a Unix socket path on Unix. The
+            # Windows daemon endpoint is not consumable by Python's asyncio
+            # Unix-socket API, so use Codex's cross-platform stdio listener
+            # against the same CODEX_HOME and persisted state database.
+            env = {
+                k: v
+                for k, v in os.environ.items()
+                if k not in ("OPENCODE_SERVER_URL", "OPENCODE_SERVER")
+            }
+            env.setdefault("CODEX_HOME", str(Path.home() / ".codex"))
+            process = await asyncio.create_subprocess_exec(
+                self.grant["executable"],
+                "app-server",
+                "--listen",
+                "stdio://",
+                cwd=self.grant["directory"],
+                env=env,
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL,
+            )
+            self.ws = _StdioChannel(process)
+            self._reader_done.clear()
+            self._reader_task = asyncio.create_task(self._read_loop())
+            try:
+                await self.rpc(
+                    "initialize",
+                    clientInfo={"name": "link_node", "title": "Link", "version": "0.17.0"},
+                    capabilities={"experimentalApi": True},
+                )
+                await self.ws.send(json.dumps({"method": "initialized"}))
+                yield self
+            finally:
+                self._reader_task.cancel()
+                await asyncio.gather(self._reader_task, return_exceptions=True)
+                self._reader_task = None
+                await self.ws.close()
+            return
+
+        daemon = await cli(self.grant, "app-server", "daemon", "version")
+        if daemon["status"] != "running":
+            raise ValueError("Codex app server not running")
+        async with unix_connect(
+            path=daemon["socketPath"],
+            uri="ws://localhost",
+            open_timeout=3,
+            close_timeout=0.4,
+            max_size=16 * 1024 * 1024,
+        ) as self.ws:
+            self._reader_done.clear()
+            self._reader_task = asyncio.create_task(self._read_loop())
+            await self.rpc(
+                "initialize",
+                clientInfo={"name": "link_node", "title": "Link", "version": "0.17.0"},
+                capabilities={"experimentalApi": True},
+            )
+            await self.ws.send(json.dumps({"method": "initialized"}))
+            try:
+                yield self
+            finally:
+                self._reader_task.cancel()
+                await asyncio.gather(self._reader_task, return_exceptions=True)
+                self._reader_task = None
+
+    async def entries(self):
+        cursor = None
+        while True:
+            page = await self.rpc(
+                "thread/list",
+                useStateDbOnly=True,
+                archived=False,
+                limit=100,
+                cursor=cursor,
+                sortKey="updated_at",
+                sourceKinds=["cli", "vscode", "appServer"],
+            )
+            for item in page["data"]:
+                if any(
+                    item.get(k)
+                    for k in ("archived", "ephemeral", "parentThreadId", "attachedToThreadId")
+                ):
+                    continue
+                if item.get("canAcceptDirectInput") is False:
+                    continue
+                # Unnamed threads can have private prompts in preview. Never use those as titles.
+                yield Entry(item["cwd"], item["id"], item.get("name"), item["updatedAt"])
+            after = page.get("nextCursor")
+            if not after or after == cursor:
+                break
+            cursor = after
+
+    async def start(self, text, key, check):
+        check()
+        info = (await self.rpc("thread/start", cwd=self.grant["directory"], ephemeral=False))[
+            "thread"
+        ]
+        check_project(self.grant, info["cwd"])
+        check()
+        # A fresh thread isn't resumable until the first turn. Use the same connection.
+        await self.rpc(
+            "turn/start",
+            threadId=info["id"],
+            input=[{"type": "text", "text": text}],
+            clientUserMessageId=key,
+        )
+        return info["id"]
+
+    @staticmethod
+    def _model_item(item):
+        ident = item.get("id") or item.get("model")
+        if not isinstance(ident, str) or not re.fullmatch(
+            r"[A-Za-z0-9][A-Za-z0-9._:/#-]{0,191}", ident
+        ):
+            return None
+        efforts = []
+        for value in item.get("supportedReasoningEfforts") or []:
+            value = value.get("effort") if isinstance(value, dict) else value
+            if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,31}", value):
+                efforts.append(value)
+        result = {
+            "id": ident,
+            "title": str(item.get("displayName") or item.get("name") or ident)[:120],
+        }
+        if efforts:
+            result["efforts"] = efforts[:16]
+        default = item.get("defaultReasoningEffort")
+        if isinstance(default, str) and default in efforts:
+            result["defaultEffort"] = default
+        return result
+
+    async def models(self):
+        if self._models is not None:
+            return {
+                "models": self._models,
+                **({"current": self.current_model} if self.current_model else {}),
+            }
+        result = await self.rpc("model/list", limit=100, includeHidden=False)
+        items = result.get("data", []) if isinstance(result, dict) else result
+        models = []
+        for item in items or []:
+            if isinstance(item, dict) and not item.get("hidden"):
+                model = self._model_item(item)
+                if model:
+                    models.append(model)
+        self._models = models
+        return {"models": models, **({"current": self.current_model} if self.current_model else {})}
+
+    async def queued(self):
+        result = await self.rpc("thread/queue/list", threadId=self.ident, limit=100)
+        items = result.get("data", []) if isinstance(result, dict) else []
+        return items if isinstance(items, list) else []
+
+    @staticmethod
+    def queued_entries(items):
+        return _queued_entries(items)
+
+    async def _active_turn_id(self):
+        if isinstance(self.live_turn, str) and self.live_turn:
+            return self.live_turn
+        page = await self.rpc(
+            "thread/turns/list",
+            threadId=self.ident,
+            limit=12,
+            sortDirection="desc",
+            itemsView="summary",
+        )
+        for turn in page.get("data", []) if isinstance(page, dict) else []:
+            status = turn.get("status")
+            status = status.get("type") if isinstance(status, dict) else status
+            if status in {"inProgress", "running", "active"}:
+                ident = turn.get("id")
+                if isinstance(ident, str) and ident:
+                    self.live_turn = ident
+                    return ident
+        return None
+
+    async def interrupt(self):
+        turn_id = await self._active_turn_id()
+        interrupted = False
+        if turn_id:
+            await self.rpc("turn/interrupt", threadId=self.ident, turnId=turn_id)
+            interrupted = True
+        queue = await self.queued()
+        if queue:
+            # Codex deliberately parks queued submissions after an explicit
+            # turn/interrupt. Start the first one so the remaining native queue
+            # can drain in order after it completes.
+            params = {"threadId": self.ident}
+            first = queue[0].get("id") if isinstance(queue[0], dict) else None
+            if isinstance(first, str) and first:
+                params["queuedSubmissionId"] = first
+            await self.rpc("thread/queue/start", **params)
+            self.live_active = True
+            return {"state": "continued", "queued": len(queue)}
+        if interrupted:
+            self.live_active = False
+            return {"state": "interrupted", "queued": 0}
+        return {"state": "idle", "queued": 0}
+
+    async def verify(self):
+        info = (await self.rpc("thread/read", threadId=self.ident, includeTurns=False))["thread"]
+        if info["id"] != self.ident or info.get("archived"):
+            raise ValueError("thread unavailable")
+        check_project(self.grant, info["cwd"])
+        current = info.get("model") or info.get("modelId")
+        if isinstance(current, dict):
+            current = current.get("id") or current.get("model")
+        self.current_model = current if isinstance(current, str) else None
+        status = info["status"]
+        kind = status["type"]
+        if kind == "active":
+            return "waiting" if status.get("activeFlags") else "running"
+        return "failed" if kind == "systemError" else "idle"
+
+    def event(self, message):
+        params = message.get("params") or {}
+        if params.get("threadId") != self.ident:
+            return
+        method = message["method"]
+        if method == "turn/started":
+            turn = params.get("turn") or {}
+            self.live_active = True
+            self.live_turn = turn.get("id") or params.get("turnId")
+            self.live_items.clear()
+            self.live_order.clear()
+            self.live_revision += 1
+        elif method in {
+            "item/started",
+            "item/completed",
+        }:
+            item = params.get("item")
+            if isinstance(item, dict):
+                # A watcher can attach after turn/started. Codex then sends
+                # the currently active item without replaying that turn event.
+                # Treat the item as live so development.read includes it.
+                if method == "item/started":
+                    self.live_active = True
+                    turn_id = params.get("turnId")
+                    if isinstance(turn_id, str) and turn_id:
+                        self.live_turn = turn_id
+                ident = item.get("id") or f"live-{len(self.live_order)}"
+                if ident not in self.live_items:
+                    self.live_order.append(ident)
+                self.live_items[ident] = dict(item)
+                self.live_revision += 1
+        elif method in {
+            "item/agentMessage/delta",
+            "item/plan/delta",
+            "item/reasoning/summaryTextDelta",
+            "item/commandExecution/outputDelta",
+        }:
+            self.live_active = True
+            turn_id = params.get("turnId")
+            if isinstance(turn_id, str) and turn_id:
+                self.live_turn = turn_id
+            ident = params.get("itemId") or params.get("id") or f"live-{len(self.live_order)}"
+            if ident not in self.live_items:
+                kind = {
+                    "item/agentMessage/delta": "agentMessage",
+                    "item/plan/delta": "plan",
+                    "item/reasoning/summaryTextDelta": "reasoning",
+                    "item/commandExecution/outputDelta": "commandExecution",
+                }[method]
+                self.live_order.append(ident)
+                self.live_items[ident] = {"id": ident, "type": kind}
+            item = self.live_items[ident]
+            delta = params.get("delta")
+            if not isinstance(delta, str):
+                delta = params.get("text") if isinstance(params.get("text"), str) else ""
+            if method == "item/reasoning/summaryTextDelta":
+                item["summaryText"] = (item.get("summaryText") or "") + delta
+            elif method == "item/commandExecution/outputDelta":
+                item["aggregatedOutput"] = (item.get("aggregatedOutput") or "") + delta
+            else:
+                item["text"] = (item.get("text") or "") + delta
+            self.live_revision += 1
+        elif method == "turn/completed":
+            self.live_active = False
+            self.live_revision += 1
+            for key, prompt in list((self.pending or {}).items()):
+                turn = params.get("turn") or {}
+                if getattr(prompt, "turn", None) == turn.get("id"):
+                    del self.pending[key]
+            turn_id = (params.get("turn") or {}).get("id") or params.get("turnId")
+            if turn_id == self.live_turn:
+                self.live_turn = None
+        if method == "serverRequest/resolved":
+            if self.pending is not None:
+                self.pending.pop(params["requestId"], None)
+        elif "id" in message:
+            try:
+                prompt = codex_prompt(self, message)
+            except (ValueError, KeyError, TypeError):
+                return
+            if prompt:
+                prompt.turn = params.get("turnId")
+                self.pending[message["id"]] = prompt
+
+    def live_entries(self):
+        result = []
+        for ident in self.live_order:
+            result.extend(codex_display(self.live_items.get(ident, {})))
+        return result
+
+    async def watch(self, items):
+        async def subscribe():
+            state = await self.verify()
+            # The app-server may already have an active turn when Link
+            # attaches. There may be no new turn/started event for this
+            # watcher, so initialize the live view from the thread status.
+            self.live_active = state in ("running", "waiting")
+            self.pending = items
+            info = (await self.rpc("thread/resume", threadId=self.ident, excludeTurns=True))[
+                "thread"
+            ]
+            check_project(self.grant, info["cwd"])
+            if info["id"] != self.ident:
+                raise ValueError("unexpected session")
+            self.ready.set()
+
+        await asyncio.wait_for(subscribe(), 12)
+        # Do not leave Requests with a dead client when the daemon closes its
+        # socket. The reader is also the liveness signal for this long-lived
+        # watcher. Requests will remove the client and establish a fresh one.
+        await self._reader_done.wait()
+        raise ConnectionError("Codex App Server connection closed")
+
+    @property
+    def closed(self):
+        return self._reader_done.is_set()
+
+    async def read(self, state):
+        page = await self.rpc(
+            "thread/turns/list",
+            threadId=self.ident,
+            limit=12,
+            sortDirection="desc",
+            itemsView="summary",
+        )
+        entries = []
+        for turn in reversed(page["data"]):
+            for item in turn.get("items", []):
+                entries.extend(codex_display(item))
+        if self.live_active:
+            entries.extend(self.live_entries())
+        if state == "idle" and page["data"] and page["data"][0].get("status") == "failed":
+            state = "failed"
+        return state, entries
+
+    async def send(self, state, text, key, check, model=None, effort=None):
+        # Never steer a turn already in progress. Keep the IDE's own approval policy.
+        if model is not None:
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/#-]{0,191}", model):
+                raise ValueError("invalid model")
+            choices = {item["id"] for item in (await self.models())["models"]}
+            if choices and model not in choices:
+                raise ValueError("model unavailable")
+        if effort is not None and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,31}", effort):
+            raise ValueError("invalid reasoning effort")
+        if state in ("running", "waiting") and (model is not None or effort is not None):
+            raise ValueError("wait for the current turn before changing model")
+        params = dict(
+            threadId=self.ident, input=[{"type": "text", "text": text}], clientUserMessageId=key
+        )
+        if state in ("running", "waiting"):
+            check()
+            await self.rpc("thread/queue/add", **params)
+            return "queued"
+        info = (await self.rpc("thread/resume", threadId=self.ident, excludeTurns=True))["thread"]
+        check_project(self.grant, info["cwd"])
+        if info["id"] != self.ident:
+            raise ValueError("unexpected session")
+        check()
+        if info["status"]["type"] == "active":
+            await self.rpc("thread/queue/add", **params)
+            return "queued"
+        if model is not None:
+            params["model"] = model
+        if effort is not None:
+            params["effort"] = effort
+        await self.rpc("turn/start", **params)
+        return "accepted"

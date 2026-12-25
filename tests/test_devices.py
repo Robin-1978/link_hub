@@ -275,7 +275,9 @@ async def test_messaging_scoped_refresh_and_idempotent_replay(site):
             with pytest.raises(asyncio.TimeoutError):
                 await asyncio.wait_for(channel.read(), 0.65)
             await post(owner, "send", name="bot", to="east/robin", text="welcome")
-            assert (await asyncio.wait_for(channel.read(), 2))["method"] == "sync.changed"
+            signal = await asyncio.wait_for(channel.read(), 2)
+            assert signal["method"] == "sync.changed"
+            assert signal["params"]["changes"]["east/robin"]["peers"] == ["east/bot"]
             assert (await call(channel, "message.send", **msg, name="other"))["error"][
                 "code"
             ] == -32602
@@ -431,7 +433,9 @@ async def test_device_receives_receipt_only_changes(site):
             assert initial["entries"][0]["event"]["delivery"] == "queued"
             seq, _ = node.store.pending("tablet")
             node.store.ack(seq, True)
-            assert (await asyncio.wait_for(channel.read(), 2))["method"] == "sync.changed"
+            signal = await asyncio.wait_for(channel.read(), 2)
+            assert signal["method"] == "sync.changed"
+            assert signal["params"]["changes"]["east/robin"]["peers"] == ["tablet/bot"]
             delta = (await call(channel, "message.sync", peer=peer, after=initial["cursor"]))[
                 "result"
             ]

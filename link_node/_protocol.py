@@ -224,3 +224,8 @@ class TaskCreate(Model):
 class AdminAction(Model):
     operation: Literal['identity', 'local', 'request', 'decision', 'contact', 'task', 'collaboration', 'device-revoke', 'invite-node', 'attachments-clear']
     data: dict
+
+
+class SyncChanged(Model):
+    changes: dict = None
+    admin: bool = None

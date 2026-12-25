@@ -475,6 +475,26 @@ class Store:
             "SELECT coalesce(max(revision),0) FROM device_changes WHERE owner=?", (owner,)
         ).fetchone()[0]
 
+    def device_changed_peers(self, owner, after=0):
+        """Return conversations touched after a device cursor.
+
+        The device notification stream uses this small projection so clients
+        can refresh only affected conversations. The event body remains the
+        source of truth and no message text is included in the notification.
+        """
+        rows = self.db.execute(
+            """SELECT e.body FROM device_changes d JOIN events e ON e.seq=d.event_seq
+               WHERE d.owner=? AND d.revision>? ORDER BY d.revision""",
+            (owner, after),
+        ).fetchall()
+        peers = set()
+        for row in rows:
+            event = Event.model_validate_json(row["body"])
+            peer = event.sender if owner == event.to else event.to
+            if peer in self.cfg.agents[owner.split("/", 1)[1]].contacts:
+                peers.add(peer)
+        return sorted(peers)
+
     def device_changes(self, owner, conversation, limit, after=None):
         return self._events(owner, 0, None, None, limit, conversation, sync=True, after=after)
 

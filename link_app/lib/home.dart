@@ -26,6 +26,7 @@ class Home extends StatefulWidget {
 class _HomeState extends State<Home> with WidgetsBindingObserver {
   final workspace = Workspace();
   int tab = 0;
+  String? deskNode;
   static const titles = ['工作台', '会话', '节点'];
 
   @override
@@ -137,9 +138,19 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     builder: (context, _) {
       final sessions = workspace.sessions;
       final empty = sessions.isEmpty;
-      final inbox = empty ? null : Inbox(sessions);
-      final workCount = inbox?.pending ?? 0;
-      final chatCount = inbox?.unread.length ?? 0;
+      final selected = deskNode != null &&
+          sessions.any((s) => s.address == deskNode)
+          ? deskNode
+          : null;
+      final deskSessions = selected == null
+          ? sessions
+          : sessions.where((s) => s.address == selected).toList();
+      final allInbox = empty ? null : Inbox(sessions);
+      final inbox = empty
+          ? null
+          : Inbox(selected == null ? sessions : deskSessions);
+      final workCount = allInbox?.pending ?? 0;
+      final chatCount = allInbox?.unread.length ?? 0;
       return Scaffold(
         appBar: AppBar(
           title: Row(
@@ -191,7 +202,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                           ),
                         ),
                       ] else if (tab == 0)
-                        ..._desk(sessions, inbox)
+                        ..._desk(deskSessions, inbox, sessions)
                       else if (tab == 1)
                         ..._chats(sessions)
                       else ...[
@@ -249,23 +260,74 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     },
   );
 
-  List<Widget> _desk(List<NodeSession> sessions, [Inbox? current]) {
+  List<Widget> _desk(
+    List<NodeSession> sessions, [Inbox? current, List<NodeSession>? allSessions]
+  ) {
     final inbox = current ?? Inbox(sessions);
+    final all = allSessions ?? sessions;
     List<Widget> tiles(List<Activity> items) => [
       for (final (s, p, e) in items.take(10)) _Activity(s, p, e),
     ];
 
     final agents = sessions.expand(agentCards).toList();
+    final needsAction =
+        inbox.pending > 0 || inbox.attention.isNotEmpty;
     return [
+      if (all.length > 1)
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                const Padding(
+                  padding: EdgeInsets.only(right: 2),
+                  child: Text(
+                    '节点',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+                ChoiceChip(
+                  label: const Text('全部'),
+                  selected: sessions.length == all.length,
+                  onSelected: (_) => setState(() => deskNode = null),
+                ),
+                for (final node in all)
+                  ChoiceChip(
+                    label: Text(node.label),
+                    selected: sessions.any((s) => s.address == node.address),
+                    onSelected: (_) => setState(() => deskNode = node.address),
+                  ),
+              ],
+            ),
+          ),
+        ),
       _DeskSummary(
         nodes: sessions.length,
         online: sessions.where((s) => s.online).length,
         agents: agents.length,
-        attention: inbox.pending,
+        attention: inbox.pending + inbox.attention.length,
       ),
+      if (needsAction) const Section('需要处理'),
       for (final (s, route) in inbox.collaborations)
         CollaborationCard(s, route),
       for (final (s, share) in inbox.requests) _ProjectRequestCard(s, share),
+      for (final s in inbox.approvals)
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.person_add_alt, color: teal),
+            title: Text('${s.pairing["peer"]} 请求建立联系'),
+            subtitle: Text('${s.label} · 查看申请'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => openAdmin(context, s),
+          ),
+        ),
+      if (inbox.attention.isNotEmpty) ...[
+        const Section('需要核对'),
+        ...tiles(inbox.attention),
+      ],
       if (agents.isNotEmpty) ...[
         const Section('Agent'),
         ...agents,
@@ -279,16 +341,6 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         const StatusBanner(
           '离线节点仅显示上次同步的消息。重新连接后会自动增量同步。',
           icon: Icons.cloud_off_outlined,
-        ),
-      for (final s in inbox.approvals)
-        Card(
-          child: ListTile(
-            leading: const Icon(Icons.person_add_alt, color: teal),
-            title: Text('${s.pairing["peer"]} 请求建立联系'),
-            subtitle: Text('${s.label} · 查看申请'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => openAdmin(context, s),
-          ),
         ),
       if (inbox.attention.isNotEmpty || inbox.unread.isNotEmpty)
         Row(
@@ -306,10 +358,6 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             ),
           ],
         ),
-      if (inbox.attention.isNotEmpty) ...[
-        const Section('需要核对'),
-        ...tiles(inbox.attention),
-      ],
       if (inbox.unread.isNotEmpty) ...[
         const Section('未读动态'),
         ...tiles(inbox.unread),

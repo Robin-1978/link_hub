@@ -14,7 +14,7 @@ const _invalid = LinkError('节点返回的报文无效');
 
 abstract interface class Channel {
   Future<Json> call(String method, [Json params = const {}]);
-  Stream<void> get changes;
+  Stream<Json> get changes;
   Future<LinkError> get closed;
   void close();
 }
@@ -49,13 +49,13 @@ class LinkChannel implements Channel {
   final WebSocket? _ws;
   Socket? _bridge;
   SecureSocket? _tls;
-  final _changes = StreamController<void>.broadcast();
+  final _changes = StreamController<Json>.broadcast();
   final _closed = Completer<LinkError>();
   final _calls = <String, Completer<Json>>{};
   int _serial = 0;
 
   @override
-  Stream<void> get changes => _changes.stream;
+  Stream<Json> get changes => _changes.stream;
   @override
   Future<LinkError> get closed => _closed.future;
 
@@ -230,7 +230,8 @@ class LinkChannel implements Channel {
         final packet = jsonDecode(utf8.decode(_bytes.takeBytes())) as Json;
         if (packet['jsonrpc'] != Wire.version) throw _invalid;
         if (packet['method'] == Wire.syncChanged && !packet.containsKey('id')) {
-          _changes.add(null);
+          final params = packet['params'];
+          _changes.add(params is Json ? params : const <String, dynamic>{});
           continue;
         }
         final id = packet['id'];

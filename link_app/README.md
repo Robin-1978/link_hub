@@ -61,7 +61,7 @@ App 直接向 `api.github.com` 查询[公开的正式版本](https://github.com/
 
 - 每个绑定使用独立的 P-256 自签名设备证书和随机路由令牌。提交绑定申请前写入 `flutter_secure_storage`，不保存一次性绑定码。设备证书有效期为一年，到期后需要重新绑定。
 - [传输层](lib/channel.dart)通过 WSS 接入 Hub，再使用 TLS 1.3 和 `link.device.v1` 协商端到端通道。Dart TLS 通过一次性 IPv4 回环套接字对接 WebSocket，回环只传输 TLS 密文。先校验固定指纹和证书有效期，再发送绑定或业务内容。
-- [会话](lib/session.dart)先订阅后同步，收到 `sync.changed` 时刷新快照和近期记录。断线后退避重连，间隔最长 30 秒，证书不符时停止。待核对提交单独保留在本次运行的内存中。发送结果未知时可手动沿用原 `clientRequestId` 重试。重启后先核对记录，再决定是否重新发送。
+- [会话](lib/session.dart)先订阅后同步，收到带范围的 `sync.changed` 时只刷新受影响联系人，身份或权限变化再刷新快照。断线后退避重连，间隔最长 30 秒，证书不符时停止。待核对提交单独保留在本次运行的内存中。发送结果未知时可手动沿用原 `clientRequestId` 重试。重启后先核对记录，再决定是否重新发送。
 - [协议常量](lib/wire.dart)由仓库根目录的 `python scripts/generate_protocol.py` 生成。修改协议时同步更新 Python 和 Dart 绑定。
 
 ## 开发与验证

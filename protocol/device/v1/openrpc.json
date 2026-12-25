@@ -468,10 +468,35 @@
     },
     {
       "name": "sync.changed",
-      "summary": "节点通知订阅者重新拉取快照和记录。",
+      "summary": "节点通知订阅者刷新变化的身份、联系人或开发状态。",
       "x-direction": "node-to-device",
       "paramStructure": "by-name",
-      "params": []
+      "params": [
+        {
+          "name": "changes",
+          "required": false,
+          "schema": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["revision", "peers"],
+              "properties": {
+                "revision": {"type": "integer", "minimum": 0},
+                "peers": {
+                  "type": "array",
+                  "items": {"$ref": "../../common/v1/types.json#/definitions/Address"}
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "admin",
+          "required": false,
+          "schema": {"type": "boolean"}
+        }
+      ]
     }
   ],
   "components": {

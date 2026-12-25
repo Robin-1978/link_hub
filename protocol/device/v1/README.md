@@ -162,8 +162,10 @@ sequenceDiagram
 **刷新与恢复**　先订阅，再读取会话。节点发出以下通知时，重新获取快照和当前会话。通知不包含正文，可以合并。已有事件也会更新投递状态，不能只拉取新事件。重连后重新订阅，重新读取可见会话和进行中的任务。
 
 ```json
-{"jsonrpc":"2.0","method":"sync.changed","params":{}}
+{"jsonrpc":"2.0","method":"sync.changed","params":{"changes":{"east/robin":{"revision":42,"peers":["west/bot"]}},"admin":false}}
 ```
+
+`changes` 按完整身份地址列出受影响的消息联系人。设备只重新读取列出的联系人，身份、联系人或开发权限变化时会先读取快照。`admin=true` 表示管理员状态发生变化，设备应刷新管理快照。空参数表示无法确定范围，设备需要执行完整同步。
 
 | 返回值 | 客户端应对 |
 |---|---|

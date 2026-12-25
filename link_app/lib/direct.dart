@@ -21,27 +21,27 @@ class AutoChannel implements Channel {
 
   final Future<Channel> Function(Channel, String) _connect;
   Channel? _relay, _peer;
-  final _changes = StreamController<void>.broadcast();
+  final _changes = StreamController<Json>.broadcast();
   final _closed = Completer<LinkError>();
   Timer? _retry;
   String? _mode;
   bool _probing = false;
   bool get direct => _peer != null;
   @override
-  Stream<void> get changes => _changes.stream;
+  Stream<Json> get changes => _changes.stream;
   @override
   Future<LinkError> get closed => _closed.future;
 
   void _watch(Channel path) {
-    path.changes.listen((_) {
-      if (!_closed.isCompleted && path == (_peer ?? _relay)) _changes.add(null);
+    path.changes.listen((hint) {
+      if (!_closed.isCompleted && path == (_peer ?? _relay)) _changes.add(hint);
     });
     path.closed.then((error) {
       if (_closed.isCompleted) return;
       if (_peer == path) {
         _peer = null;
         if (_relay != null) {
-          _changes.add(null);
+          _changes.add(const <String, dynamic>{});
           _schedule();
         }
       } else if (_relay == path) {
@@ -107,7 +107,7 @@ class AutoChannel implements Channel {
       _peer = candidate;
       _watch(candidate);
       candidate = null;
-      _changes.add(null);
+      _changes.add(const <String, dynamic>{});
     } catch (_) {
       // ICE blocked, unsupported client or rejected certificate. Never allow
       // this optional path to interrupt an already authenticated relay.

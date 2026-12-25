@@ -43,7 +43,7 @@ Json ticket() {
 }
 
 class FakeNode implements Channel {
-  final changed = StreamController<void>.broadcast();
+  final changed = StreamController<Json>.broadcast();
   final done = Completer<LinkError>();
   final writes = <Json>[];
   final methods = <String>[];
@@ -58,7 +58,7 @@ class FakeNode implements Channel {
   int revision = 1;
   List<Json> developmentMessages = const [];
   @override
-  Stream<void> get changes => changed.stream;
+  Stream<Json> get changes => changed.stream;
   @override
   Future<LinkError> get closed => done.future;
   @override
@@ -514,7 +514,7 @@ void main() {
       fake.developmentMessages = [
         {'role': 'assistant', 'text': '新的 Codex 输出'},
       ];
-      fake.changed.add(null);
+      fake.changed.add(const {});
       await tester.pump(const Duration(milliseconds: 200));
       await tester.pumpAndSettle();
       expect(find.text('新的 Codex 输出'), findsOneWidget);
@@ -560,7 +560,7 @@ void main() {
     fake.developmentMessages = [
       {'role': 'assistant', 'text': '第一段输出'},
     ];
-    fake.changed.add(null);
+    fake.changed.add(const {});
     await tester.pumpAndSettle();
     expect(find.text('执行中'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
@@ -998,7 +998,7 @@ void main() {
       ));
       fake.writable = false;
       fake.revision++;
-      fake.changed.add(null);
+      fake.changed.add(const {});
       await Future<void>.delayed(Duration.zero);
       expect(session.history[peer]!.events.last['text'], '追问 2');
       expect(session.history[peer]!.events.first['eventId'], 'old');

@@ -19,7 +19,7 @@ from ._protocol import (
     DevelopmentReply,
     DevelopmentSend,
 )
-from .project_adapters import PROVIDERS
+from .project_adapters import PROVIDERS, queued_summaries
 
 log = logging.getLogger(__name__)
 
@@ -67,6 +67,21 @@ def progress(state, entries):
         result["messages"].append(part)
     result["messages"].reverse()
     return result
+
+
+def unavailable_reason(error):
+    """Translate a local adapter failure into an actionable phone message."""
+    if isinstance(error, asyncio.TimeoutError):
+        return "原生客户端响应超时，请检查电脑上的登录状态"
+    if isinstance(error, FileNotFoundError):
+        return "原生客户端未安装，或可执行文件路径无效"
+    if isinstance(error, WebSocketException):
+        return "原生客户端连接已断开，请检查客户端是否仍在运行"
+    if isinstance(error, ValueError):
+        return "原生客户端拒绝了请求，或当前登录状态不可用"
+    if isinstance(error, OSError):
+        return "无法启动原生客户端，请检查本机配置"
+    return "原生客户端暂时不可用，请在电脑上检查登录状态"
 
 
 async def materialize_attachments(node, device, grant, attachments):
@@ -173,6 +188,7 @@ async def dispatch(node, device, query):
             result = progress(state, entries)
             if queued:
                 result["queued"] = len(queued)
+                result["queue"] = [{"text": text} for text in queued_summaries(queued)]
             check()
             if prompt := node.requests.get(share):
                 result.update(state="waiting", prompt=prompt.data)
@@ -231,5 +247,10 @@ async def dispatch(node, device, query):
         if reply:
             return {"state": "unknown"}
         if send:
-            return {"state": "unknown" if attempted else "offline"}
-        return progress("offline", [])
+            result = {"state": "unknown" if attempted else "offline"}
+            if not attempted:
+                result["reason"] = unavailable_reason(error)
+            return result
+        result = progress("offline", [])
+        result["reason"] = unavailable_reason(error)
+        return result

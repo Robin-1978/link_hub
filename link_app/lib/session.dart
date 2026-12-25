@@ -256,6 +256,7 @@ class NodeSession extends ChangeNotifier {
   bool _syncing = false;
   Future<void>? _syncFuture;
   bool _changed = false;
+  Json? _changeHint;
   int _attempt = 0;
 
   Future<void> restore(Map<String, String> records) async {
@@ -360,8 +361,9 @@ class NodeSession extends ChangeNotifier {
       channel.closed.then((error) {
         if (_channel == channel) _disconnect(error);
       });
-      channel.changes.listen((_) {
+      channel.changes.listen((hint) {
         if (_channel == channel) {
+          _recordChangeHint(hint);
           changeSignal++;
           _changed = true;
           _notify();
@@ -390,12 +392,51 @@ class NodeSession extends ChangeNotifier {
   LinkError _problem(Object e) =>
       e is LinkError ? e : const LinkError('连接或同步失败，请检查设备授权');
 
+  void _recordChangeHint(Json hint) {
+    // An empty notification is the safe full-refresh form. Newer Nodes send
+    // per-identity peer hints, which can be merged while a sync is in flight.
+    if (hint.isEmpty ||
+        (hint['changes'] is! Json && hint['admin'] is! bool)) {
+      _changeHint = const <String, dynamic>{};
+      return;
+    }
+    final prior = _changeHint;
+    if (prior == null || prior.isEmpty) {
+      _changeHint = hint;
+      return;
+    }
+    final merged = <String, dynamic>{
+      'admin': prior['admin'] == true || hint['admin'] == true,
+      'changes': <String, dynamic>{
+        ...((prior['changes'] as Json?) ?? const {}),
+        ...((hint['changes'] as Json?) ?? const {}),
+      },
+    };
+    final changes = merged['changes'] as Json;
+    for (final entry in (hint['changes'] as Json? ?? const {}).entries) {
+      final old = (prior['changes'] as Json?)?[entry.key];
+      final next = entry.value;
+      if (old is Json && next is Json) {
+        changes[entry.key] = {
+          ...old,
+          ...next,
+          'peers': <dynamic>{
+            ...((old['peers'] as List?) ?? const []),
+            ...((next['peers'] as List?) ?? const []),
+          }.toList(),
+        };
+      }
+    }
+    _changeHint = merged;
+  }
+
   void _disconnect(LinkError error) {
     if (_disposed) return;
     final channel = _channel;
     _channel = null;
     channel?.close();
     online = connecting = _syncing = _changed = false;
+    _changeHint = null;
     status = error.message;
     _retry?.cancel();
     if (error.retry && !device.pending) {
@@ -500,12 +541,15 @@ class NodeSession extends ChangeNotifier {
         final snapshotNeeded = !initial || _changed;
         initial = false;
         _changed = false;
+        final hint = _changeHint;
+        _changeHint = null;
+        final previousContacts = conversations.toSet();
         if (snapshotNeeded) {
           final snapshot = await channel.call(Wire.syncSnapshot);
           if (_channel != channel) return;
           _apply(snapshot);
         }
-        final targets = conversations;
+        final targets = _syncTargets(hint, previousContacts);
         final identity = address;
         final local = cache;
         final generation = _cacheGeneration;
@@ -587,6 +631,24 @@ class NodeSession extends ChangeNotifier {
     } finally {
       if (_channel == channel) _syncing = false;
     }
+  }
+
+  List<String> _syncTargets(Json? hint, Set<String> previousContacts) {
+    final all = conversations;
+    if (hint == null || hint.isEmpty) return all;
+    if (hint['admin'] == true) return all;
+    final changed = hint['changes'];
+    if (changed is! Json) return all;
+    // A changed contact list requires a complete pass after the snapshot.
+    if (previousContacts.length != all.length ||
+        !previousContacts.containsAll(all)) {
+      return all;
+    }
+    final entry = changed[address];
+    if (entry is! Json) return const [];
+    final peers = entry['peers'];
+    if (peers is! List) return all;
+    return peers.whereType<String>().where(all.contains).toList();
   }
 
   Future<void> older(String peer) async {

@@ -151,7 +151,9 @@ class DeviceCache {
     final row = <String, dynamic>{
       'share': share,
       'state': page['state'],
+      if (page['reason'] is String) 'reason': page['reason'],
       if (page['queued'] is int) 'queued': page['queued'],
+      if (page['queue'] is List) 'queue': page['queue'],
       'changedAt': _now().millisecondsSinceEpoch ~/ 1000,
       'messages': messages,
     };
@@ -208,7 +210,9 @@ class DeviceCache {
           developments[share] = {
             'share': share,
             'state': row['state'],
+            if (row['reason'] is String) 'reason': row['reason'],
             if (row['queued'] is int) 'queued': row['queued'],
+            if (row['queue'] is List) 'queue': row['queue'],
             'changedAt': row['changedAt'],
             'messages': messages,
           };
