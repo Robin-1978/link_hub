@@ -26,7 +26,6 @@ class Home extends StatefulWidget {
 class _HomeState extends State<Home> with WidgetsBindingObserver {
   final workspace = Workspace();
   int tab = 0;
-  String? deskNode;
   static const titles = ['工作台', '会话', '节点'];
 
   @override
@@ -138,19 +137,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     builder: (context, _) {
       final sessions = workspace.sessions;
       final empty = sessions.isEmpty;
-      final selected = deskNode != null &&
-          sessions.any((s) => s.address == deskNode)
-          ? deskNode
-          : null;
-      final deskSessions = selected == null
-          ? sessions
-          : sessions.where((s) => s.address == selected).toList();
-      final allInbox = empty ? null : Inbox(sessions);
-      final inbox = empty
-          ? null
-          : Inbox(selected == null ? sessions : deskSessions);
-      final workCount = allInbox?.pending ?? 0;
-      final chatCount = allInbox?.unread.length ?? 0;
+      final inbox = empty ? null : Inbox(sessions);
+      final workCount = inbox?.pending ?? 0;
+      final chatCount = inbox?.unread.length ?? 0;
       return Scaffold(
         appBar: AppBar(
           title: Row(
@@ -202,7 +191,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                           ),
                         ),
                       ] else if (tab == 0)
-                        ..._desk(deskSessions, inbox, sessions)
+                        ..._desk(sessions, inbox)
                       else if (tab == 1)
                         ..._chats(sessions)
                       else ...[
@@ -260,50 +249,15 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     },
   );
 
-  List<Widget> _desk(
-    List<NodeSession> sessions, [Inbox? current, List<NodeSession>? allSessions]
-  ) {
+  List<Widget> _desk(List<NodeSession> sessions, [Inbox? current]) {
     final inbox = current ?? Inbox(sessions);
-    final all = allSessions ?? sessions;
     List<Widget> tiles(List<Activity> items) => [
       for (final (s, p, e) in items.take(10)) _Activity(s, p, e),
     ];
 
     final agents = sessions.expand(agentCards).toList();
-    final needsAction =
-        inbox.pending > 0 || inbox.attention.isNotEmpty;
+    final needsAction = inbox.pending > 0 || inbox.attention.isNotEmpty;
     return [
-      if (all.length > 1)
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
-            child: Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                const Padding(
-                  padding: EdgeInsets.only(right: 2),
-                  child: Text(
-                    '节点',
-                    style: TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                ),
-                ChoiceChip(
-                  label: const Text('全部'),
-                  selected: sessions.length == all.length,
-                  onSelected: (_) => setState(() => deskNode = null),
-                ),
-                for (final node in all)
-                  ChoiceChip(
-                    label: Text(node.label),
-                    selected: sessions.any((s) => s.address == node.address),
-                    onSelected: (_) => setState(() => deskNode = node.address),
-                  ),
-              ],
-            ),
-          ),
-        ),
       _DeskSummary(
         nodes: sessions.length,
         online: sessions.where((s) => s.online).length,

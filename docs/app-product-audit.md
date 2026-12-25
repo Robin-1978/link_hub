@@ -1,6 +1,6 @@
 # Link App 产品审查
 
-审查日期为 2026-12-25，基线为 App 0.0.21、Node 0.17.0。审查依据包括 Flutter 页面源码、已有 Android 预览图、设备互通测试和 Node 的模块边界。
+审查日期为 2026-12-25，基线为 App 0.0.22、Node 0.17.0。审查依据包括 Flutter 页面源码、已有 Android 预览图、设备互通测试和 Node 的模块边界。
 
 ## 结论
 
@@ -54,7 +54,7 @@ Link App 的一级导航保持三项最合适。
 
 “全部已读”只处理消息已读状态，按钮文案应明确为“全部标记已读”。审批、权限确认和阻塞项要继续保留在“需要用户处理”，不能被这个按钮隐藏。
 
-多节点时应在工作台顶部提供节点筛选。只有一个节点时隐藏筛选器，避免增加首次使用的操作。
+工作台不放节点筛选器，直接展示所有节点的汇总和待处理项。需要查看某个节点时进入节点页或会话页，避免在默认首页增加技术筛选。
 
 ### 会话列表
 
@@ -190,5 +190,5 @@ Node 本身已经是可长期运行的守护进程。仓库现在提供 `deploy/
 - Node 适配器已拆为 `project_adapters.py`、`codex_adapter.py` 和 `opencode_adapter.py`
 - Linux 和 Windows Node 服务安装入口已经加入 `deploy/`
 - `/ssd/ssd-cache/per-mobile/flutter/bin/flutter analyze` 通过，`flutter test` 通过，41 个 Flutter 测试全部通过
-- 使用 `/ssd/ssd-cache/per-mobile/jdk-17.0.15+6` 构建 Android ARM64 Debug 和签名 Release。Release 通过 zipalign、单签名和 ARM64 校验，版本为 App 0.0.21，SHA-256 由构建脚本输出
+- 使用 `/ssd/ssd-cache/per-mobile/jdk-17.0.15+6` 构建 Android ARM64 Debug 和签名 Release。Release 通过 zipalign、单签名和 ARM64 校验，版本为 App 0.0.22，SHA-256 由构建脚本输出
 - 当前工作区包含协议、同步、开发页和部署入口的实现变更，已提交并推送到 origin/main
