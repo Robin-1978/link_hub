@@ -603,107 +603,96 @@ class _DevelopmentState extends State<DevelopmentPage>
               child: Column(
                 children: [
                   Container(
-                    margin: const EdgeInsets.fromLTRB(14, 8, 14, 6),
-                    padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+                    margin: const EdgeInsets.fromLTRB(14, 4, 14, 4),
+                    padding: const EdgeInsets.fromLTRB(12, 6, 8, 6),
                     decoration: BoxDecoration(
                       color: Colors.white,
-                      borderRadius: BorderRadius.circular(18),
+                      borderRadius: BorderRadius.circular(14),
                       border: Border.all(color: const Color(0xffe1eaed)),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Color(0x100c3540),
-                          blurRadius: 14,
-                          offset: Offset(0, 5),
-                        ),
-                      ],
                     ),
-                    child: Column(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
-                        Row(
-                          children: [
-                            Container(
-                              width: 38,
-                              height: 38,
-                              decoration: BoxDecoration(
-                                color: teal.withValues(alpha: .1),
-                                borderRadius: BorderRadius.circular(13),
-                              ),
-                              child: const Icon(
-                                Icons.smart_toy_outlined,
-                                color: teal,
-                              ),
+                        Container(
+                          width: 30,
+                          height: 30,
+                          decoration: BoxDecoration(
+                            color: teal.withValues(alpha: .1),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: const Icon(
+                            Icons.smart_toy_outlined,
+                            color: teal,
+                            size: 19,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            '$agent · ${node.label}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
                             ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                '$agent · ${node.label}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                ),
+                          ),
+                        ),
+                        Tooltip(
+                          message: selectedModel == null
+                              ? '沿用会话模型'
+                              : '本次使用 $chosenModelLabel',
+                          child: TextButton.icon(
+                            onPressed: available && !loadingModels
+                                ? chooseModel
+                                : null,
+                            style: TextButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                                vertical: 2,
                               ),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                             ),
-                            Tooltip(
-                              message: selectedModel == null
-                                  ? '沿用会话模型'
-                                  : '本次使用 $chosenModelLabel',
-                              child: TextButton.icon(
-                                onPressed: available && !loadingModels
-                                    ? chooseModel
-                                    : null,
-                                style: TextButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                    vertical: 6,
+                            icon: loadingModels
+                                ? const SizedBox(
+                                    width: 14,
+                                    height: 14,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Icon(Icons.tune_rounded, size: 15),
+                            label: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 78,
                                   ),
-                                  minimumSize: Size.zero,
-                                  tapTargetSize:
-                                      MaterialTapTargetSize.shrinkWrap,
+                                  child: Text(
+                                    selectedModel == null
+                                        ? '会话模型'
+                                        : chosenModelLabel,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 12),
+                                  ),
                                 ),
-                                icon: loadingModels
-                                    ? const SizedBox(
-                                        width: 14,
-                                        height: 14,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                        ),
-                                      )
-                                    : const Icon(Icons.tune_rounded, size: 16),
-                                label: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    ConstrainedBox(
-                                      constraints: const BoxConstraints(
-                                        maxWidth: 82,
-                                      ),
-                                      child: Text(
-                                        selectedModel == null
-                                            ? '会话模型'
-                                            : chosenModelLabel,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                    const Icon(
-                                      Icons.expand_more_rounded,
-                                      size: 15,
-                                    ),
-                                  ],
-                                ),
-                              ),
+                                const Icon(Icons.expand_more_rounded, size: 14),
+                              ],
                             ),
-                            const SizedBox(width: 4),
-                            BadgeText(
-                              status,
-                              color:
-                                  state == 'offline' ||
-                                      !available ||
-                                      state == 'waiting'
-                                  ? amber
-                                  : teal,
-                            ),
-                          ],
+                          ),
+                        ),
+                        const SizedBox(width: 2),
+                        BadgeText(
+                          status,
+                          color:
+                              state == 'offline' ||
+                                  !available ||
+                                  state == 'waiting'
+                              ? amber
+                              : teal,
                         ),
                       ],
                     ),
