@@ -11,3 +11,7 @@ polling flicker of the previous implementation.
 
 The encrypted local development cache also ignores a stale native prefix, so a
 temporary reconnect cannot duplicate or shorten the displayed progress.
+
+The Node Codex watcher also restores its live state when it attaches to an
+already-running turn. Current command, reasoning and assistant items are
+therefore visible immediately after a reconnect or model lookup.
