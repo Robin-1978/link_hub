@@ -46,6 +46,7 @@ class _DevelopmentState extends State<DevelopmentPage>
       foreground = true,
       loadingModels = false;
   int revision = 0;
+  int refreshToken = 0;
   int nodeRevision = -1;
 
   @override
@@ -66,6 +67,7 @@ class _DevelopmentState extends State<DevelopmentPage>
     node.removeListener(changed);
     WidgetsBinding.instance.removeObserver(this);
     timer?.cancel();
+    refreshToken++;
     draft.dispose();
     super.dispose();
   }
@@ -104,14 +106,20 @@ class _DevelopmentState extends State<DevelopmentPage>
     setState(() {});
   }
 
-  Future<void> refresh() async {
-    if (reading || sending || !visible || !node.online || !foreground) return;
+  Future<void> refresh({bool force = false}) async {
+    if ((reading && !force) ||
+        sending ||
+        !visible ||
+        !node.online ||
+        !foreground) {
+      return;
+    }
     timer?.cancel();
+    final token = ++refreshToken;
     reading = true;
-    final ticket = revision;
     try {
       final reply = await node.project(share);
-      if (!mounted || !visible || ticket != revision) return;
+      if (!mounted || !visible || token != refreshToken) return;
       final next = (reply['messages'] as List).cast<Json>();
       setState(() {
         state = reply['state'];
@@ -129,14 +137,16 @@ class _DevelopmentState extends State<DevelopmentPage>
       nodeRevision = node.revision;
       unawaited(node.cacheDevelopment(share, reply));
     } catch (_) {
-      if (mounted && ticket == revision) setState(() => state = 'offline');
+      if (mounted && token == refreshToken) setState(() => state = 'offline');
     } finally {
-      reading = false;
-      if (mounted && foreground && visible && node.online && !sending) {
-        timer = Timer(
-          Duration(seconds: state == 'running' || receipt != null ? 2 : 12),
-          refresh,
-        );
+      if (token == refreshToken) {
+        reading = false;
+        if (mounted && foreground && visible && node.online && !sending) {
+          timer = Timer(
+            Duration(seconds: state == 'running' || receipt != null ? 2 : 12),
+            refresh,
+          );
+        }
       }
     }
   }
@@ -149,6 +159,8 @@ class _DevelopmentState extends State<DevelopmentPage>
     setState(() {
       sending = true;
       revision++;
+      refreshToken++;
+      reading = false;
     });
     timer?.cancel();
     try {
@@ -318,7 +330,7 @@ class _DevelopmentState extends State<DevelopmentPage>
           title: Text(widget.share['title'], overflow: TextOverflow.ellipsis),
           actions: [
             IconButton(
-              onPressed: available ? refresh : null,
+              onPressed: available ? () => refresh(force: true) : null,
               icon: const Icon(Icons.refresh_rounded),
               tooltip: '刷新进度',
             ),
