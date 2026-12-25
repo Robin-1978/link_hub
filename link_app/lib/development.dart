@@ -45,6 +45,7 @@ class _DevelopmentState extends State<DevelopmentPage>
       sending = false,
       foreground = true,
       loadingModels = false;
+  bool manualRefreshing = false;
   int revision = 0;
   int refreshToken = 0;
   int nodeRevision = -1;
@@ -82,6 +83,10 @@ class _DevelopmentState extends State<DevelopmentPage>
 
   void changed() {
     if (!mounted) return;
+    final beforeVisible = visible;
+    final beforeOnline = node.online;
+    final beforeState = state;
+    final beforePrompt = prompt?['id'];
     if (node.pendingPrompt(share) != prompt?['id']) prompt = null;
     final changed = node.revision != nodeRevision;
     if (changed) nodeRevision = node.revision;
@@ -104,7 +109,23 @@ class _DevelopmentState extends State<DevelopmentPage>
       // Do not wait for the slower all-conversations cache synchronization.
       unawaited(refresh());
     }
-    setState(() {});
+    if (beforeVisible != visible ||
+        beforeOnline != node.online ||
+        beforeState != state ||
+        beforePrompt != prompt?['id']) {
+      setState(() {});
+    }
+  }
+
+  bool _sameEntries(List<Json> a, List<Json> b) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i]['role'] != b[i]['role'] || a[i]['text'] != b[i]['text']) {
+        return false;
+      }
+    }
+    return true;
   }
 
   Future<void> refresh({bool force = false}) async {
@@ -113,6 +134,9 @@ class _DevelopmentState extends State<DevelopmentPage>
     }
     timer?.cancel();
     final token = ++refreshToken;
+    if (force && mounted) {
+      setState(() => manualRefreshing = true);
+    }
     reading = true;
     try {
       // A hard refresh must be able to recover the project list itself. The
@@ -121,37 +145,55 @@ class _DevelopmentState extends State<DevelopmentPage>
       if (force || !node.online || !visible) await node.refresh();
       if (!mounted || token != refreshToken) return;
       if (!node.online || !visible) {
-        setState(() => state = 'offline');
+        if (state != 'offline') setState(() => state = 'offline');
         return;
       }
       final reply = await node.project(share);
       if (!mounted || !visible || token != refreshToken) return;
       final next = (reply['messages'] as List).cast<Json>();
-      setState(() {
-        state = reply['state'];
-        prompt = reply['prompt'];
-        if (prompt?['id'] != node.pendingPrompt(share)) prompt = null;
-        if (state != 'offline') {
-          if (next.isNotEmpty &&
-              next.last['role'] == 'assistant' &&
-              (entries.isEmpty || entries.last["text"] != next.last['text'])) {
-            receipt = null;
+      final nextState = reply['state'] as String? ?? 'offline';
+      final candidatePrompt = reply['prompt'] as Json?;
+      final nextPrompt = candidatePrompt?['id'] == node.pendingPrompt(share)
+          ? candidatePrompt
+          : null;
+      final stateChanged = state != nextState;
+      final entriesChanged = !_sameEntries(entries, next);
+      final promptChanged = prompt?['id'] != nextPrompt?['id'];
+      // Background reads should never briefly render a loading state. The
+      // event signal already tells the user that new output arrived.
+      reading = false;
+      if (stateChanged || entriesChanged || promptChanged) {
+        setState(() {
+          state = nextState;
+          prompt = nextPrompt;
+          if (nextState != 'offline') {
+            if (next.isNotEmpty &&
+                next.last['role'] == 'assistant' &&
+                (entries.isEmpty ||
+                    entries.last["text"] != next.last['text'])) {
+              receipt = null;
+            }
+            entries = next;
           }
-          entries = next;
-        }
-      });
+        });
+      }
       nodeRevision = node.revision;
       unawaited(node.cacheDevelopment(share, reply));
     } catch (_) {
-      if (mounted && token == refreshToken) setState(() => state = 'offline');
+      if (mounted && token == refreshToken && state != 'offline') {
+        setState(() => state = 'offline');
+      }
     } finally {
       if (token == refreshToken) {
         reading = false;
+        if (force && mounted) {
+          setState(() => manualRefreshing = false);
+        }
         if (mounted && foreground && visible && node.online && !sending) {
-          timer = Timer(
-            Duration(seconds: state == 'running' || receipt != null ? 2 : 12),
-            refresh,
-          );
+          final fallback = state == 'running' || receipt != null
+              ? const Duration(seconds: 30)
+              : const Duration(seconds: 60);
+          timer = Timer(fallback, refresh);
         }
       }
     }
@@ -319,7 +361,7 @@ class _DevelopmentState extends State<DevelopmentPage>
     final available = node.canSend && visible;
     final status = !visible
         ? '已停止分享'
-        : reading || node.connecting
+        : node.connecting
         ? '正在同步'
         : !node.online
         ? '电脑离线'
@@ -339,7 +381,7 @@ class _DevelopmentState extends State<DevelopmentPage>
           actions: [
             IconButton(
               onPressed: node.connecting ? null : () => refresh(force: true),
-              icon: reading || node.connecting
+              icon: manualRefreshing || node.connecting
                   ? const SizedBox.square(
                       dimension: 18,
                       child: CircularProgressIndicator(strokeWidth: 2),

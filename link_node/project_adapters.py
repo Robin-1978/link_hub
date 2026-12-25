@@ -448,11 +448,11 @@ class Codex:
             if not isinstance(delta, str):
                 delta = params.get("text") if isinstance(params.get("text"), str) else ""
             if method == "item/reasoning/summaryTextDelta":
-                item["summaryText"] = item.get("summaryText", "") + delta
+                item["summaryText"] = (item.get("summaryText") or "") + delta
             elif method == "item/commandExecution/outputDelta":
-                item["aggregatedOutput"] = item.get("aggregatedOutput", "") + delta
+                item["aggregatedOutput"] = (item.get("aggregatedOutput") or "") + delta
             else:
-                item["text"] = item.get("text", "") + delta
+                item["text"] = (item.get("text") or "") + delta
             self.live_revision += 1
         elif method == "turn/completed":
             self.live_active = False

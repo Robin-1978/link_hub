@@ -286,7 +286,7 @@ async def test_codex_live_events_are_readable_and_versioned():
             method="item/started",
             params={
                 "threadId": "native",
-                "item": {"id": "item", "type": "agentMessage", "text": ""},
+                "item": {"id": "item", "type": "agentMessage", "text": None},
             },
         )
     )
