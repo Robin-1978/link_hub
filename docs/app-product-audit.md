@@ -189,5 +189,6 @@ Node 本身已经是可长期运行的守护进程。仓库现在提供 `deploy/
 - `.venv/bin/pytest -q tests/test_devices.py tests/test_projects.py` 通过，34 passed
 - Node 适配器已拆为 `project_adapters.py`、`codex_adapter.py` 和 `opencode_adapter.py`
 - Linux 和 Windows Node 服务安装入口已经加入 `deploy/`
-- 当前审查机没有 Flutter SDK，无法在本机重新执行 `flutter analyze` 和 Android 构建。仓库已有的 Flutter 测试日志显示 App 单元测试通过
+- `/ssd/ssd-cache/per-mobile/flutter/bin/flutter analyze` 通过，`flutter test` 通过，41 个 Flutter 测试全部通过
+- 使用 `/ssd/ssd-cache/per-mobile/jdk-17.0.15+6` 构建 Android ARM64 Debug 和签名 Release。Release 通过 zipalign、单签名和 ARM64 校验，版本为现有 App 0.0.20，SHA-256 由构建脚本输出
 - 当前工作区包含协议、同步、开发页和部署入口的实现变更，尚未提交或推送版本
