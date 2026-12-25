@@ -995,6 +995,41 @@ class _DevelopmentState extends State<DevelopmentPage>
                             Row(
                               crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
+                                if (canStop) ...[
+                                  Tooltip(
+                                    message: queued > 0
+                                        ? '停止当前，继续队列'
+                                        : '停止当前运行',
+                                    child: IconButton(
+                                      onPressed: interrupting || sending
+                                          ? null
+                                          : interrupt,
+                                      style: IconButton.styleFrom(
+                                        foregroundColor: amber,
+                                        backgroundColor: amber.withValues(
+                                          alpha: .1,
+                                        ),
+                                        side: BorderSide(
+                                          color: amber.withValues(alpha: .5),
+                                        ),
+                                      ),
+                                      icon: interrupting
+                                          ? const SizedBox.square(
+                                              dimension: 16,
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 2,
+                                              ),
+                                            )
+                                          : Icon(
+                                              queued > 0
+                                                  ? Icons.skip_next_rounded
+                                                  : Icons.stop_circle_outlined,
+                                              size: 18,
+                                            ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                ],
                                 Expanded(
                                   child: TextField(
                                     controller: draft,
@@ -1034,42 +1069,7 @@ class _DevelopmentState extends State<DevelopmentPage>
                                         )
                                       : const Icon(Icons.attach_file_rounded),
                                 ),
-                                if (canStop) ...[
-                                  const SizedBox(width: 2),
-                                  Tooltip(
-                                    message: queued > 0
-                                        ? '停止当前，继续队列'
-                                        : '停止当前运行',
-                                    child: IconButton(
-                                      onPressed: interrupting || sending
-                                          ? null
-                                          : interrupt,
-                                      style: IconButton.styleFrom(
-                                        foregroundColor: amber,
-                                        backgroundColor: amber.withValues(
-                                          alpha: .1,
-                                        ),
-                                        side: BorderSide(
-                                          color: amber.withValues(alpha: .5),
-                                        ),
-                                      ),
-                                      icon: interrupting
-                                          ? const SizedBox.square(
-                                              dimension: 16,
-                                              child: CircularProgressIndicator(
-                                                strokeWidth: 2,
-                                              ),
-                                            )
-                                          : Icon(
-                                              queued > 0
-                                                  ? Icons.skip_next_rounded
-                                                  : Icons.stop_circle_outlined,
-                                              size: 18,
-                                            ),
-                                    ),
-                                  ),
-                                ],
-                                const SizedBox(width: 2),
+                                const SizedBox(width: 8),
                                 Tooltip(
                                   message: uncertain != null
                                       ? '重试'
