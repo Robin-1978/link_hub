@@ -1,10 +1,12 @@
 import json
+import hashlib
 import subprocess
 import sys
 import time
 
 import pytest
 
+from link_node import attachment_store
 from link_node.__main__ import Node
 from link_node.config import Agent, Config, Hub, Runner, initialize
 from link_node.events import Event
@@ -112,6 +114,52 @@ def test_room_message_retry_does_not_repeat_fanout(local):
         assert len(local.read(user)["events"]) == 1
     with pytest.raises(ValueError, match="conflicting"):
         local.send("lab/one", "#team", "edited", "message", clientRequestId="room-1")
+
+
+def test_attachments_are_chunked_bound_and_hash_checked(local):
+    data = b"hello attachment"
+    metadata = {
+        "id": "att-1",
+        "name": "hello.txt",
+        "mime": "text/plain",
+        "size": len(data),
+        "sha256": hashlib.sha256(data).hexdigest(),
+    }
+    with pytest.raises(ValueError, match="offset"):
+        local.attachments.stage("lab/one", metadata, 1, data[:1])
+    local.attachments.stage("lab/one", metadata, 0, data[:5])
+    local.attachments.stage("lab/one", metadata, 5, data[5:], complete=True)
+    sent = local.send("lab/one", "lab/two", "see attached", "message", attachments=[metadata])
+    row = local.attachments.row("lab/one", metadata["id"])
+    assert row["recipient"] == "lab/two" and row["event_id"] == sent["eventId"]
+    chunk = local.attachments.read_for_peer("lab", metadata["id"], 0, 5)
+    assert chunk["data"] == data[:5] and chunk["nextOffset"] == 5
+    assert local.attachments.read_for_peer("lab", metadata["id"], 5, 64)["data"] == data[5:]
+    with pytest.raises(ValueError, match="authorized"):
+        local.attachments.read_for_peer("other", metadata["id"])
+
+
+def test_attachment_quota_evicts_oldest_blob(local, monkeypatch):
+    monkeypatch.setattr(attachment_store, "MAX_STORAGE", 6)
+    def metadata(ident, value):
+        return {
+            "id": ident,
+            "name": f"{ident}.txt",
+            "mime": "text/plain",
+            "size": 3,
+            "sha256": hashlib.sha256(value).hexdigest(),
+        }
+    first = metadata("quota-1", b"one")
+    second = metadata("quota-2", b"two")
+    third = metadata("quota-3", b"six")
+    local.attachments.stage("lab/one", first, 0, b"one", complete=True)
+    local.attachments.stage("lab/one", second, 0, b"two", complete=True)
+    with local.db:
+        local.db.execute("UPDATE attachments SET accessed=1 WHERE id=?", (first["id"],))
+        local.db.execute("UPDATE attachments SET accessed=2 WHERE id=?", (second["id"],))
+    local.attachments.stage("lab/one", third, 0, b"six", complete=True)
+    assert local.attachments.row("lab/one", first["id"])["state"] == "evicted"
+    assert local.attachments.stats()["bytes"] == 6
 
 
 def test_denied_task_rolls_back_outbox(local):

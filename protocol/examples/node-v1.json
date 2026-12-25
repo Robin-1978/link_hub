@@ -7,12 +7,18 @@
       "nonce": "0123456789abcdef0123456789abcdef",
       "response": false
     },
-    "hello": {"version": "1.0", "extension": "linkhub.case.v1"},
+    "hello": {
+      "version": "1.0",
+      "extension": "linkhub.case.v1"
+    },
     "signal": {
       "jsonrpc": "2.0",
       "method": "link.direct.v1",
       "id": "0123456789abcdef0123456789abcdef",
-      "params": {"type": "offer", "sdp": "v=0\r\n..."}
+      "params": {
+        "type": "offer",
+        "sdp": "v=0\r\n..."
+      }
     }
   },
   "exchanges": [
@@ -40,7 +46,9 @@
               }
             ]
           },
-          "configuration": {"returnImmediately": true}
+          "configuration": {
+            "returnImmediately": true
+          }
         }
       },
       "response": {
@@ -50,7 +58,15 @@
           "message": {
             "messageId": "ack-m-1",
             "role": "ROLE_AGENT",
-            "parts": [{"data": {"schema": "linkhub.case.v1", "received": "m-1", "recipient": "west/bot"}}]
+            "parts": [
+              {
+                "data": {
+                  "schema": "linkhub.case.v1",
+                  "received": "m-1",
+                  "recipient": "west/bot"
+                }
+              }
+            ]
           }
         }
       }
@@ -82,7 +98,9 @@
               }
             ]
           },
-          "configuration": {"returnImmediately": true}
+          "configuration": {
+            "returnImmediately": true
+          }
         }
       },
       "response": {
@@ -92,9 +110,44 @@
           "task": {
             "id": "t-2",
             "contextId": "thread-2",
-            "status": {"state": "TASK_STATE_SUBMITTED"},
-            "metadata": {"schema": "linkhub.case.v1", "received": "t-2", "recipient": "west/bot"}
+            "status": {
+              "state": "TASK_STATE_SUBMITTED"
+            },
+            "metadata": {
+              "schema": "linkhub.case.v1",
+              "received": "t-2",
+              "recipient": "west/bot"
+            }
           }
+        }
+      }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": "att-read",
+        "method": "attachment.read",
+        "params": {
+          "id": "att-1",
+          "offset": 0,
+          "limit": 3
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": "att-read",
+        "result": {
+          "attachment": {
+            "id": "att-1",
+            "name": "hello.txt",
+            "mime": "text/plain",
+            "size": 3,
+            "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+          },
+          "offset": 0,
+          "nextOffset": 3,
+          "complete": true,
+          "data": "YWJj"
         }
       }
     }
@@ -103,7 +156,10 @@
     {
       "jsonrpc": "2.0",
       "id": "x4",
-      "error": {"code": -32602, "message": "invalid or unauthorized event"}
+      "error": {
+        "code": -32602,
+        "message": "invalid or unauthorized event"
+      }
     }
   ]
 }

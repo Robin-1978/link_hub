@@ -1,7 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
 
 import 'cache.dart';
 import 'channel.dart';
@@ -58,6 +62,7 @@ class NodeSession extends ChangeNotifier {
   String get actor => _selected ?? device.endpoint.owner;
   String get address => '$label/$actor';
   Json? admin;
+  Json get attachmentStats => admin?['attachments'] as Json? ?? const {};
   bool get personal => actor == device.endpoint.owner;
   List<Json> get projects =>
       (admin?['development'] as List?)?.cast<Json>() ?? const [];
@@ -264,6 +269,7 @@ class NodeSession extends ChangeNotifier {
     local.days = days;
     if (clear || days == 0) {
       await local.clear();
+      await trimAttachmentFiles(clear: true);
       if (clear) _drafts.clear();
       if (!online) history.clear();
     } else {
@@ -276,10 +282,33 @@ class NodeSession extends ChangeNotifier {
     final local = cache;
     if (local == null) return;
     await local.trim();
+    await trimAttachmentFiles();
     for (final chat in local.chats.values.where((c) => c.actor == address)) {
       history[chat.peer] = History(chat.messages, chat.before);
     }
     _notify();
+  }
+
+  Future<void> trimAttachmentFiles({bool clear = false}) async {
+    late final Directory documents;
+    try {
+      documents = await getApplicationDocumentsDirectory();
+    } catch (_) {
+      // Flutter unit tests and unsupported hosts do not register path_provider.
+      return;
+    }
+    final directory = Directory('${documents.path}/attachments');
+    if (!await directory.exists()) return;
+    final keepDays = cache?.days ?? 30;
+    final cutoff = DateTime.now().subtract(Duration(days: keepDays));
+    await for (final entity in directory.list()) {
+      if (entity is! File || entity.path.endsWith('.part')) continue;
+      if (clear ||
+          keepDays == 0 ||
+          (await entity.stat()).modified.isBefore(cutoff)) {
+        await entity.delete().catchError((_) => entity);
+      }
+    }
   }
 
   bool seen(String peer, Json event) =>
@@ -590,6 +619,107 @@ class NodeSession extends ChangeNotifier {
   Future<Json> readCase(String caseId, int cursor) =>
       _read(Wire.caseGet, {'caseId': caseId, 'cursor': cursor});
 
+  Future<Json> uploadAttachment(File file, {String? mime}) async {
+    final channel = _channel;
+    if (channel == null || !canSend) throw const LinkError('节点离线或当前设备只读');
+    final bytes = await file.readAsBytes();
+    if (bytes.isEmpty || bytes.length > 32 * 1024 * 1024) {
+      throw const LinkError('附件大小需要在 1 字节至 32 MiB 之间');
+    }
+    final name = file.uri.pathSegments.last;
+    final metadata = <String, dynamic>{
+      // AttachmentId uses a filename-safe alphabet that excludes '_' and '-'.
+      'id': sha256
+          .convert(utf8.encode(randomToken()))
+          .toString()
+          .substring(0, 32),
+      'name': name,
+      'mime': mime ?? _attachmentMime(name),
+      'size': bytes.length,
+      'sha256': sha256.convert(bytes).toString(),
+    };
+    var offset = 0;
+    while (offset < bytes.length) {
+      final end = min(offset + 48 * 1024, bytes.length);
+      final result = await channel.call(Wire.attachmentPut, {
+        ...metadata,
+        'offset': offset,
+        'data': base64Encode(bytes.sublist(offset, end)),
+        'complete': end == bytes.length,
+      });
+      if (result['nextOffset'] != end) {
+        throw const LinkError('附件上传偏移未推进');
+      }
+      offset = end;
+    }
+    if (_channel != channel) throw const LinkError('连接已更换，请重试附件上传');
+    return metadata;
+  }
+
+  Future<File> downloadAttachment(Json attachment) async {
+    final channel = _channel;
+    if (channel == null || !online) throw const LinkError('节点离线');
+    final documents = await getApplicationDocumentsDirectory();
+    final directory = Directory('${documents.path}/attachments');
+    await directory.create(recursive: true);
+    final id = attachment['id'] as String;
+    final name = attachment['name'] as String;
+    final destination = File('${directory.path}/$id-$name');
+    final part = File('${destination.path}.part');
+    var offset = 0;
+    final bytes = <int>[];
+    try {
+      while (true) {
+        final chunk = await channel.call(Wire.attachmentRead, {
+          'id': id,
+          'offset': offset,
+          'limit': 48 * 1024,
+        });
+        if (chunk['attachment'] is! Json ||
+            !_sameAttachment(chunk['attachment'] as Json, attachment) ||
+            chunk['offset'] != offset) {
+          throw const LinkError('附件元数据或偏移无效');
+        }
+        final data = base64Decode(chunk['data'] as String);
+        if (chunk['nextOffset'] != offset + data.length) {
+          throw const LinkError('附件下载偏移未推进');
+        }
+        bytes.addAll(data);
+        offset += data.length;
+        if (chunk['complete'] == true) break;
+      }
+      if (bytes.length != attachment['size'] ||
+          sha256.convert(bytes).toString() != attachment['sha256']) {
+        throw const LinkError('附件校验失败，文件已丢弃');
+      }
+      await part.writeAsBytes(bytes, flush: true);
+      await part.rename(destination.path);
+      return destination;
+    } catch (_) {
+      await part.delete().catchError((_) => part);
+      rethrow;
+    }
+  }
+
+  static bool _sameAttachment(Json a, Json b) =>
+      a['id'] == b['id'] &&
+      a['name'] == b['name'] &&
+      a['mime'] == b['mime'] &&
+      a['size'] == b['size'] &&
+      a['sha256'] == b['sha256'];
+
+  static String _attachmentMime(String name) {
+    final lower = name.toLowerCase();
+    if (lower.endsWith('.png')) return 'image/png';
+    if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+    if (lower.endsWith('.gif')) return 'image/gif';
+    if (lower.endsWith('.webp')) return 'image/webp';
+    if (lower.endsWith('.txt')) return 'text/plain';
+    if (lower.endsWith('.pdf')) return 'application/pdf';
+    if (lower.endsWith('.json')) return 'application/json';
+    return 'application/octet-stream';
+  }
+
   Future<Json> _read(String method, Json params, {bool project = false}) async {
     final channel = _channel;
     final identity = address;
@@ -610,6 +740,7 @@ class NodeSession extends ChangeNotifier {
     String? capability,
     String? threadId,
     Json? reply,
+    List<Json>? attachments,
   }) async {
     if (_outstanding.containsKey(peer)) throw const LinkError('请先核对上次提交的结果');
     if (text.trim().isEmpty || text.runes.length > Wire.textLimit) {
@@ -624,6 +755,7 @@ class NodeSession extends ChangeNotifier {
       'to': peer,
       'text': text,
       'clientRequestId': 'app-${randomToken()}',
+      'attachments': ?attachments,
       'capability': ?capability,
       if (reply == null) 'threadId': ?threadId,
       if (reply != null) ...{

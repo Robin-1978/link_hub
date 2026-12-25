@@ -1,6 +1,6 @@
 {
   "openrpc": "1.3.2",
-  "info": {"title": "Link device API", "version": "1.6.0"},
+  "info": {"title": "Link device API", "version": "1.7.0"},
   "x-profile": "link.device.v1",
   "x-envelopes": {"$ref": "../../common/v1/rpc.json#/definitions"},
   "x-additionalParams": false,
@@ -340,9 +340,43 @@
           "name": "capability",
           "required": false,
           "schema": {"type": "null"}
+        },
+        {
+          "name": "attachments",
+          "required": false,
+          "schema": {"type": "array", "maxItems": 8, "items": {"$ref": "../../common/v1/types.json#/definitions/Attachment"}}
         }
       ],
       "result": {"name": "submission", "schema": {"$ref": "schemas/results.json#/definitions/Message"}},
+      "errors": [{"$ref": "#/components/errors/InvalidParams"}, {"$ref": "#/components/errors/ReadOnly"}]
+    },
+    {
+      "name": "attachment.put",
+      "summary": "分片上传一个附件到本机节点。完成后才可以附加到消息。",
+      "paramStructure": "by-name",
+      "params": [
+        {"name": "id", "required": true, "schema": {"$ref": "../../common/v1/types.json#/definitions/AttachmentId"}},
+        {"name": "name", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 255}},
+        {"name": "mime", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 127}},
+        {"name": "size", "required": true, "schema": {"type": "integer", "minimum": 1, "maximum": 33554432}},
+        {"name": "sha256", "required": true, "schema": {"type": "string", "pattern": "^[a-f0-9]{64}$"}},
+        {"name": "offset", "required": true, "schema": {"type": "integer", "minimum": 0, "maximum": 33554432}},
+        {"name": "data", "required": true, "schema": {"type": "string", "maxLength": 90000}},
+        {"name": "complete", "required": false, "schema": {"type": "boolean", "default": false}}
+      ],
+      "result": {"name": "upload", "schema": {"type": "object", "additionalProperties": false, "required": ["attachment", "nextOffset", "complete"], "properties": {"attachment": {"$ref": "../../common/v1/types.json#/definitions/Attachment"}, "nextOffset": {"type": "integer", "minimum": 0}, "complete": {"type": "boolean"}}}},
+      "errors": [{"$ref": "#/components/errors/InvalidParams"}, {"$ref": "#/components/errors/ReadOnly"}]
+    },
+    {
+      "name": "attachment.read",
+      "summary": "按偏移读取已授权附件的一个分片。",
+      "paramStructure": "by-name",
+      "params": [
+        {"name": "id", "required": true, "schema": {"$ref": "../../common/v1/types.json#/definitions/AttachmentId"}},
+        {"name": "offset", "required": false, "schema": {"type": "integer", "minimum": 0, "maximum": 33554432, "default": 0}},
+        {"name": "limit", "required": false, "schema": {"type": "integer", "minimum": 1, "maximum": 65536, "default": 49152}}
+      ],
+      "result": {"name": "chunk", "schema": {"type": "object", "additionalProperties": false, "required": ["attachment", "offset", "nextOffset", "complete", "data"], "properties": {"attachment": {"$ref": "../../common/v1/types.json#/definitions/Attachment"}, "offset": {"type": "integer", "minimum": 0}, "nextOffset": {"type": "integer", "minimum": 0}, "complete": {"type": "boolean"}, "data": {"type": "string", "maxLength": 90000}}}},
       "errors": [{"$ref": "#/components/errors/InvalidParams"}, {"$ref": "#/components/errors/ReadOnly"}]
     },
     {
@@ -390,6 +424,11 @@
           "name": "replyTo",
           "required": false,
           "schema": {"anyOf": [{"$ref": "../../common/v1/types.json#/definitions/ID"}, {"type": "null"}]}
+        },
+        {
+          "name": "attachments",
+          "required": false,
+          "schema": {"type": "array", "maxItems": 8, "items": {"$ref": "../../common/v1/types.json#/definitions/Attachment"}}
         }
       ],
       "result": {"name": "submission", "schema": {"$ref": "schemas/results.json#/definitions/Task"}},
@@ -405,7 +444,7 @@
           "required": true,
           "schema": {
             "type": "string",
-            "enum": ["identity", "local", "request", "decision", "contact", "task", "collaboration", "device-revoke", "invite-node"]
+            "enum": ["identity", "local", "request", "decision", "contact", "task", "collaboration", "device-revoke", "invite-node", "attachments-clear"]
           }
         },
         {"name": "data", "required": true, "schema": {"type": "object"}}

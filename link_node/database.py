@@ -61,6 +61,14 @@ def open_database(path):
             id TEXT PRIMARY KEY, owner TEXT NOT NULL, request TEXT NOT NULL,
             version INTEGER DEFAULT 1, status TEXT DEFAULT 'ready',
             claim TEXT, checkpoint TEXT DEFAULT '', automatic INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS attachments(
+            id TEXT PRIMARY KEY, owner TEXT NOT NULL, sender TEXT NOT NULL,
+            recipient TEXT, name TEXT NOT NULL, mime TEXT NOT NULL,
+            size INTEGER NOT NULL, sha256 TEXT NOT NULL, path TEXT NOT NULL,
+            state TEXT NOT NULL, event_id TEXT, created INTEGER NOT NULL,
+            accessed INTEGER NOT NULL DEFAULT 0);
+        CREATE INDEX IF NOT EXISTS attachment_owner ON attachments(owner,created);
+        CREATE INDEX IF NOT EXISTS attachment_recipient ON attachments(recipient,state);
         -- Per-user invalidations live only as long as this process. On reconnect,
         -- clients fetch a new snapshot, including changes to existing rows.
         CREATE TEMP TABLE revisions(owner TEXT PRIMARY KEY, revision INTEGER NOT NULL);
@@ -149,6 +157,9 @@ def open_database(path):
             db.execute("ALTER TABLE events ADD COLUMN chat TEXT")
         if "collaboration" not in {row["name"] for row in db.execute("PRAGMA table_info(tasks)")}:
             db.execute("ALTER TABLE tasks ADD COLUMN collaboration TEXT")
+        if "accessed" not in {row["name"] for row in db.execute("PRAGMA table_info(attachments)")}:
+            db.execute("ALTER TABLE attachments ADD COLUMN accessed INTEGER NOT NULL DEFAULT 0")
+            db.execute("UPDATE attachments SET accessed=created WHERE accessed=0")
         db.execute("CREATE INDEX IF NOT EXISTS collaboration_tasks ON tasks(collaboration,status)")
         db.execute("""CREATE INDEX IF NOT EXISTS chat_queue ON events(owner,seq)
                       WHERE chat='ready'""")

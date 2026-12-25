@@ -13,6 +13,8 @@ FIELDS = {
     "maxLength": "max_length",
     "minimum": "ge",
     "maximum": "le",
+    "minItems": "min_length",
+    "maxItems": "max_length",
 }
 
 
@@ -34,6 +36,14 @@ def annotation(schema):
         return f"Literal[{schema['const']!r}]"
     if schema.keys() == {"type", "enum"}:
         return "Literal[" + ", ".join(map(repr, schema["enum"])) + "]"
+    if schema.get("type") == "array":
+        allowed = FIELDS.keys() | {"type", "items", "default"}
+        extra = schema.keys() - allowed
+        if extra:
+            raise ValueError(f"unsupported array constraints: {extra}")
+        return f"list[{annotation(schema['items'])}]"
+    if schema.get("type") == "object":
+        return "dict"
     if extra := schema.keys() - FIELDS.keys() - {"type", "default"}:
         raise ValueError(f"unsupported parameter constraints: {extra}")
     base = TYPES[schema["type"]]
@@ -71,9 +81,13 @@ def bindings():
     yield f"HELLO_VERSION = {frames['Hello']['properties']['version']['const']!r}"
     for name, value in node["x-alpn"].items():
         yield f"{constant(name)}_ALPN = {value!r}"
+    emitted_methods = set()
     for doc in (node, device):
         for method in doc["methods"]:
-            yield f"{constant(method['name'])} = {method['name']!r}"
+            name = constant(method["name"])
+            if name not in emitted_methods:
+                yield f"{name} = {method['name']!r}"
+                emitted_methods.add(name)
         for name, value in doc["components"]["errors"].items():
             yield f"{constant(name)} = {value!r}"
     yield "TASK_STATES = {"

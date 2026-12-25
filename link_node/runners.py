@@ -219,7 +219,16 @@ async def reply_to_chat(node, runner, item):
                 invoke(
                     runner,
                     session.work,
-                    {"chat": {"from": event.sender, "to": event.to, "text": event.text}},
+                    {
+                        "chat": {
+                            "from": event.sender,
+                            "to": event.to,
+                            "text": event.text,
+                            "attachments": [
+                                attachment.model_dump() for attachment in (event.attachments or [])
+                            ],
+                        }
+                    },
                     servers=servers,
                     session=session,
                 ),

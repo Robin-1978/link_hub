@@ -75,6 +75,18 @@
           "properties": {"online": {"type": "boolean"}, "number": {"type": ["string", "null"]}, "sponsor": {"type": "boolean"}}
         },
         "pairing": {"type": "object", "not": {"required": ["code"]}},
+        "attachments": {
+          "type": "object", "additionalProperties": false,
+          "required": ["count", "bytes", "stagedBytes", "remoteCount", "evictedCount", "quota"],
+          "properties": {
+            "count": {"type": "integer", "minimum": 0},
+            "bytes": {"type": "integer", "minimum": 0},
+            "stagedBytes": {"type": "integer", "minimum": 0},
+            "remoteCount": {"type": "integer", "minimum": 0},
+            "evictedCount": {"type": "integer", "minimum": 0},
+            "quota": {"type": "integer", "minimum": 1}
+          }
+        },
         "devices": {"type": "array", "items": {
           "type": "object", "additionalProperties": false,
           "required": ["id", "owner", "writable", "admin", "created", "online"],

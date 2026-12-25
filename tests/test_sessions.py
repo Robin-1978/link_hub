@@ -1,6 +1,8 @@
 """Run a fresh adapter process per turn, with actual SQLite restarts and two wire endpoints."""
 
 import asyncio
+import base64
+import hashlib
 import json
 import sys
 import time
@@ -12,7 +14,7 @@ from link_node.config import Hub, Runner, initialize
 from link_node.events import Event
 from link_node.runners import worker
 from link_node.store import Store
-from link_node.transport import accept, request
+from link_node.transport import accept, accept_attachment, request
 
 A, B = "east/agent", "west/agent"
 
@@ -98,6 +100,36 @@ def transfer(src, dst):
         wire = request(event)
         assert "result" in accept(dst.store, src.cfg.nodeId, wire)
         src.store.ack(seq, True)
+
+
+async def test_remote_attachment_is_read_through_authenticated_peer(pair):
+    east, west = pair
+    data = b"peer attachment"
+    metadata = {
+        "id": "peer-att-1",
+        "name": "peer.txt",
+        "mime": "text/plain",
+        "size": len(data),
+        "sha256": hashlib.sha256(data).hexdigest(),
+    }
+    east.store.attachments.stage(A, metadata, 0, data, complete=True)
+    sent = east.operate(
+        "agent", "send_message", {"to": B, "text": "see this", "attachments": [metadata]}
+    )
+    transfer(east, west)
+
+    class Peer:
+        async def call(self, method, params):
+            packet = {"jsonrpc": "2.0", "id": "read", "method": method, "params": params}
+            response = accept_attachment(east.store, "west", packet)
+            assert "result" in response
+            return response["result"]
+
+    west.peer_calls["east"] = Peer()
+    result = await west.read_attachment(B, metadata["id"], 0, 64)
+    assert base64.b64decode(result["data"]) == data
+    assert result["attachment"] == metadata
+    assert west.store.read(B, caseId=None)["events"][0]["eventId"] == sent["eventId"]
 
 
 def restart(node):

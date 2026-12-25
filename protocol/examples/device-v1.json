@@ -14,43 +14,192 @@
   },
   "exchanges": [
     {
-      "request": {"jsonrpc": "2.0", "id": "folders", "method": "development.folders", "params": {"source": "b1"}},
-      "response": {"jsonrpc": "2.0", "id": "folders", "result": {"title": "ws", "parent": "w1", "items": [], "more": false}}
-    },
-    {
-      "request": {"jsonrpc": "2.0", "id": "list", "method": "development.list", "params": {"source": "b1", "project": "p1", "offset": 0, "refresh": false}},
-      "response": {"jsonrpc": "2.0", "id": "list", "result": {"items": [{"id": "n1", "title": "Network", "updatedAt": 1800000000}], "more": false}}
-    },
-    {
-      "request": {"jsonrpc": "2.0", "id": "open", "method": "development.open", "params": {"source": "b1", "project": "p1", "session": "n1"}},
-      "response": {"jsonrpc": "2.0", "id": "open", "result": {"state": "opened", "share": "s1"}}
-    },
-    {
-      "request": {"jsonrpc": "2.0", "id": "create", "method": "development.create", "params": {"source": "b1", "project": "p1", "text": "Run tests", "clientRequestId": "j1"}},
-      "response": {"jsonrpc": "2.0", "id": "create", "result": {"state": "opened", "share": "s2"}}
-    },
-    {
-      "request": {"jsonrpc": "2.0", "id": "d3", "method": "development.reply", "params": {"share": "s1", "prompt": "p1", "decision": "deny"}},
-      "response": {"jsonrpc": "2.0", "id": "d3", "result": {"state": "accepted"}}
-    },
-    {
-      "request": {"jsonrpc": "2.0", "id": "d1", "method": "development.read", "params": {"share": "s1"}},
-      "response": {"jsonrpc": "2.0", "id": "d1", "result": {"state": "idle", "messages": []}}
-    },
-    {
-      "request": {"jsonrpc": "2.0", "id": "models", "method": "development.models", "params": {"share": "s1"}},
-      "response": {"jsonrpc": "2.0", "id": "models", "result": {"models": [{"id": "openai/gpt-6.1", "title": "GPT-6.1"}], "current": "openai/gpt-6.1"}}
-    },
-    {
-      "request": {"jsonrpc": "2.0", "id": "d2", "method": "development.send", "params": {"share": "s1", "text": "Run tests", "clientRequestId": "a1"}},
-      "response": {"jsonrpc": "2.0", "id": "d2", "result": {"state": "accepted"}}
+      "request": {
+        "jsonrpc": "2.0",
+        "id": "folders",
+        "method": "development.folders",
+        "params": {
+          "source": "b1"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": "folders",
+        "result": {
+          "title": "ws",
+          "parent": "w1",
+          "items": [],
+          "more": false
+        }
+      }
     },
     {
       "request": {
-        "jsonrpc": "2.0", "id": "a1", "method": "admin.action",
-        "params": {"operation": "local", "data": {"name": "robin", "other": "bot"}}
+        "jsonrpc": "2.0",
+        "id": "list",
+        "method": "development.list",
+        "params": {
+          "source": "b1",
+          "project": "p1",
+          "offset": 0,
+          "refresh": false
+        }
       },
-      "response": {"jsonrpc": "2.0", "id": "a1", "result": {"ok": true}}
+      "response": {
+        "jsonrpc": "2.0",
+        "id": "list",
+        "result": {
+          "items": [
+            {
+              "id": "n1",
+              "title": "Network",
+              "updatedAt": 1800000000
+            }
+          ],
+          "more": false
+        }
+      }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": "open",
+        "method": "development.open",
+        "params": {
+          "source": "b1",
+          "project": "p1",
+          "session": "n1"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": "open",
+        "result": {
+          "state": "opened",
+          "share": "s1"
+        }
+      }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": "create",
+        "method": "development.create",
+        "params": {
+          "source": "b1",
+          "project": "p1",
+          "text": "Run tests",
+          "clientRequestId": "j1"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": "create",
+        "result": {
+          "state": "opened",
+          "share": "s2"
+        }
+      }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": "d3",
+        "method": "development.reply",
+        "params": {
+          "share": "s1",
+          "prompt": "p1",
+          "decision": "deny"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": "d3",
+        "result": {
+          "state": "accepted"
+        }
+      }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": "d1",
+        "method": "development.read",
+        "params": {
+          "share": "s1"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": "d1",
+        "result": {
+          "state": "idle",
+          "messages": []
+        }
+      }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": "models",
+        "method": "development.models",
+        "params": {
+          "share": "s1"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": "models",
+        "result": {
+          "models": [
+            {
+              "id": "openai/gpt-6.1",
+              "title": "GPT-6.1"
+            }
+          ],
+          "current": "openai/gpt-6.1"
+        }
+      }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": "d2",
+        "method": "development.send",
+        "params": {
+          "share": "s1",
+          "text": "Run tests",
+          "clientRequestId": "a1"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": "d2",
+        "result": {
+          "state": "accepted"
+        }
+      }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": "a1",
+        "method": "admin.action",
+        "params": {
+          "operation": "local",
+          "data": {
+            "name": "robin",
+            "other": "bot"
+          }
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": "a1",
+        "result": {
+          "ok": true
+        }
+      }
     },
     {
       "request": {
@@ -66,7 +215,10 @@
       "response": {
         "jsonrpc": "2.0",
         "id": "b1",
-        "result": {"approved": true, "id": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"}
+        "result": {
+          "approved": true,
+          "id": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+        }
       }
     },
     {
@@ -85,7 +237,14 @@
           "human": true,
           "runner": null,
           "automatic": false,
-          "peers": [{"address": "west/bot", "connected": true, "path": "relay", "allowedIncomingTasks": []}],
+          "peers": [
+            {
+              "address": "west/bot",
+              "connected": true,
+              "path": "relay",
+              "allowedIncomingTasks": []
+            }
+          ],
           "rooms": [],
           "writable": true
         }
@@ -107,7 +266,14 @@
           "human": true,
           "runner": null,
           "automatic": false,
-          "peers": [{"address": "west/bot", "connected": true, "path": "relay", "allowedIncomingTasks": []}],
+          "peers": [
+            {
+              "address": "west/bot",
+              "connected": true,
+              "path": "relay",
+              "allowedIncomingTasks": []
+            }
+          ],
           "rooms": [],
           "writable": true
         }
@@ -128,10 +294,83 @@
           "capturedAt": 1800000000,
           "platform": "linux",
           "cpuCount": 8,
-          "load": {"one": 0.12, "five": 0.18, "fifteen": 0.2},
-          "memory": {"totalBytes": 16000000000, "availableBytes": 8000000000, "usedPercent": 50.0},
-          "disk": {"totalBytes": 1000000000000, "freeBytes": 500000000000, "usedPercent": 50.0},
+          "load": {
+            "one": 0.12,
+            "five": 0.18,
+            "fifteen": 0.2
+          },
+          "memory": {
+            "totalBytes": 16000000000,
+            "availableBytes": 8000000000,
+            "usedPercent": 50.0
+          },
+          "disk": {
+            "totalBytes": 1000000000000,
+            "freeBytes": 500000000000,
+            "usedPercent": 50.0
+          },
           "uptimeSeconds": 3600
+        }
+      }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": "att-put",
+        "method": "attachment.put",
+        "params": {
+          "id": "att-1",
+          "name": "hello.txt",
+          "mime": "text/plain",
+          "size": 3,
+          "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+          "offset": 0,
+          "data": "YWJj",
+          "complete": true
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": "att-put",
+        "result": {
+          "attachment": {
+            "id": "att-1",
+            "name": "hello.txt",
+            "mime": "text/plain",
+            "size": 3,
+            "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+          },
+          "nextOffset": 3,
+          "complete": true
+        }
+      }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": "att-read",
+        "method": "attachment.read",
+        "params": {
+          "id": "att-1",
+          "offset": 0,
+          "limit": 3
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": "att-read",
+        "result": {
+          "attachment": {
+            "id": "att-1",
+            "name": "hello.txt",
+            "mime": "text/plain",
+            "size": 3,
+            "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+          },
+          "offset": 0,
+          "nextOffset": 3,
+          "complete": true,
+          "data": "YWJj"
         }
       }
     },
@@ -140,12 +379,23 @@
         "jsonrpc": "2.0",
         "id": "m1",
         "method": "message.send",
-        "params": {"to": "west/bot", "text": "请核对当前构建版本", "clientRequestId": "mobile-1"}
+        "params": {
+          "to": "west/bot",
+          "text": "请核对当前构建版本",
+          "clientRequestId": "mobile-1"
+        }
       },
       "response": {
         "jsonrpc": "2.0",
         "id": "m1",
-        "result": {"eventId": "m-1", "threadId": "thread-1", "caseId": null, "recipients": ["west/bot"]}
+        "result": {
+          "eventId": "m-1",
+          "threadId": "thread-1",
+          "caseId": null,
+          "recipients": [
+            "west/bot"
+          ]
+        }
       }
     },
     {
@@ -153,31 +403,91 @@
         "jsonrpc": "2.0",
         "id": "t1",
         "method": "task.create",
-        "params": {"to": "west/bot", "text": "请复核发布清单", "threadId": "thread-2", "capability": "review", "clientRequestId": "mobile-2"}
+        "params": {
+          "to": "west/bot",
+          "text": "请复核发布清单",
+          "threadId": "thread-2",
+          "capability": "review",
+          "clientRequestId": "mobile-2"
+        }
       },
       "response": {
         "jsonrpc": "2.0",
         "id": "t1",
-        "result": {"eventId": "t-2", "threadId": "thread-2", "caseId": "case-42", "recipients": ["west/bot"]}
+        "result": {
+          "eventId": "t-2",
+          "threadId": "thread-2",
+          "caseId": "case-42",
+          "recipients": [
+            "west/bot"
+          ]
+        }
       }
     },
     {
-      "request": {"jsonrpc": "2.0", "id": "delta", "method": "message.sync", "params": {"peer": "west/bot", "after": 43}},
-      "response": {"jsonrpc": "2.0", "id": "delta", "result": {"entries": [], "cursor": 43, "more": false, "nextBefore": null}}
+      "request": {
+        "jsonrpc": "2.0",
+        "id": "delta",
+        "method": "message.sync",
+        "params": {
+          "peer": "west/bot",
+          "after": 43
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": "delta",
+        "result": {
+          "entries": [],
+          "cursor": 43,
+          "more": false,
+          "nextBefore": null
+        }
+      }
     },
     {
-      "request": {"jsonrpc": "2.0", "id": "ice1", "method": "device.offer", "params": {"sdp": "v=0\r\n...offer...\r\n"}},
-      "response": {"jsonrpc": "2.0", "id": "ice1", "result": {"sdp": "v=0\r\n...answer...\r\n"}}
+      "request": {
+        "jsonrpc": "2.0",
+        "id": "ice1",
+        "method": "device.offer",
+        "params": {
+          "sdp": "v=0\r\n...offer...\r\n"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": "ice1",
+        "result": {
+          "sdp": "v=0\r\n...answer...\r\n"
+        }
+      }
     },
     {
-      "request": {"jsonrpc": "2.0", "id": "l1", "method": "thread.list", "params": {"peer": "west/bot"}},
+      "request": {
+        "jsonrpc": "2.0",
+        "id": "l1",
+        "method": "thread.list",
+        "params": {
+          "peer": "west/bot"
+        }
+      },
       "response": {
         "jsonrpc": "2.0",
         "id": "l1",
         "result": {
           "threads": [
-            {"threadId": "thread-2", "title": "请复核发布清单", "count": 1, "updatedAt": 1800000010},
-            {"threadId": "thread-1", "title": "请核对当前构建版本", "count": 1, "updatedAt": 1800000000}
+            {
+              "threadId": "thread-2",
+              "title": "请复核发布清单",
+              "count": 1,
+              "updatedAt": 1800000010
+            },
+            {
+              "threadId": "thread-1",
+              "title": "请核对当前构建版本",
+              "count": 1,
+              "updatedAt": 1800000000
+            }
           ],
           "nextBefore": null
         }
@@ -188,7 +498,10 @@
         "jsonrpc": "2.0",
         "id": "p1",
         "method": "message.list",
-        "params": {"peer": "west/bot", "limit": 2}
+        "params": {
+          "peer": "west/bot",
+          "limit": 2
+        }
       },
       "response": {
         "jsonrpc": "2.0",
@@ -228,7 +541,10 @@
         "jsonrpc": "2.0",
         "id": "c1",
         "method": "case.get",
-        "params": {"caseId": "case-42", "cursor": 0}
+        "params": {
+          "caseId": "case-42",
+          "cursor": 0
+        }
       },
       "response": {
         "jsonrpc": "2.0",
@@ -265,22 +581,34 @@
     {
       "jsonrpc": "2.0",
       "id": null,
-      "error": {"code": -32600, "message": "invalid request"}
+      "error": {
+        "code": -32600,
+        "message": "invalid request"
+      }
     },
     {
       "jsonrpc": "2.0",
       "id": "x1",
-      "error": {"code": -32601, "message": "method not found"}
+      "error": {
+        "code": -32601,
+        "message": "method not found"
+      }
     },
     {
       "jsonrpc": "2.0",
       "id": "x2",
-      "error": {"code": -32602, "message": "invalid parameters or policy"}
+      "error": {
+        "code": -32602,
+        "message": "invalid parameters or policy"
+      }
     },
     {
       "jsonrpc": "2.0",
       "id": "x3",
-      "error": {"code": -32003, "message": "read-only device"}
+      "error": {
+        "code": -32003,
+        "message": "read-only device"
+      }
     }
   ]
 }

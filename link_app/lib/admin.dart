@@ -7,6 +7,18 @@ import 'session.dart';
 import 'ui.dart';
 import 'wire.dart';
 
+String _storageBytes(Object? value) {
+  if (value is! num) return '—';
+  const units = ['B', 'KB', 'MB', 'GB'];
+  var amount = value.toDouble();
+  var index = 0;
+  while (amount >= 1024 && index < units.length - 1) {
+    amount /= 1024;
+    index++;
+  }
+  return '${amount.toStringAsFixed(index == 0 ? 0 : 1)} ${units[index]}';
+}
+
 void openAdmin(BuildContext context, NodeSession node) {
   Navigator.of(
     context,
@@ -366,6 +378,39 @@ class _AdminPageState extends State<AdminPage> {
                   for (final route in node.collaborations)
                     CollaborationCard(node, route),
                 ],
+                if (node.attachmentStats.isNotEmpty)
+                  Card(
+                    child: ListTile(
+                      leading: const Icon(
+                        Icons.attach_file_rounded,
+                        color: teal,
+                      ),
+                      title: const Text('附件存储'),
+                      subtitle: Text(
+                        '${node.attachmentStats['count'] ?? 0} 个记录 · '
+                        '${_storageBytes(node.attachmentStats['bytes'])} / '
+                        '${_storageBytes(node.attachmentStats['quota'])}'
+                        ' 已用'
+                        '${(node.attachmentStats['evictedCount'] ?? 0) == 0 ? '' : ' · 已淘汰 ${node.attachmentStats['evictedCount']} 个超额文件'}'
+                        '${(node.attachmentStats['remoteCount'] ?? 0) == 0 ? '' : ' · ${node.attachmentStats['remoteCount']} 个远端附件'}',
+                      ),
+                      trailing: TextButton(
+                        onPressed: ready
+                            ? () async {
+                                if (!await _confirm(
+                                  context,
+                                  '清理本地附件？',
+                                  '会删除这个 Node 保存的本地附件文件，聊天记录仍保留，但这些附件不能再次下载。远端附件记录不会删除。',
+                                )) {
+                                  return;
+                                }
+                                await perform('attachments-clear', {});
+                              }
+                            : null,
+                        child: const Text('清理'),
+                      ),
+                    ),
+                  ),
                 Card(
                   child: ListTile(
                     leading: const Icon(Icons.hub_outlined, color: teal),

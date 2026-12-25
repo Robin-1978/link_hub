@@ -1,6 +1,6 @@
 {
   "openrpc": "1.3.2",
-  "info": {"title": "Link node messaging", "version": "1.0.0"},
+  "info": {"title": "Link node messaging", "version": "1.1.0"},
   "x-profile": "linkhub.case.v1",
   "x-envelopes": {"$ref": "../../common/v1/rpc.json#/definitions"},
   "x-additionalParams": false,
@@ -11,6 +11,19 @@
   },
   "x-alpn": {"direct": "link.direct.v1", "resume": "link.resume.v1"},
   "methods": [
+    {
+      "name": "attachment.read",
+      "summary": "节点间按偏移读取已发送到对端节点的附件分片。",
+      "x-direction": "bidirectional",
+      "paramStructure": "by-name",
+      "params": [
+        {"name": "id", "required": true, "schema": {"$ref": "../../common/v1/types.json#/definitions/AttachmentId"}},
+        {"name": "offset", "required": false, "schema": {"type": "integer", "minimum": 0, "maximum": 33554432, "default": 0}},
+        {"name": "limit", "required": false, "schema": {"type": "integer", "minimum": 1, "maximum": 65536, "default": 49152}}
+      ],
+      "result": {"name": "chunk", "schema": {"type": "object"}},
+      "errors": [{"$ref": "#/components/errors/InvalidEvent"}]
+    },
     {
       "name": "SendMessage",
       "summary": "双方均可发送事件。提交事务后按事件类型返回消息或任务回执。",

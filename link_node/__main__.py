@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+import base64
 import getpass
 import hmac
 import json
@@ -40,6 +41,7 @@ class Node:
         self.running = {}
         self.turns = {}
         self.links = {}
+        self.peer_calls = {}
         self.management = Management(self)
         self.membership = Membership(self)
         self.devices = Devices(self)
@@ -60,6 +62,43 @@ class Node:
         if not name or cfg.agents[name].human:
             raise ValueError("unauthorized")
         return self.operate(name, method, params)
+
+    async def call_async(self, token, method, params):
+        if token in self.turns:
+            if method == "download_attachment":
+                return await self.turns[token].download_attachment(params)
+            return self.turns[token].call(method, params)
+        if method == "download_attachment":
+            name = next(
+                (n for n, a in self.cfg.agents.items() if hmac.compare_digest(token, a.token)),
+                None,
+            )
+            if not name or self.cfg.agents[name].human:
+                raise ValueError("unauthorized")
+            return await self.read_attachment(f"{self.cfg.nodeId}/{name}", **params)
+        return self.call(token, method, params)
+
+    async def read_attachment(self, owner, id, offset=0, limit=49152):
+        row = self.store.attachments.row(owner, id)
+        if row["state"] == "ready":
+            result = self.store.attachments.read_local(owner, id, offset, limit)
+        elif row["state"] == "remote":
+            remote = row["sender"].split("/", 1)[0]
+            client = self.peer_calls.get(remote)
+            if client is None:
+                raise ValueError("sender node is offline")
+            result = await client.call(
+                "attachment.read", {"id": id, "offset": offset, "limit": limit}
+            )
+            if result.get("attachment") != self.store.attachments._json(row):
+                raise ValueError("attachment metadata changed")
+            result = dict(result)
+            result["data"] = base64.b64decode(result["data"], validate=True)
+        else:
+            raise ValueError("attachment is not complete")
+        result = dict(result)
+        result["data"] = base64.b64encode(result["data"]).decode("ascii")
+        return result
 
     def operate(self, name, method, params):
         cfg = self.cfg
@@ -90,6 +129,18 @@ class Node:
             if params.get("kind", "message") not in {"message", "evidence", "question", "proposal"}:
                 raise ValueError("invalid message kind")
             return store.send(owner, **({"kind": "message"} | params))
+        if method == "upload_attachment":
+            params = dict(params)
+            data = params.pop("data", None)
+            if not isinstance(data, str):
+                raise ValueError("attachment data is required")
+            try:
+                raw = base64.b64decode(data, validate=True)
+            except (ValueError, TypeError):
+                raise ValueError("invalid attachment data") from None
+            offset = params.pop("offset", 0)
+            complete = params.pop("complete", False)
+            return store.attachments.stage(owner, params, offset, raw, complete)
         if method == "request_task":
             params.setdefault("capability", "project")
             return store.send(owner, kind="request_task", **params)
@@ -126,7 +177,7 @@ class Node:
                             req["method"], json.dumps(req["params"]).encode()
                         )
                 else:
-                    value = self.call(req["token"], req["method"], req["params"])
+                    value = await self.call_async(req["token"], req["method"], req["params"])
                 response = {"result": value}
             except ValidationError:
                 response = {"error": "invalid input or policy"}
@@ -153,7 +204,7 @@ class Node:
                 task.cancel()
         for peer in peers - self.links.keys():
             self.links[peer] = asyncio.create_task(
-                link(self.store, self.home, peer, self.online, self.paths)
+                link(self.store, self.home, peer, self.online, self.paths, self.peer_calls)
             )
 
     async def run(self, web_port=None):

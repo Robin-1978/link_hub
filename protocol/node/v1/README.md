@@ -2,7 +2,7 @@
 
 [协议目录](../../README.md) · [OpenRPC](openrpc.json) · [报文示例](../../examples/node-v1.json) · [选路与断线恢复](../../../docs/connectivity.md#选路与断线恢复)
 
-节点间使用全双工会话。两端都能发起 `SendMessage`，每个方向同时最多一条未确认事件。等待回执时继续处理对方发来的请求。中继与直连传输相同的[业务报文](schemas/messages.json)。本版本采用 A2A 的部分消息结构，完整 A2A HTTP 接入仍在规划中。
+节点间使用全双工会话。两端都能发起 `SendMessage`，每个方向同时最多一条未确认事件。等待回执时继续处理对方发来的请求。中继与直连传输相同的[业务报文](schemas/messages.json)，附件内容由 `attachment.read` 按分片读取。本版本采用 A2A 的部分消息结构，完整 A2A HTTP 接入仍在规划中。
 
 ## 建立信任
 

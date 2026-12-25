@@ -14,6 +14,7 @@ NODE_PROFILE = 'linkhub.case.v1'
 HELLO_VERSION = '1.0'
 DIRECT_ALPN = 'link.direct.v1'
 RESUME_ALPN = 'link.resume.v1'
+ATTACHMENT_READ = 'attachment.read'
 SEND_MESSAGE = 'SendMessage'
 INVALID_EVENT = {'code': -32602, 'message': 'invalid or unauthorized event'}
 DEVICE_BIND = 'device.bind'
@@ -34,6 +35,7 @@ MESSAGE_SYNC = 'message.sync'
 MESSAGE_LIST = 'message.list'
 CASE_GET = 'case.get'
 MESSAGE_SEND = 'message.send'
+ATTACHMENT_PUT = 'attachment.put'
 TASK_CREATE = 'task.create'
 ADMIN_ACTION = 'admin.action'
 SYNC_CHANGED = 'sync.changed'
@@ -61,6 +63,8 @@ Skill = Annotated[str, Field(pattern='^[a-zA-Z][a-zA-Z0-9_.-]{0,79}$')]
 ID = Annotated[str, Field(pattern='^[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}$')]
 ModelRef = Annotated[str, Field(pattern='^[a-zA-Z0-9][a-zA-Z0-9._:/#-]{0,191}$')]
 Text = Annotated[str, Field(pattern='\\S', min_length=1, max_length=8192)]
+AttachmentId = Annotated[str, Field(pattern='^[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}$')]
+Attachment = dict
 Kind = Literal['message', 'question', 'evidence', 'proposal', 'request_task', 'started', 'result', 'blocked', 'canceled']
 TaskStatus = Literal['approval', 'ready', 'running', 'completed', 'canceled', 'blocked', 'waiting', 'waiting_children', 'expired']
 Token = Annotated[str, Field(pattern='^[a-zA-Z0-9_-]{43}$')]
@@ -179,6 +183,24 @@ class MessageSend(Model):
     caseId: ID | None = None
     replyTo: ID | None = None
     capability: None = None
+    attachments: list[Attachment] = None
+
+
+class AttachmentPut(Model):
+    id: AttachmentId
+    name: Annotated[str, Field(min_length=1, max_length=255)]
+    mime: Annotated[str, Field(min_length=1, max_length=127)]
+    size: Annotated[int, Field(ge=1, le=33554432)]
+    sha256: Annotated[str, Field(pattern='^[a-f0-9]{64}$')]
+    offset: Annotated[int, Field(ge=0, le=33554432)]
+    data: Annotated[str, Field(max_length=90000)]
+    complete: bool = False
+
+
+class AttachmentRead(Model):
+    id: AttachmentId
+    offset: Annotated[int, Field(ge=0, le=33554432)] = 0
+    limit: Annotated[int, Field(ge=1, le=65536)] = 49152
 
 
 class TaskCreate(Model):
@@ -190,8 +212,9 @@ class TaskCreate(Model):
     threadId: ID | None = None
     caseId: ID | None = None
     replyTo: ID | None = None
+    attachments: list[Attachment] = None
 
 
 class AdminAction(Model):
-    operation: Literal['identity', 'local', 'request', 'decision', 'contact', 'task', 'collaboration', 'device-revoke', 'invite-node']
+    operation: Literal['identity', 'local', 'request', 'decision', 'contact', 'task', 'collaboration', 'device-revoke', 'invite-node', 'attachments-clear']
     data: dict

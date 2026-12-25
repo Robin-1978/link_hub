@@ -15,7 +15,8 @@
         "capability",
         "room",
         "createdAt",
-        "expiresAt"
+        "expiresAt",
+        "attachments"
       ]
     }
   },
@@ -33,7 +34,12 @@
     "capability": {"$ref": "types.json#/definitions/Skill"},
     "room": {"$ref": "types.json#/definitions/Name"},
     "createdAt": {"type": "integer", "minimum": 0},
-    "expiresAt": {"type": "integer", "minimum": 1}
+    "expiresAt": {"type": "integer", "minimum": 1},
+    "attachments": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {"$ref": "types.json#/definitions/Attachment"}
+    }
   },
   "dependencies": {"origin": ["replyTo"]},
   "allOf": [

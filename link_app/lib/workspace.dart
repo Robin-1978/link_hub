@@ -82,6 +82,7 @@ class Workspace extends ChangeNotifier {
 
   Future<void> forget(NodeSession session) async {
     await session.cache!.clear(forget: true);
+    await session.trimAttachmentFiles(clear: true);
     await storage.delete(key: '$_prefix${session.device.id}');
     if (_disposed) return;
     sessions.remove(session);

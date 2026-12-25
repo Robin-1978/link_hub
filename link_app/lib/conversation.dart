@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import 'identity.dart';
@@ -58,7 +60,7 @@ class _ConversationState extends State<Conversation> {
   final message = TextEditingController();
   final keyboard = FocusNode();
   final timeline = ScrollController();
-  bool sending = false, loading = false;
+  bool sending = false, loading = false, attaching = false;
   bool checkingHost = false;
   Timer? refreshTimer;
   Json? hostSnapshot;
@@ -303,6 +305,51 @@ class _ConversationState extends State<Conversation> {
       if (mounted) notice(context, e);
     } finally {
       if (mounted) setState(() => sending = false);
+    }
+  }
+
+  Future<void> pickAttachments() async {
+    if (!node.canSend || !member || sending || attaching) return;
+    final picked = await FilePicker.pickFiles(
+      type: FileType.any,
+    );
+    if (!mounted || picked.isEmpty) return;
+    setState(() => attaching = true);
+    try {
+      final attachments = <Json>[];
+      for (final file in picked) {
+        final path = file.path;
+        if (path == null) throw const LinkError('无法读取所选文件');
+        attachments.add(await node.uploadAttachment(File(path)));
+      }
+      if (threaded) threadId ??= newThreadId();
+      final names = attachments.map((a) => a['name']).join('、');
+      await node.send(
+        peer,
+        message.text.trim().isEmpty ? '发送附件：$names' : message.text.trim(),
+        threadId: threadId,
+        reply: reply,
+        attachments: attachments,
+      );
+      if (node.online) await node.refresh();
+      if (!mounted || !member) return;
+      message.clear();
+      reply = null;
+      node.keepDraft(peer, threadId, null);
+      notice(context, '附件已发送');
+    } catch (e) {
+      if (mounted) notice(context, e);
+    } finally {
+      if (mounted) setState(() => attaching = false);
+    }
+  }
+
+  Future<void> downloadAttachment(Json attachment) async {
+    try {
+      final file = await node.downloadAttachment(attachment);
+      if (mounted) notice(context, '已保存到 ${file.path}');
+    } catch (e) {
+      if (mounted) notice(context, e);
     }
   }
 
@@ -641,6 +688,7 @@ class _ConversationState extends State<Conversation> {
                                   onCase: event['caseId'] == null
                                       ? null
                                       : () => showCase(event['caseId']),
+                                  onAttachment: downloadAttachment,
                                 );
                               },
                             ),
@@ -762,6 +810,16 @@ class _ConversationState extends State<Conversation> {
                 ),
               ),
               const SizedBox(width: 8),
+              IconButton(
+                onPressed: sendable && !attaching ? pickAttachments : null,
+                icon: attaching
+                    ? const SizedBox.square(
+                        dimension: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.attach_file_rounded),
+                tooltip: '添加文件或图片',
+              ),
               FilledButton(
                 onPressed: sendable ? () => submit() : null,
                 style: FilledButton.styleFrom(

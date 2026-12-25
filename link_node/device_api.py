@@ -1,6 +1,7 @@
 """Device sessions. Only locally issued admin bindings may act across identities."""
 
 import hashlib
+import base64
 import json
 
 from . import _protocol as rpc
@@ -60,6 +61,7 @@ class Session:
                 "membership": self.node.membership.state,
                 "pairing": {k: v for k, v in management.pairing.state.items() if k != "code"},
                 "devices": self.node.devices.state()["bindings"],
+                "attachments": self.node.store.attachments.stats(),
             }
             if self.binding["writable"]:
                 if routes := self.node.store.collaborations.list():
@@ -98,8 +100,28 @@ class Session:
             rpc.DEVELOPMENT_MODELS: rpc.DevelopmentModels,
             rpc.DEVELOPMENT_SEND: rpc.DevelopmentSend,
             rpc.DEVELOPMENT_REPLY: rpc.DevelopmentReply,
+            rpc.ATTACHMENT_PUT: rpc.AttachmentPut,
+            rpc.ATTACHMENT_READ: rpc.AttachmentRead,
         }
         if method in operations:
+            if method == rpc.ATTACHMENT_PUT:
+                if not self.binding["writable"]:
+                    raise PermissionError()
+                query = operations[method].model_validate(args)
+                try:
+                    data = base64.b64decode(query.data, validate=True)
+                except (ValueError, TypeError):
+                    raise ValueError("invalid attachment data") from None
+                return self.node.store.attachments.stage(
+                    self.address,
+                    query.model_dump(exclude={"offset", "data", "complete"}),
+                    query.offset,
+                    data,
+                    query.complete,
+                )
+            if method == rpc.ATTACHMENT_READ:
+                query = operations[method].model_validate(args)
+                return await self.node.read_attachment(self.address, query.id, query.offset, query.limit)
             if not self.admin or not self.binding["writable"]:
                 raise PermissionError()
             query = operations[method].model_validate(args)

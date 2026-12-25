@@ -1,5 +1,6 @@
 """Short-lived, least-privilege MCP access for a single ACP turn."""
 
+import base64
 import json
 import secrets
 import shutil
@@ -13,6 +14,7 @@ from .events import Event
 
 class Turn:
     def __init__(self, node, job, contacts, timeout, on_request=None):
+        self.node = node
         self.store = node.store
         self.req = job["request"]
         self.version = job["version"]
@@ -42,6 +44,26 @@ class Turn:
             or r["expiresAt"] <= time.time()
         ):
             raise ValueError("inactive turn")
+        if method == "upload_attachment":
+            allowed = {"id", "name", "mime", "size", "sha256", "offset", "data", "complete"}
+            if set(params) - allowed:
+                raise ValueError("invalid attachment upload")
+            try:
+                data = base64.b64decode(params.get("data", ""), validate=True)
+            except (ValueError, TypeError):
+                raise ValueError("invalid attachment data") from None
+            metadata = {
+                key: params[key]
+                for key in ("id", "name", "mime", "size", "sha256")
+                if key in params
+            }
+            return self.store.attachments.stage(
+                owner,
+                metadata,
+                params.get("offset", 0),
+                data,
+                params.get("complete", False),
+            )
         if method == "list_peers":
             return {
                 "self": owner,
@@ -112,6 +134,7 @@ class Turn:
             deadline=r["expiresAt"],
             parent=r["eventId"],
             origin=r["sender"] if capability else None,
+            attachments=params.get("attachments"),
         )
         self.sent[sent["eventId"]] = to
         self.remaining -= 1
@@ -120,6 +143,25 @@ class Turn:
         if self.on_request and (capability or reply):
             self.on_request()
         return sent
+
+    async def download_attachment(self, params):
+        r = self.req
+        task = self.store.task(r["to"], r["eventId"])
+        if (
+            task["status"] != "running"
+            or task["version"] != self.version
+            or time.monotonic() >= self.deadline
+            or r["expiresAt"] <= time.time()
+        ):
+            raise ValueError("inactive turn")
+        if set(params) - {"id", "offset", "limit"}:
+            raise ValueError("invalid attachment download")
+        return await self.node.read_attachment(
+            r["to"],
+            params.get("id"),
+            params.get("offset", 0),
+            params.get("limit", 49152),
+        )
 
 
 @contextmanager

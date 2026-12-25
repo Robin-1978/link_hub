@@ -63,6 +63,7 @@ class Content(Model):
     threadId: ID | None = None
     caseId: ID | None = None
     replyTo: ID | None = None
+    attachments: list[dict] | None = None
 
 
 class Message(Content, Actor):
@@ -165,6 +166,7 @@ class Management:
             "pairing": self.pairing.state,
             "devices": node.devices.state(),
             "collaborations": node.store.collaborations.list(),
+            "attachments": node.store.attachments.stats(),
         }
         for binding in response["devices"]["bindings"]:
             binding["development"] = [
@@ -230,6 +232,7 @@ class Management:
             "collaboration": Collaboration,
             "send": Message,
             "task": Task,
+            "attachments-clear": Model,
         }.get(operation)
         if model is None:
             raise LookupError("unknown operation")
@@ -240,6 +243,8 @@ class Management:
             return self.app_invite()
         if operation == "app-status":
             return node.devices.state()
+        if operation == "attachments-clear":
+            return node.store.attachments.purge_local()
         if operation in {"enable-development", "disable-development"}:
             return development.configure(
                 node, data.device, operation == "enable-development", data.workspace

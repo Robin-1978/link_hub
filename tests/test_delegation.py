@@ -1,4 +1,6 @@
 import json
+import base64
+import hashlib
 import subprocess
 import sys
 from pathlib import Path
@@ -155,6 +157,39 @@ def test_message_budget_and_reply_to_question(turn):
             node.call(token, "send_message", msg)
         with pytest.raises(ValueError, match="limit"):
             node.call(token, "send_message", msg)
+
+
+def test_task_scope_can_upload_and_forward_attachments(turn):
+    node, runner, job = turn
+    data = b"delegated attachment"
+    metadata = {
+        "id": "turn-att-1",
+        "name": "evidence.txt",
+        "mime": "text/plain",
+        "size": len(data),
+        "sha256": hashlib.sha256(data).hexdigest(),
+    }
+    with mcp_servers(node, job, runner, 30):
+        (token,) = node.turns
+        result = node.call(
+            token,
+            "upload_attachment",
+            metadata
+            | {
+                "offset": 0,
+                "data": base64.b64encode(data).decode(),
+                "complete": True,
+            },
+        )
+        assert result["complete"]
+        sent = node.call(
+            token,
+            "send_message",
+            {"to": "lab/c", "text": "evidence", "attachments": [metadata]},
+        )
+        event = node.store.read("lab/c")["events"][0]
+        assert sent["eventId"] == event["eventId"]
+        assert event["attachments"] == [metadata]
 
 
 def test_missing_executable_fails_closed(turn):

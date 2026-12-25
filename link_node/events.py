@@ -13,6 +13,18 @@ def new_id():
     return uuid4().hex
 
 
+class Attachment(Model):
+    id: ID
+    name: str = Field(min_length=1, max_length=255, pattern=r"^[^\x00/\\]+$")
+    mime: str = Field(
+        min_length=1,
+        max_length=127,
+        pattern=r"^[a-zA-Z0-9][a-zA-Z0-9!#$&^_.+-]*/[a-zA-Z0-9][a-zA-Z0-9!#$&^_.+-]*$",
+    )
+    size: int = Field(ge=1, le=32 * 1024 * 1024)
+    sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
 class Event(Model):
     eventId: ID = Field(default_factory=new_id)
     threadId: ID = Field(default_factory=new_id)
@@ -27,6 +39,7 @@ class Event(Model):
     room: Name | None = None
     createdAt: int = Field(default_factory=lambda: int(time.time()), ge=0)
     expiresAt: int | None = None
+    attachments: list[Attachment] | None = None
 
     @model_validator(mode="after")
     def consistent(self):
@@ -34,6 +47,11 @@ class Event(Model):
             raise ValueError("origin is only valid on a delegated task")
         if not self.text.strip() or self.sender == self.to:
             raise ValueError("invalid text or recipient")
+        if self.attachments:
+            if self.kind not in {"message", "question", "evidence", "proposal", "request_task"}:
+                raise ValueError("attachments are only valid on user events")
+            if len(self.attachments) > 8:
+                raise ValueError("too many attachments")
         if self.kind == "request_task":
             if not self.capability or not self.expiresAt or self.room or not self.caseId:
                 raise ValueError("tasks need a case, a capability, a deadline and one recipient")

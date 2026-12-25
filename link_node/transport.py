@@ -1,9 +1,11 @@
 """One active exchange per peer over a relay or an authenticated direct channel."""
 
 import asyncio
+import base64
 import json
 import logging
 import random
+import secrets
 import ssl
 from pathlib import Path
 
@@ -23,6 +25,46 @@ class DirectConnect(connect):
     def process_redirect(self, exc):
         # Never forward relay credentials to a redirected URL.
         return exc
+
+
+class PeerRPC:
+    """Small request queue multiplexed onto the authenticated peer channel."""
+
+    def __init__(self):
+        self.queue = asyncio.Queue()
+        self.pending = {}
+        self.closed = None
+
+    async def call(self, method, params):
+        if self.closed:
+            raise ConnectionError("peer channel unavailable")
+        ident = "a" + secrets.token_hex(12)
+        future = asyncio.get_running_loop().create_future()
+        self.pending[ident] = future
+        await self.queue.put(
+            {"jsonrpc": rpc.RPC_VERSION, "id": ident, "method": method, "params": params}
+        )
+        try:
+            return await future
+        finally:
+            self.pending.pop(ident, None)
+
+    def resolve(self, packet):
+        future = self.pending.get(packet.get("id"))
+        if not future:
+            return False
+        if "error" in packet:
+            future.set_exception(ValueError(packet["error"].get("message", "peer request failed")))
+        else:
+            future.set_result(packet.get("result", {}))
+        return True
+
+    def fail(self, exc):
+        self.closed = exc
+        for future in self.pending.values():
+            if not future.done():
+                future.set_exception(exc)
+        self.pending.clear()
 
 
 class TLSStream:
@@ -160,13 +202,31 @@ def accept(store: Store, peer: str, packet):
     return response | {"result": result}
 
 
-async def exchange(channel: Channel, store: Store, peer: str, signals=None):
+def accept_attachment(store: Store, peer: str, packet):
+    ident = packet.get("id")
+    try:
+        query = rpc.AttachmentRead.model_validate(packet.get("params", {}))
+        chunk = store.attachments.read_for_peer(peer, query.id, query.offset, query.limit)
+        result = chunk | {"data": base64.b64encode(chunk.pop("data")).decode("ascii")}
+        return {"jsonrpc": rpc.RPC_VERSION, "id": ident, "result": result}
+    except (ValueError, TypeError, KeyError):
+        return {"jsonrpc": rpc.RPC_VERSION, "id": ident, "error": rpc.INVALID_EVENT.copy()}
+
+
+async def exchange(channel: Channel, store: Store, peer: str, signals=None, rpc_client=None):
     # At most one unacknowledged outbound event. Incoming work never waits on its receipt.
     incoming = asyncio.create_task(channel.read())
     loop = asyncio.get_running_loop()
     pending = None
     try:
         while True:
+            if rpc_client:
+                try:
+                    call = rpc_client.queue.get_nowait()
+                except asyncio.QueueEmpty:
+                    call = None
+                if call is not None:
+                    await channel.send(call)
             if not pending:
                 pending = store.pending(peer)
                 if pending:
@@ -176,34 +236,41 @@ async def exchange(channel: Channel, store: Store, peer: str, signals=None):
             remaining = deadline - loop.time() if pending else 0.2
             if remaining <= 0:
                 raise asyncio.TimeoutError()
-            done, _ = await asyncio.wait([incoming], timeout=remaining)
+            timeout = min(remaining, 0.2) if rpc_client else remaining
+            done, _ = await asyncio.wait([incoming], timeout=timeout)
             if not done:
                 continue
-            msg = incoming.result()
-            if msg.get("jsonrpc") != rpc.RPC_VERSION or not isinstance(msg.get("id"), str):
-                raise ValueError("invalid RPC")
-            if signals is not None and msg.get("method") == rpc.DIRECT_ALPN:
-                if not signals.full():
-                    signals.put_nowait(msg)
-            elif msg.get("method") == rpc.SEND_MESSAGE:
-                await channel.send(accept(store, peer, msg))
-            elif pending and msg["id"] == e.eventId and "method" not in msg:
-                if "error" in msg:
-                    store.ack(seq, False)
+            if incoming in done:
+                msg = incoming.result()
+                if msg.get("jsonrpc") != rpc.RPC_VERSION or not isinstance(msg.get("id"), str):
+                    raise ValueError("invalid RPC")
+                if signals is not None and msg.get("method") == rpc.DIRECT_ALPN:
+                    if not signals.full():
+                        signals.put_nowait(msg)
+                elif msg.get("method") == rpc.SEND_MESSAGE:
+                    response = accept(store, peer, msg)
+                    await channel.send(response)
+                elif msg.get("method") == rpc.ATTACHMENT_READ:
+                    await channel.send(accept_attachment(store, peer, msg))
+                elif rpc_client and "method" not in msg and rpc_client.resolve(msg):
+                    pass
+                elif pending and msg["id"] == e.eventId and "method" not in msg:
+                    if "error" in msg:
+                        store.ack(seq, False)
+                    else:
+                        result = msg["result"]
+                        receipt = (
+                            result["task"]["metadata"]
+                            if e.kind == "request_task"
+                            else result["message"]["parts"][0]["data"]
+                        )
+                        if receipt != {"schema": PROFILE, "received": e.eventId, "recipient": e.to}:
+                            raise ValueError("invalid receipt")
+                        store.ack(seq, True)
+                    pending = None
                 else:
-                    result = msg["result"]
-                    receipt = (
-                        result["task"]["metadata"]
-                        if e.kind == "request_task"
-                        else result["message"]["parts"][0]["data"]
-                    )
-                    if receipt != {"schema": PROFILE, "received": e.eventId, "recipient": e.to}:
-                        raise ValueError("invalid receipt")
-                    store.ack(seq, True)
-                pending = None
-            else:
-                raise ValueError("unexpected RPC")
-            incoming = asyncio.create_task(channel.read())
+                    raise ValueError("unexpected RPC")
+                incoming = asyncio.create_task(channel.read())
     finally:
         incoming.cancel()
         await asyncio.gather(incoming, return_exceptions=True)
@@ -219,10 +286,10 @@ async def authenticate(stream, home, local, peer, upgrade=None):
     return channel
 
 
-async def prefer_direct(relay, store, home, peer, paths, direct, resume):
+async def prefer_direct(relay, store, home, peer, paths, direct, resume, rpc_client):
     local = store.cfg.nodeId
     signals = asyncio.Queue(maxsize=2)
-    forwarding = asyncio.create_task(exchange(relay, store, peer, signals))
+    forwarding = asyncio.create_task(exchange(relay, store, peer, signals, rpc_client))
     upgrade = asyncio.create_task(
         direct.probe(
             relay,
@@ -244,7 +311,7 @@ async def prefer_direct(relay, store, home, peer, paths, direct, resume):
         resume.remember(store, home, peer, pipe, channel)
         paths[peer] = "direct"
         log.info("peer authenticated: %s via direct", peer)
-        await exchange(channel, store, peer)
+        await exchange(channel, store, peer, rpc_client=rpc_client)
     finally:
         forwarding.cancel()
         upgrade.cancel()
@@ -269,7 +336,7 @@ def connect_hub(cfg, route, limit=LIMIT):
     )
 
 
-async def link(store: Store, home: Path, peer: str, online: set[str], paths=None):
+async def link(store: Store, home: Path, peer: str, online: set[str], paths=None, calls=None):
     cfg = store.cfg
     if paths is None:
         paths = {}
@@ -282,6 +349,9 @@ async def link(store: Store, home: Path, peer: str, online: set[str], paths=None
             log.warning("direct transport unavailable (%s), using relay", type(exc).__name__)
     retry = 0.5
     while True:
+        rpc_client = PeerRPC()
+        if calls is not None:
+            calls[peer] = rpc_client
         try:
             if direct:
                 cached = await resume.reconnect(
@@ -297,7 +367,7 @@ async def link(store: Store, home: Path, peer: str, online: set[str], paths=None
                         online.add(peer)
                         paths[peer] = "direct"
                         log.info("peer reconnected: %s via cached direct path", peer)
-                        await exchange(channel, store, peer)
+                        await exchange(channel, store, peer, rpc_client=rpc_client)
                     finally:
                         await pipe.close()
                     continue
@@ -310,12 +380,14 @@ async def link(store: Store, home: Path, peer: str, online: set[str], paths=None
                 paths[peer] = "relay"
                 log.info("peer authenticated: %s via relay", peer)
                 if direct and channel.tls.selected_alpn_protocol() == direct.METHOD:
-                    await prefer_direct(channel, store, home, peer, paths, direct, resume)
+                    await prefer_direct(
+                        channel, store, home, peer, paths, direct, resume, rpc_client
+                    )
                 else:
                     if direct:
                         # A verified peer has disabled direct mode or downgraded.
                         resume.forget(store, peer)
-                    await exchange(channel, store, peer)
+                    await exchange(channel, store, peer, rpc_client=rpc_client)
         except ConnectionClosedOK:
             log.debug("peer %s closed the connection", peer)
         except (
@@ -330,6 +402,9 @@ async def link(store: Store, home: Path, peer: str, online: set[str], paths=None
         ) as exc:
             log.warning("peer %s disconnected (%s)", peer, type(exc).__name__)
         finally:
+            if calls is not None and calls.get(peer) is rpc_client:
+                calls.pop(peer, None)
+            rpc_client.fail(ConnectionError("peer channel closed"))
             online.discard(peer)
             paths.pop(peer, None)
         await asyncio.sleep(retry + random.uniform(0, 0.2))

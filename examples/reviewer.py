@@ -38,6 +38,7 @@ async def delegate(server, prompt):
             "send_message",
             "read_inbox",
             "read_evidence",
+            "download_file",
         }
         peers = (await client.call_tool("list_peers", {})).structured_content
         assert peers["self"] == "beta/bot" and len(peers["peers"]) == 1

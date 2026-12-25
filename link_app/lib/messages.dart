@@ -17,16 +17,31 @@ class MessageBubble extends StatelessWidget {
     this.onReply,
     this.onCase,
     this.onTask,
+    this.onAttachment,
   });
   final Json event;
   final bool own, showTime, latest;
   final VoidCallback? onReply, onCase;
   final void Function(Json, bool)? onTask;
+  final Future<void> Function(Json)? onAttachment;
+
+  String bytes(Object? value) {
+    if (value is! num) return '—';
+    const units = ['B', 'KB', 'MB', 'GB'];
+    var amount = value.toDouble();
+    var index = 0;
+    while (amount >= 1024 && index < units.length - 1) {
+      amount /= 1024;
+      index++;
+    }
+    return '${amount.toStringAsFixed(index == 0 ? 0 : 1)} ${units[index]}';
+  }
 
   @override
   Widget build(BuildContext context) {
     final kind = event['kind'];
     final task = event['task'] as Json?;
+    final attachments = (event['attachments'] as List?)?.cast<Json>() ?? const [];
     final failed = [
       'rejected',
       'expired',
@@ -36,7 +51,8 @@ class MessageBubble extends StatelessWidget {
     final plain =
         kind == 'message' && event['room'] == null && event['caseId'] == null;
     final receipt = own && (latest || event['delivery'] != 'delivered');
-    final hasActions = onCase != null || onReply != null || task != null;
+    final hasActions =
+        onCase != null || onReply != null || task != null || attachments.isNotEmpty;
     final position = own ? Alignment.centerRight : Alignment.centerLeft;
     if (kind == 'started' && onCase != null) {
       return Center(
@@ -100,6 +116,54 @@ class MessageBubble extends StatelessWidget {
                       event['text'] as String? ?? '',
                       dense: kind != 'message',
                     ),
+                    for (final attachment in attachments)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: own ? Colors.white.withValues(alpha: .72) : mist,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                (attachment['mime'] as String? ?? '').startsWith('image/')
+                                    ? Icons.image_outlined
+                                    : Icons.insert_drive_file_outlined,
+                                color: teal,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      attachment['name'] as String? ?? '附件',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(fontWeight: FontWeight.w600),
+                                    ),
+                                    Text(
+                                      '${bytes(attachment['size'])} · ${attachment['mime'] ?? '文件'}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(fontSize: 11, color: muted),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              if (onAttachment != null)
+                                IconButton(
+                                  onPressed: () => onAttachment!(attachment),
+                                  icon: const Icon(Icons.download_outlined),
+                                  tooltip: '保存附件',
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
                     if (task != null)
                       Text(switch (task['status']) {
                         'approval' => '等待批准项目协作',
@@ -183,6 +247,15 @@ class _CasePageState extends State<CasePage> {
   int cursor = 0, revision = -1;
   bool loading = false, finished = false;
   String? error;
+
+  Future<void> downloadAttachment(Json attachment) async {
+    try {
+      final file = await widget.node.downloadAttachment(attachment);
+      if (mounted) notice(context, '已保存到 ${file.path}');
+    } catch (e) {
+      if (mounted) notice(context, e);
+    }
+  }
 
   @override
   void initState() {
@@ -274,6 +347,7 @@ class _CasePageState extends State<CasePage> {
             MessageBubble(
               e,
               own: e['sender'] == widget.node.address,
+              onAttachment: downloadAttachment,
               onReply:
                   widget.node.canSend &&
                       e['sender'] == widget.peer &&

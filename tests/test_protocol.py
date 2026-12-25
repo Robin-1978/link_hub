@@ -16,7 +16,7 @@ from link_node.config import Agent, Config, Hub
 from link_node.device_api import Session
 from link_node.events import Event
 from link_node.store import Store
-from link_node.transport import TLSStream, accept, request
+from link_node.transport import TLSStream, accept, accept_attachment, request
 
 ROOT = Path(__file__).resolve().parents[1]
 PROTOCOL = ROOT / "protocol"
@@ -158,8 +158,21 @@ def test_node_round_trip(tmp_path, monkeypatch):
     store = Store(tmp_path / "store", cfg)
     monkeypatch.setattr("time.time", lambda: 1800000020)
     try:
+        attachment = {
+            "id": "att-1",
+            "name": "hello.txt",
+            "mime": "text/plain",
+            "size": 3,
+            "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+        }
+        store.attachments.stage("west/bot", attachment, 0, b"abc", complete=True)
+        store.attachments.bind_outgoing("west/bot", "east/agent", [attachment], "att-event")
         for pair in examples["exchanges"]:
             packet = pair["request"]
+            if packet["method"] == rpc.ATTACHMENT_READ:
+                assert accept_attachment(store, "east", packet) == pair["response"]
+                Contract("node").request(packet)
+                continue
             data = packet["params"]["message"]["parts"][0]["data"].copy()
             data["sender"] = data.pop("from")
             del data["schema"]
@@ -214,6 +227,21 @@ async def test_device_wire_contract(site, monkeypatch):
             await client.call(channel, "sync.snapshot")
             await client.call(channel, "events.subscribe")
             await client.call(channel, "system.snapshot")
+            attachment = {
+                "id": "device-att-1",
+                "name": "hello.txt",
+                "mime": "text/plain",
+                "size": 3,
+                "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+                "offset": 0,
+                "data": "YWJj",
+                "complete": True,
+            }
+            await client.call(channel, "attachment.put", **attachment)
+            read = await client.call(
+                channel, "attachment.read", id=attachment["id"], offset=0, limit=3
+            )
+            assert read["result"]["data"] == "YWJj"
             await client.call(channel, "development.list", source="b1")
             await client.call(channel, "development.folders", source="b1")
             await client.call(channel, "development.open", source="b1", project="p1", session="n1")

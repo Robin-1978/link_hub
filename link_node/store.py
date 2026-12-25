@@ -9,6 +9,7 @@ from pathlib import Path
 from .collaboration import Collaborations
 from .config import Config
 from .database import open_database
+from .attachment_store import AttachmentStore
 from .events import Event, new_id
 from .sessions import prune_sessions
 
@@ -20,6 +21,7 @@ class Store:
     def __init__(self, path: Path, cfg: Config):
         self.cfg = cfg
         self.db = open_database(path)
+        self.attachments = AttachmentStore(self.db, path.parent)
         self.collaborations = Collaborations(self, path.parent)
         self.collaborations.prune()
         prune_sessions(self.db, cfg, path.parent)
@@ -139,6 +141,8 @@ class Store:
             if not inserted.rowcount:
                 raise ValueError("conflicting task id")
         inserted = self._insert(e.to, e.sender, e, "received")
+        for attachment in e.attachments or []:
+            self.attachments.register_remote(e.to, e.sender, attachment.model_dump(), e.eventId)
         if self.can_chat(e):
             self.db.execute("UPDATE events SET chat='ready' WHERE seq=?", (inserted.lastrowid,))
         # A reply wakes only the matching task from the same requester and context.
@@ -216,6 +220,7 @@ class Store:
     def _send(self, e: Event, parent=None, client_key=None):
         self.authorize(e, False)
         local = e.to.split("/")[0] == self.cfg.nodeId
+        self.attachments.bind_outgoing(e.sender, e.to, e.attachments, e.eventId)
         if local:
             self.authorize(e, True, arriving=True)
         self._insert(e.sender, e.to, e, "delivered" if local else "queued", parent, client_key)
@@ -246,6 +251,7 @@ class Store:
         parent=None,
         origin=None,
         newThread=False,
+        attachments=None,
     ):
         if not isinstance(to, str):
             raise TypeError("invalid recipient")
@@ -254,6 +260,8 @@ class Store:
         room = to[1:] if to.startswith("#") else None
         targets = [to]
         if room is not None:
+            if attachments:
+                raise ValueError("attachments cannot be sent to a room")
             members = self.cfg.rooms.get(room, [])
             if sender not in members:
                 raise ValueError("unknown room")
@@ -272,6 +280,7 @@ class Store:
                     or kind != prev.kind
                     or text != prev.text
                     or capability != prev.capability
+                    or (attachments or []) != [a.model_dump() for a in (prev.attachments or [])]
                     or replyTo != prev.replyTo
                     or threadId not in (None, prev.threadId)
                     or caseId not in (None, prev.caseId)
@@ -326,6 +335,7 @@ class Store:
                     capability=capability,
                     room=room,
                     expiresAt=expires,
+                    attachments=attachments,
                 )
                 # A room fan-out has one logical request and one row per recipient.
                 self._send(e, parent, clientRequestId if index == 0 else None)
@@ -389,6 +399,7 @@ class Store:
         """Enforce deadlines even while the peer and all clients are offline."""
         now = time.time()
         with self.db:
+            self.attachments.expire()
             for row in self.db.execute(
                 """SELECT * FROM events WHERE state='queued'
                    AND json_extract(body,'$.expiresAt')<=?""",
