@@ -10,3 +10,9 @@ performs a full Node snapshot reload and shows progress only for that action.
 The Linux Node also keeps Codex live output when the app-server sends a null
 initial text field. SQLite-backed project grants are handled correctly by the
 long-running watcher.
+
+ACP and Codex background runners now inherit the normal user's native
+environment. Codex and OpenCode can therefore use their existing login,
+configuration, MCP servers, skills, PATH and client-side tool policy without a
+Link-specific read-only override. JSON integrations retain their minimal
+environment and explicit `passEnv` behavior.

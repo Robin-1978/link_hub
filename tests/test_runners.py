@@ -1,4 +1,5 @@
 import asyncio
+import os
 import sys
 
 import pytest
@@ -29,7 +30,8 @@ async def test_codex_events(tmp_path):
     worker = program(
         "codex",
         """import sys,json
-assert "--json" in sys.argv and "read-only" in sys.argv
+assert "--json" in sys.argv and "--skip-git-repo-check" in sys.argv
+assert "--sandbox" not in sys.argv
 sys.stdin.read()
 print(json.dumps({"type":"item.completed","item":{"type":"agent_message","text":"yes"}}))
 print(json.dumps({"type":"turn.completed"}))""",
@@ -37,7 +39,7 @@ print(json.dumps({"type":"turn.completed"}))""",
     assert await invoke(worker, tmp_path, {}) == {"text": "yes"}
 
 
-async def test_acp_and_no_implicit_approval(tmp_path):
+async def test_acp_keeps_native_tools_for_chat_and_tasks(tmp_path):
     worker = program(
         "acp",
         """import sys,json
@@ -61,22 +63,44 @@ emit(id=3,result={"stopReason":"end_turn"})
 """,
     )
     assert await invoke(worker, tmp_path, {}) == {"text": "ok"}
-    with pytest.raises(ValueError, match="unexpected chat tool call"):
-        await invoke(worker, tmp_path, {"chat": {"text": "hello"}})
+    assert await invoke(worker, tmp_path, {"chat": {"text": "hello"}}) == {"text": "ok"}
 
 
-async def test_chat_cannot_relay_codex_tool_results(tmp_path):
+async def test_chat_preserves_native_codex_tools(tmp_path, monkeypatch):
+    monkeypatch.setenv("NATIVE_RUNNER_TEST", "yes")
     worker = program(
         "codex",
         """import os,sys,json
-assert os.environ["LINK_CHAT_ONLY"] == "1"
+assert os.environ["NATIVE_RUNNER_TEST"] == "yes"
+assert "LINK_CHAT_ONLY" not in os.environ
 sys.stdin.read()
 print(json.dumps({"type":"item.started","item":{"type":"command_execution"}}))
 print(json.dumps({"type":"item.completed","item":{"type":"agent_message","text":"ignored"}}))
 print(json.dumps({"type":"turn.completed"}))""",
     )
-    with pytest.raises(ValueError, match="unexpected chat tool call"):
-        await invoke(worker, tmp_path, {"chat": {"text": "hello"}})
+    assert await invoke(worker, tmp_path, {"chat": {"text": "hello"}}) == {"text": "ignored"}
+
+
+async def test_native_runner_uses_the_user_environment(tmp_path, monkeypatch):
+    monkeypatch.setenv("NATIVE_DEFAULT", "yes")
+    monkeypatch.setenv("NATIVE_HOME", os.environ["HOME"])
+    worker = program(
+        "acp",
+        """import os,sys,json
+assert os.environ["NATIVE_DEFAULT"] == "yes"
+assert os.environ["HOME"] == os.environ["NATIVE_HOME"]
+def read(): return json.loads(input())
+def emit(**payload): print(json.dumps({"jsonrpc":"2.0",**payload}),flush=True)
+assert read()["method"] == "initialize"
+emit(id=1,result={"protocolVersion":1})
+new=read(); assert new["method"] == "session/new"
+emit(id=2,result={"sessionId":"s"})
+assert read()["method"] == "session/prompt"
+emit(method="session/update",params={"sessionId":"s","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"native"}}})
+emit(id=3,result={"stopReason":"end_turn"})
+""",
+    )
+    assert await invoke(worker, tmp_path, {}) == {"text": "native"}
 
 
 async def test_timeout_stops_subprocess(tmp_path):

@@ -17,7 +17,7 @@ def adapter_command(adapter, executable=None):
     return command
 
 
-async def acp(proc, cwd, prompt, servers, session=None, *, chat_only=False):
+async def acp(proc, cwd, prompt, servers, session=None):
     async def write(obj):
         proc.stdin.write(json.dumps({"jsonrpc": "2.0", **obj}).encode() + b"\n")
         await proc.stdin.drain()
@@ -44,14 +44,6 @@ async def acp(proc, cwd, prompt, servers, session=None, *, chat_only=False):
                 ):
                     continue
                 update = packet["params"]["update"]
-                if (
-                    chat_only
-                    and not servers
-                    and update["sessionUpdate"] in {"tool_call", "tool_call_update"}
-                ):
-                    # Never return a tool-assisted answer over a chat grant.
-                    # The runner itself still needs a local sandbox.
-                    raise ValueError("unexpected chat tool call")
                 if update["sessionUpdate"] == "tool_call":
                     # Text before a tool call is progress, not the answer to return to the requester.
                     chunks.clear()

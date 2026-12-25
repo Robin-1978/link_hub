@@ -33,8 +33,8 @@ def update(text):
         "sessionUpdate":"agent_message_chunk","content":{"type":"text","text":text}}})
 if mode == "codex":
     assert "--ephemeral" not in sys.argv and "--last" not in sys.argv
-    assert sys.argv[2:7] == ["exec","--json","--sandbox","read-only","--skip-git-repo-check"]
-    assert sys.argv[7:] == (["resume", sid, "-"] if n else ["-"])
+    assert sys.argv[2:5] == ["exec","--json","--skip-git-repo-check"]
+    assert sys.argv[5:] == (["resume", sid, "-"] if n else ["-"])
     prompt = sys.stdin.read()
     emit(type="thread.started", thread_id=sid)
 else:
