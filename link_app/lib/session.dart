@@ -161,6 +161,14 @@ class NodeSession extends ChangeNotifier {
     return _read(Wire.developmentModels, {'share': share}, project: true);
   }
 
+  Future<Json> interruptProject(String share, {bool allowCachedShare = false}) {
+    if (!canSend ||
+        (!projects.any((p) => p['id'] == share) && !allowCachedShare)) {
+      throw const LinkError('项目未连接或已停止分享');
+    }
+    return _read(Wire.developmentInterrupt, {'share': share}, project: true);
+  }
+
   Future<Json> systemSnapshot() => _read(Wire.systemSnapshot, {});
 
   Future<Json> project(
@@ -169,6 +177,7 @@ class NodeSession extends ChangeNotifier {
     String? request,
     String? model,
     String? effort,
+    List<Json>? attachments,
     bool allowCachedShare = false,
   }) {
     if (!canSend ||
@@ -180,6 +189,7 @@ class NodeSession extends ChangeNotifier {
       'text': ?text,
       'model': ?model,
       'effort': ?effort,
+      'attachments': ?attachments,
       if (text != null) 'clientRequestId': request!,
     }, project: true);
   }

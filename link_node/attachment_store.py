@@ -119,6 +119,18 @@ class AttachmentStore:
         for path in self.root.glob("*.part"):
             if path.stat().st_mtime < cutoff:
                 path.unlink(missing_ok=True)
+        # A phone may upload a file before the user finishes composing a
+        # message or development instruction. Keep ready blobs that are bound
+        # to an event, and reclaim abandoned uploads after the same window.
+        rows = self.db.execute(
+            "SELECT id,path FROM attachments WHERE state='ready' AND event_id IS NULL AND created<?",
+            (cutoff,),
+        ).fetchall()
+        if rows:
+            with self.db:
+                for row in rows:
+                    Path(row["path"]).unlink(missing_ok=True)
+                    self.db.execute("DELETE FROM attachments WHERE id=?", (row["id"],))
 
     def stats(self):
         row = self.db.execute(

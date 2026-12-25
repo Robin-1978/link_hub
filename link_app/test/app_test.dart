@@ -118,6 +118,9 @@ class FakeNode implements Channel {
         return {
           'state': method == Wire.developmentSend ? 'queued' : 'accepted',
         };
+      case Wire.developmentInterrupt:
+        writes.add(params);
+        return {'state': 'interrupted', 'queued': 0};
       case Wire.syncSnapshot:
       case Wire.eventsSubscribe:
         return {
@@ -596,6 +599,45 @@ void main() {
     await tester.tap(find.text('排队'));
     await tester.pumpAndSettle();
     expect(find.text('手机指令立即显示'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('development page can stop the current turn explicitly', (
+    tester,
+  ) async {
+    final project = <String, dynamic>{
+      'id': 'active',
+      'agent': 'codex',
+      'provider': 'codex',
+      'title': '当前开发',
+    };
+    final fake = FakeNode()
+      ..admin = {
+        'identities': <Json>[
+          {
+            'name': 'codex',
+            'self': 'east/codex',
+            'human': false,
+            'provider': 'codex',
+            'peers': <Json>[],
+            'rooms': <String>[],
+          },
+        ],
+        'development': [project],
+      };
+    final session = createSession(fake, admin: true);
+    await session.start();
+    await tester.pumpWidget(
+      MaterialApp(theme: linkTheme(), home: DevelopmentPage(session, project)),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('停止当前').first);
+    await tester.pumpAndSettle();
+    expect(find.text('停止当前运行？'), findsOneWidget);
+    await tester.tap(find.text('停止当前').last);
+    await tester.pumpAndSettle();
+    expect(fake.methods, contains(Wire.developmentInterrupt));
+    expect(find.textContaining('当前运行已停止'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 

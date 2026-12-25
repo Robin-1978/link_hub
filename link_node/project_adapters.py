@@ -8,7 +8,7 @@ import re
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 from websockets.asyncio.client import unix_connect
 from websockets.exceptions import WebSocketException
@@ -29,6 +29,36 @@ class Entry:
 def _short(value, limit=6000):
     text = value if isinstance(value, str) else str(value)
     return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def _queued_text(item):
+    """Extract only user text from a native pending input."""
+    if not isinstance(item, dict):
+        return None
+    content = item.get("input")
+    if content is None:
+        payload = item.get("payload")
+        content = payload.get("input") if isinstance(payload, dict) else None
+        if content is None and isinstance(payload, dict) and isinstance(payload.get("text"), str):
+            content = [{"type": "text", "text": payload["text"]}]
+    if not isinstance(content, list):
+        return None
+    parts = [
+        value.get("text", "")
+        for value in content
+        if isinstance(value, dict) and value.get("type") == "text"
+    ]
+    text = "\n".join(value for value in parts if isinstance(value, str)).strip()
+    return _short(text) if text else None
+
+
+def _queued_entries(items):
+    result = []
+    for item in items:
+        text = _queued_text(item)
+        if text:
+            result.append(("user", "排队中\n" + text))
+    return result
 
 
 def codex_display(item):
@@ -403,6 +433,58 @@ class Codex:
         self._models = models
         return {"models": models, **({"current": self.current_model} if self.current_model else {})}
 
+    async def queued(self):
+        result = await self.rpc("thread/queue/list", threadId=self.ident, limit=100)
+        items = result.get("data", []) if isinstance(result, dict) else []
+        return items if isinstance(items, list) else []
+
+    @staticmethod
+    def queued_entries(items):
+        return _queued_entries(items)
+
+    async def _active_turn_id(self):
+        if isinstance(self.live_turn, str) and self.live_turn:
+            return self.live_turn
+        page = await self.rpc(
+            "thread/turns/list",
+            threadId=self.ident,
+            limit=12,
+            sortDirection="desc",
+            itemsView="summary",
+        )
+        for turn in page.get("data", []) if isinstance(page, dict) else []:
+            status = turn.get("status")
+            status = status.get("type") if isinstance(status, dict) else status
+            if status in {"inProgress", "running", "active"}:
+                ident = turn.get("id")
+                if isinstance(ident, str) and ident:
+                    self.live_turn = ident
+                    return ident
+        return None
+
+    async def interrupt(self):
+        turn_id = await self._active_turn_id()
+        interrupted = False
+        if turn_id:
+            await self.rpc("turn/interrupt", threadId=self.ident, turnId=turn_id)
+            interrupted = True
+        queue = await self.queued()
+        if queue:
+            # Codex deliberately parks queued submissions after an explicit
+            # turn/interrupt. Start the first one so the remaining native queue
+            # can drain in order after it completes.
+            params = {"threadId": self.ident}
+            first = queue[0].get("id") if isinstance(queue[0], dict) else None
+            if isinstance(first, str) and first:
+                params["queuedSubmissionId"] = first
+            await self.rpc("thread/queue/start", **params)
+            self.live_active = True
+            return {"state": "continued", "queued": len(queue)}
+        if interrupted:
+            self.live_active = False
+            return {"state": "interrupted", "queued": 0}
+        return {"state": "idle", "queued": 0}
+
     async def verify(self):
         info = (await self.rpc("thread/read", threadId=self.ident, includeTurns=False))["thread"]
         if info["id"] != self.ident or info.get("archived"):
@@ -441,6 +523,9 @@ class Codex:
                 # Treat the item as live so development.read includes it.
                 if method == "item/started":
                     self.live_active = True
+                    turn_id = params.get("turnId")
+                    if isinstance(turn_id, str) and turn_id:
+                        self.live_turn = turn_id
                 ident = item.get("id") or f"live-{len(self.live_order)}"
                 if ident not in self.live_items:
                     self.live_order.append(ident)
@@ -453,6 +538,9 @@ class Codex:
             "item/commandExecution/outputDelta",
         }:
             self.live_active = True
+            turn_id = params.get("turnId")
+            if isinstance(turn_id, str) and turn_id:
+                self.live_turn = turn_id
             ident = params.get("itemId") or params.get("id") or f"live-{len(self.live_order)}"
             if ident not in self.live_items:
                 kind = {
@@ -481,6 +569,9 @@ class Codex:
                 turn = params.get("turn") or {}
                 if getattr(prompt, "turn", None) == turn.get("id"):
                     del self.pending[key]
+            turn_id = (params.get("turn") or {}).get("id") or params.get("turnId")
+            if turn_id == self.live_turn:
+                self.live_turn = None
         if method == "serverRequest/resolved":
             if self.pending is not None:
                 self.pending.pop(params["requestId"], None)
@@ -604,6 +695,11 @@ class OpenCode:
             self.grant, "api", "POST", path, "--data", json.dumps(data, ensure_ascii=False)
         )
 
+    async def patch(self, path, data):
+        return await cli(
+            self.grant, "api", "PATCH", path, "--data", json.dumps(data, ensure_ascii=False)
+        )
+
     async def entries(self):
         for project in await cli(self.grant, "api", "GET", "/api/project"):
             if project.get("canonical"):
@@ -665,6 +761,39 @@ class OpenCode:
         await self.verify_project()
         active = await self.get("/api/session/active")
         return "running" if self.ident in active else "idle"
+
+    async def queued(self):
+        items = await self.get(self.path + "/inbox")
+        if isinstance(items, dict):
+            items = items.get("data", [])
+        return [
+            item
+            for item in (items if isinstance(items, list) else [])
+            if isinstance(item, dict)
+            and item.get("type") == "user"
+            and item.get("delivery") == "queue"
+        ]
+
+    @staticmethod
+    def queued_entries(items):
+        return _queued_entries(items)
+
+    async def interrupt(self):
+        response = await self.post(self.path + "/interrupt?resume=true", {})
+        data = response.get("data", response) if isinstance(response, dict) else {}
+        interrupted = bool(data.get("interrupted")) if isinstance(data, dict) else False
+        queue = await self.queued()
+        if queue:
+            # OpenCode intentionally keeps queue-delivery inbox items parked
+            # after an explicit interrupt. Promote only the first item to
+            # steer, preserving order while waking the session. The remaining
+            # queue stays native and drains one item at a time.
+            first = queue[0]
+            ident = first.get("id")
+            if isinstance(ident, str) and ident:
+                await self.patch(self.path + "/inbox/" + quote(ident, safe=""), {"delivery": "steer"})
+            return {"state": "continued", "queued": len(queue)}
+        return {"state": "interrupted" if interrupted else "idle", "queued": 0}
 
     async def verify_project(self):
         info = await self.get(self.path)

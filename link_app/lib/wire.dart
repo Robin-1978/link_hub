@@ -17,6 +17,7 @@ abstract final class Wire {
   static const developmentRead = 'development.read';
   static const developmentModels = 'development.models';
   static const developmentSend = 'development.send';
+  static const developmentInterrupt = 'development.interrupt';
   static const developmentReply = 'development.reply';
   static const threadList = 'thread.list';
   static const messageSync = 'message.sync';

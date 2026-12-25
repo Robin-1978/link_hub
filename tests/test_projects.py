@@ -465,6 +465,99 @@ async def test_codex_queue_does_not_steer_and_only_returns_visible_text():
     assert calls == ["thread/turns/list", "thread/queue/add"]
 
 
+async def test_codex_interrupt_starts_the_parked_queue():
+    client = Codex(dict(native="native"))
+    client.live_turn = "turn-1"
+    calls = []
+
+    async def rpc_call(method, **params):
+        calls.append((method, params))
+        if method == "thread/queue/list":
+            return {
+                "data": [
+                    {
+                        "id": "queue-1",
+                        "input": [{"type": "text", "text": "运行剩余测试"}],
+                    }
+                ]
+            }
+        return {}
+
+    client.rpc = rpc_call
+    assert await client.interrupt() == {"state": "continued", "queued": 1}
+    assert [method for method, _ in calls] == [
+        "turn/interrupt",
+        "thread/queue/list",
+        "thread/queue/start",
+    ]
+    assert calls[-1][1] == {
+        "threadId": "native",
+        "queuedSubmissionId": "queue-1",
+    }
+
+
+async def test_development_attachment_is_materialized_for_native_tools(machine, tmp_path):
+    from link_node.projects import materialize_attachments
+    import hashlib
+
+    metadata = {
+        "id": "attachment-1",
+        "name": "error log.txt",
+        "mime": "text/plain",
+        "size": 11,
+        "sha256": hashlib.sha256(b"hello world").hexdigest(),
+    }
+    machine.store.attachments.stage(
+        "east/owner", metadata, 0, b"hello world", complete=True
+    )
+    project = tmp_path / "project"
+    project.mkdir()
+    paths = await materialize_attachments(
+        machine,
+        "phone",
+        {"directory": str(project)},
+        [metadata],
+    )
+    assert paths == [".link/attachments/attachment-1-error log.txt"]
+    assert (project / paths[0]).read_bytes() == b"hello world"
+
+
+async def test_opencode_interrupt_promotes_the_first_queued_input():
+    client = OpenCode(dict(native="ses_123"))
+    calls = []
+
+    async def post(path, data):
+        calls.append(("post", path, data))
+        return {"data": {"interrupted": True}}
+
+    async def patch(path, data):
+        calls.append(("patch", path, data))
+        return None
+
+    async def get(path):
+        calls.append(("get", path))
+        if path.endswith("/inbox"):
+            return [
+                {
+                    "id": "msg_1",
+                    "type": "user",
+                    "delivery": "queue",
+                    "payload": {"text": "继续运行测试"},
+                }
+            ]
+        return []
+
+    client.post = post
+    client.patch = patch
+    client.get = get
+    assert await client.interrupt() == {"state": "continued", "queued": 1}
+    assert calls == [
+        ("post", client.path + "/interrupt?resume=true", {}),
+        ("get", client.path + "/inbox"),
+        ("patch", client.path + "/inbox/msg_1", {"delivery": "steer"}),
+    ]
+
+
 async def test_opencode_disconnect_before_submit(machine, shared):
     share, calls = shared
 

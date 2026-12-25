@@ -66,6 +66,7 @@
       "properties": {
         "state": {"enum": ["idle", "running", "waiting", "failed", "offline"]},
         "prompt": {"$ref": "#/definitions/Prompt"},
+        "queued": {"type": "integer", "minimum": 0},
         "messages": {"type": "array", "maxItems": 24, "items": {
           "type": "object", "additionalProperties": false, "required": ["role", "text"],
           "properties": {"role": {"enum": ["user", "assistant", "progress", "tool"]}, "text": {"$ref": "../../../common/v1/types.json#/definitions/Text"}}
@@ -92,6 +93,13 @@
     "Receipt": {
       "type": "object", "additionalProperties": false, "required": ["state"],
       "properties": {"state": {"enum": ["accepted", "queued", "unknown", "offline"]}}
+    },
+    "InterruptReceipt": {
+      "type": "object", "additionalProperties": false, "required": ["state"],
+      "properties": {
+        "state": {"enum": ["interrupted", "continued", "idle", "unknown", "offline"]},
+        "queued": {"type": "integer", "minimum": 0}
+      }
     }
   }
 }

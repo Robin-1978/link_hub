@@ -29,6 +29,7 @@ DEVELOPMENT_CREATE = 'development.create'
 DEVELOPMENT_READ = 'development.read'
 DEVELOPMENT_MODELS = 'development.models'
 DEVELOPMENT_SEND = 'development.send'
+DEVELOPMENT_INTERRUPT = 'development.interrupt'
 DEVELOPMENT_REPLY = 'development.reply'
 THREAD_LIST = 'thread.list'
 MESSAGE_SYNC = 'message.sync'
@@ -136,6 +137,11 @@ class DevelopmentSend(Model):
     clientRequestId: ID
     model: ModelRef = None
     effort: ID = None
+    attachments: list[Attachment] = None
+
+
+class DevelopmentInterrupt(Model):
+    share: ID
 
 
 class DevelopmentReply(Model):

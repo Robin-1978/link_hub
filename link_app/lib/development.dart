@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:file_picker/file_picker.dart';
 
 import 'identity.dart';
 import 'markup.dart';
@@ -35,9 +37,11 @@ class _DevelopmentState extends State<DevelopmentPage>
   bool get known => visible || node.cachedDevelopment(share) != null;
   String get agent => agentName(widget.share["provider"]);
   String state = 'loading';
+  int queued = 0;
   String? receipt;
   String? uncertain;
   List<Json> entries = [];
+  List<Json> pendingAttachments = [];
   List<Json> modelChoices = [];
   String? selectedModel;
   String? selectedEffort;
@@ -50,6 +54,8 @@ class _DevelopmentState extends State<DevelopmentPage>
       foreground = true,
       loadingModels = false;
   bool manualRefreshing = false;
+  bool interrupting = false;
+  bool attaching = false;
   int revision = 0;
   int refreshToken = 0;
   int nodeRevision = -1;
@@ -63,6 +69,7 @@ class _DevelopmentState extends State<DevelopmentPage>
     final cached = node.cachedDevelopment(share);
     if (cached != null) {
       state = cached['state'] ?? 'idle';
+      queued = cached['queued'] as int? ?? 0;
       entries = (cached['messages'] as List? ?? const []).cast<Json>();
     }
     refresh();
@@ -181,6 +188,7 @@ class _DevelopmentState extends State<DevelopmentPage>
           ? entries
           : fetched;
       final nextState = reply['state'] as String? ?? 'offline';
+      final nextQueued = reply['queued'] as int? ?? 0;
       final candidatePrompt = reply['prompt'] as Json?;
       final nextPrompt = candidatePrompt?['id'] == node.pendingPrompt(share)
           ? candidatePrompt
@@ -191,9 +199,11 @@ class _DevelopmentState extends State<DevelopmentPage>
       // Background reads should never briefly render a loading state. The
       // event signal already tells the user that new output arrived.
       reading = false;
-      if (stateChanged || entriesChanged || promptChanged) {
+      final queuedChanged = queued != nextQueued;
+      if (stateChanged || entriesChanged || promptChanged || queuedChanged) {
         setState(() {
           state = nextState;
+          queued = nextQueued;
           prompt = nextPrompt;
           if (nextState != 'offline') {
             if (next.isNotEmpty &&
@@ -207,7 +217,13 @@ class _DevelopmentState extends State<DevelopmentPage>
         });
       }
       nodeRevision = node.revision;
-      unawaited(node.cacheDevelopment(share, {...reply, 'messages': next}));
+      unawaited(
+        node.cacheDevelopment(share, {
+          ...reply,
+          'queued': nextQueued,
+          'messages': next,
+        }),
+      );
     } catch (_) {
       if (mounted && token == refreshToken && state != 'offline') {
         setState(() => state = 'offline');
@@ -233,7 +249,7 @@ class _DevelopmentState extends State<DevelopmentPage>
   }
 
   Future<void> submit() async {
-    if (sending || !known || !node.canSend) return;
+    if (sending || attaching || !known || !node.canSend) return;
     final text = draft.text.trim();
     if (text.isEmpty) return;
     final key = uncertain ?? 'dev-${randomToken()}';
@@ -251,6 +267,9 @@ class _DevelopmentState extends State<DevelopmentPage>
         request: key,
         model: state == 'idle' ? selectedModel : null,
         effort: state == 'idle' ? selectedEffort : null,
+        attachments: pendingAttachments.isEmpty
+            ? null
+            : List<Json>.from(pendingAttachments),
         allowCachedShare: true,
       );
       if (!mounted || !known) return;
@@ -260,10 +279,12 @@ class _DevelopmentState extends State<DevelopmentPage>
         case 'queued':
           accepted = true;
           draft.clear();
+          pendingAttachments = [];
           uncertain = null;
           receipt = result['state'] == 'queued'
               ? '已排队，当前工作完成后继续'
               : '指令已提交，等待进度';
+          if (result['state'] == 'queued') queued++;
         case 'offline':
           notice(context, '电脑上的 $agent 暂时无法连接，指令未提交');
         default:
@@ -282,7 +303,11 @@ class _DevelopmentState extends State<DevelopmentPage>
           if (state == 'idle' || state == 'failed') state = 'running';
         });
         unawaited(
-          node.cacheDevelopment(share, {'state': 'running', 'messages': next}),
+          node.cacheDevelopment(share, {
+            'state': 'running',
+            'queued': queued,
+            'messages': next,
+          }),
         );
       }
     } catch (e) {
@@ -292,6 +317,84 @@ class _DevelopmentState extends State<DevelopmentPage>
         setState(() => sending = false);
         await refresh();
       }
+    }
+  }
+
+  Future<void> pickAttachments() async {
+    if (attaching || sending || !known || !node.canSend) return;
+    final picked = await FilePicker.pickFiles(
+      type: FileType.any,
+    );
+    if (!mounted || picked.isEmpty) return;
+    setState(() => attaching = true);
+    try {
+      final uploaded = <Json>[];
+      for (final file in picked) {
+        if (file.path == null) throw const LinkError('无法读取所选文件');
+        uploaded.add(await node.uploadAttachment(File(file.path!)));
+      }
+      if (mounted) {
+        setState(() => pendingAttachments = [...pendingAttachments, ...uploaded]);
+      }
+    } catch (error) {
+      if (mounted) notice(context, error);
+    } finally {
+      if (mounted) setState(() => attaching = false);
+    }
+  }
+
+  Future<void> interrupt() async {
+    if (interrupting || !known || !node.canSend) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('停止当前运行？'),
+        content: Text(
+          queued > 0
+              ? '当前 turn 会停止，已有 $queued 条排队指令保留，并从第一条继续。'
+              : '当前 turn 会停止，已产生的文件修改会保留。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(queued > 0 ? '停止并继续队列' : '停止当前'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() {
+      interrupting = true;
+      refreshToken++;
+    });
+    timer?.cancel();
+    try {
+      final result = await node.interruptProject(
+        share,
+        allowCachedShare: true,
+      );
+      if (!mounted) return;
+      final nextQueued = result['queued'] as int? ?? queued;
+      final resultState = result['state'];
+      setState(() {
+        queued = nextQueued;
+        receipt = switch (resultState) {
+          'continued' => '已停止当前，已启动排队队列（共 $nextQueued 条）',
+          'interrupted' => '当前运行已停止，已产生的修改保留',
+          'idle' => '当前没有正在运行的指令',
+          _ => null,
+        };
+        if (resultState == 'continued') state = 'running';
+      });
+      await refresh(force: true);
+    } catch (error) {
+      if (mounted) notice(context, error);
+    } finally {
+      if (mounted) setState(() => interrupting = false);
     }
   }
 
@@ -430,14 +533,16 @@ class _DevelopmentState extends State<DevelopmentPage>
         ? '电脑离线'
         : switch (state) {
             'idle' => '可以继续',
-            'waiting' => prompt == null ? '请查看电脑' : '等你确认',
+            'waiting' => prompt == null
+                ? (queued > 0 ? '排队中（$queued）' : '请查看电脑')
+                : '等你确认',
             'running' => '正在开发',
             'failed' => '上一轮未完成',
             'offline' => '$agent 未就绪',
             _ => '正在连接',
           };
     return PopScope(
-      canPop: !sending,
+      canPop: !sending && !interrupting,
       child: Scaffold(
         appBar: AppBar(
           title: Text(widget.share['title'], overflow: TextOverflow.ellipsis),
@@ -742,6 +847,36 @@ class _DevelopmentState extends State<DevelopmentPage>
                         style: const TextStyle(color: teal),
                       ),
                     ),
+                  if (available && prompt == null &&
+                      (state == 'running' || state == 'waiting'))
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: OutlinedButton.icon(
+                          onPressed: interrupting ? null : interrupt,
+                          icon: interrupting
+                              ? const SizedBox.square(
+                                  dimension: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : Icon(
+                                  queued > 0
+                                      ? Icons.skip_next_rounded
+                                      : Icons.stop_circle_outlined,
+                                ),
+                          label: Text(
+                            interrupting
+                                ? '处理中'
+                                : queued > 0
+                                ? '停止当前，继续队列'
+                                : '停止当前',
+                          ),
+                        ),
+                      ),
+                    ),
                   if (uncertain != null)
                     ListTile(
                       title: const Text('提交结果待核对，请先查看进度。'),
@@ -763,6 +898,34 @@ class _DevelopmentState extends State<DevelopmentPage>
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            if (pendingAttachments.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: Wrap(
+                                  spacing: 6,
+                                  runSpacing: 4,
+                                  children: [
+                                    for (final attachment in pendingAttachments)
+                                      InputChip(
+                                        avatar: const Icon(
+                                          Icons.attach_file_rounded,
+                                          size: 16,
+                                        ),
+                                        label: Text(
+                                          attachment['name'] as String? ?? '附件',
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                        onDeleted: sending || attaching
+                                            ? null
+                                            : () => setState(
+                                                () => pendingAttachments.remove(
+                                                  attachment,
+                                                ),
+                                              ),
+                                      ),
+                                  ],
+                                ),
+                              ),
                             const Text(
                               '开发指令可修改项目文件、运行命令',
                               style: TextStyle(fontSize: 12, color: muted),
@@ -774,7 +937,8 @@ class _DevelopmentState extends State<DevelopmentPage>
                                 Expanded(
                                   child: TextField(
                                     controller: draft,
-                                    readOnly: sending || uncertain != null,
+                                    readOnly:
+                                        sending || attaching || uncertain != null,
                                     minLines: 1,
                                     maxLines: 4,
                                     maxLength: Wire.textLimit,
@@ -793,10 +957,27 @@ class _DevelopmentState extends State<DevelopmentPage>
                                   ),
                                 ),
                                 const SizedBox(width: 8),
+                                IconButton(
+                                  onPressed:
+                                      !available || sending || attaching
+                                      ? null
+                                      : pickAttachments,
+                                  tooltip: '添加附件',
+                                  icon: attaching
+                                      ? const SizedBox.square(
+                                          dimension: 20,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        )
+                                      : const Icon(Icons.attach_file_rounded),
+                                ),
+                                const SizedBox(width: 2),
                                 FilledButton(
                                   onPressed:
                                       !available ||
                                           sending ||
+                                          attaching ||
                                           state == 'loading' ||
                                           state == 'offline'
                                       ? null

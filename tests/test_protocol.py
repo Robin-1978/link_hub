@@ -204,6 +204,8 @@ async def test_device_wire_contract(site, monkeypatch):
             return {"state": "idle", "messages": []}
         if isinstance(query, rpc.DevelopmentModels):
             return {"models": [{"id": "openai/gpt-6.1", "title": "GPT-6.1"}]}
+        if isinstance(query, rpc.DevelopmentInterrupt):
+            return {"state": "continued", "queued": 1}
         return {"state": "queued"}
 
     monkeypatch.setattr("link_node.projects.dispatch", project)
@@ -258,6 +260,7 @@ async def test_device_wire_contract(site, monkeypatch):
             await client.call(
                 channel, "development.send", share="s1", text="Run tests", clientRequestId="d1"
             )
+            await client.call(channel, "development.interrupt", share="s1")
             await client.call(
                 channel, "development.reply", share="s1", prompt="p1", decision="deny"
             )

@@ -16,6 +16,24 @@
     {
       "request": {
         "jsonrpc": "2.0",
+        "id": "interrupt",
+        "method": "development.interrupt",
+        "params": {
+          "share": "s1"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": "interrupt",
+        "result": {
+          "state": "continued",
+          "queued": 1
+        }
+      }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
         "id": "folders",
         "method": "development.folders",
         "params": {

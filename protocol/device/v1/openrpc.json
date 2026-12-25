@@ -1,6 +1,6 @@
 {
   "openrpc": "1.3.2",
-  "info": {"title": "Link device API", "version": "1.7.0"},
+  "info": {"title": "Link device API", "version": "1.8.0"},
   "x-profile": "link.device.v1",
   "x-envelopes": {"$ref": "../../common/v1/rpc.json#/definitions"},
   "x-additionalParams": false,
@@ -152,9 +152,20 @@
         {"name": "text", "required": true, "schema": {"$ref": "../../common/v1/types.json#/definitions/Text"}},
         {"name": "clientRequestId", "required": true, "schema": {"$ref": "../../common/v1/types.json#/definitions/ID"}},
         {"name": "model", "required": false, "schema": {"$ref": "../../common/v1/types.json#/definitions/ModelRef"}},
-        {"name": "effort", "required": false, "schema": {"$ref": "../../common/v1/types.json#/definitions/ID"}}
+        {"name": "effort", "required": false, "schema": {"$ref": "../../common/v1/types.json#/definitions/ID"}},
+        {"name": "attachments", "required": false, "schema": {"type": "array", "maxItems": 8, "items": {"$ref": "../../common/v1/types.json#/definitions/Attachment"}}}
       ],
       "result": {"name": "receipt", "schema": {"$ref": "schemas/development.json#/definitions/Receipt"}},
+      "errors": [{"$ref": "#/components/errors/InvalidParams"}, {"$ref": "#/components/errors/ReadOnly"}]
+    },
+    {
+      "name": "development.interrupt",
+      "summary": "停止当前原生 turn，并显式启动第一条已排队指令。没有排队内容时只停止当前 turn。",
+      "paramStructure": "by-name",
+      "params": [
+        {"name": "share", "required": true, "schema": {"$ref": "../../common/v1/types.json#/definitions/ID"}}
+      ],
+      "result": {"name": "receipt", "schema": {"$ref": "schemas/development.json#/definitions/InterruptReceipt"}},
       "errors": [{"$ref": "#/components/errors/InvalidParams"}, {"$ref": "#/components/errors/ReadOnly"}]
     },
     {

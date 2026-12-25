@@ -151,6 +151,7 @@ class DeviceCache {
     final row = <String, dynamic>{
       'share': share,
       'state': page['state'],
+      if (page['queued'] is int) 'queued': page['queued'],
       'changedAt': _now().millisecondsSinceEpoch ~/ 1000,
       'messages': messages,
     };
@@ -207,6 +208,7 @@ class DeviceCache {
           developments[share] = {
             'share': share,
             'state': row['state'],
+            if (row['queued'] is int) 'queued': row['queued'],
             'changedAt': row['changedAt'],
             'messages': messages,
           };

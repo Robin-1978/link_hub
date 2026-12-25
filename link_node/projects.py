@@ -4,10 +4,21 @@ import asyncio
 import hashlib
 import json
 import logging
+import os
+import re
+import shutil
+import time
+from pathlib import Path
 
 from websockets.exceptions import WebSocketException
 
-from ._protocol import LIMIT, DevelopmentModels, DevelopmentReply, DevelopmentSend
+from ._protocol import (
+    LIMIT,
+    DevelopmentInterrupt,
+    DevelopmentModels,
+    DevelopmentReply,
+    DevelopmentSend,
+)
 from .project_adapters import PROVIDERS
 
 log = logging.getLogger(__name__)
@@ -58,6 +69,46 @@ def progress(state, entries):
     return result
 
 
+async def materialize_attachments(node, device, grant, attachments):
+    """Copy phone uploads into a project-local inbox for native tools."""
+    if not attachments:
+        return []
+    owner_row = node.store.db.execute("SELECT owner FROM devices WHERE id=?", (device,)).fetchone()
+    if not owner_row:
+        raise PermissionError()
+    owner = f"{node.cfg.nodeId}/{owner_row['owner']}"
+    root = Path(grant["directory"]) / ".link" / "attachments"
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    ignore = root / ".gitignore"
+    if not ignore.exists():
+        ignore.write_text("*\n!.gitignore\n", encoding="utf-8")
+    cutoff = time.time() - 7 * 86400
+    for old in root.iterdir():
+        try:
+            if old.is_file() and old.stat().st_mtime < cutoff:
+                old.unlink()
+        except OSError:
+            continue
+    paths = []
+    for value in attachments:
+        meta = node.store.attachments.metadata(value)
+        row = node.store.attachments.row(owner, meta.id)
+        if row["state"] != "ready" or node.store.attachments._json(row) != meta.model_dump():
+            raise ValueError("attachment is not available for this development session")
+        source = Path(row["path"])
+        if not source.is_file():
+            raise ValueError("attachment file is unavailable")
+        name = re.sub(r"[^A-Za-z0-9._ -]", "_", meta.name).strip(" .") or "attachment"
+        target = root / f"{meta.id}-{name}"
+        await asyncio.to_thread(shutil.copyfile, source, target)
+        try:
+            os.chmod(target, 0o600)
+        except OSError:
+            pass
+        paths.append(str(target.relative_to(grant["directory"])))
+    return paths
+
+
 async def dispatch(node, device, query):
     db = node.store.db
     share = query.share
@@ -75,9 +126,14 @@ async def dispatch(node, device, query):
     grant = check()
     send = isinstance(query, DevelopmentSend)
     models = isinstance(query, DevelopmentModels)
+    interrupt = isinstance(query, DevelopmentInterrupt)
     reply = isinstance(query, DevelopmentReply)
     if send:
-        digest = hashlib.sha256(query.text.encode()).hexdigest()
+        if query.attachments and len(query.attachments) > 8:
+            raise ValueError("too many attachments")
+        digest = hashlib.sha256(
+            (query.text + "\0" + json.dumps(query.attachments or [], sort_keys=True)).encode()
+        ).hexdigest()
         key = hashlib.sha256((share + "/" + query.clientRequestId).encode()).hexdigest()
         found = db.execute(
             "SELECT digest,state FROM project_receipts WHERE share=? AND request=?", (share, key)
@@ -98,8 +154,25 @@ async def dispatch(node, device, query):
             result = await adapter.models()
             check()
             return result
+        if interrupt:
+            check()
+            result = await adapter.interrupt()
+            check()
+            return result
         if not send:
-            result = progress(*await adapter.read(state))
+            state, entries = await adapter.read(state)
+            queued = await adapter.queued() if hasattr(adapter, "queued") else []
+            if queued:
+                # A queued input is a real user message even before the native
+                # client has delivered it into the transcript. Keep it visible
+                # on the phone and mark the session as waiting when a previous
+                # interrupt left the queue parked.
+                entries.extend(adapter.queued_entries(queued))
+                if state == "idle":
+                    state = "waiting"
+            result = progress(state, entries)
+            if queued:
+                result["queued"] = len(queued)
             check()
             if prompt := node.requests.get(share):
                 result.update(state="waiting", prompt=prompt.data)
@@ -114,12 +187,18 @@ async def dispatch(node, device, query):
             ).rowcount:
                 return {"state": "unknown"}
         attempted = True
+        text = query.text
+        if query.attachments:
+            paths = await materialize_attachments(node, device, grant, query.attachments)
+            text += "\n\n附件已保存到项目目录，请使用原生工具查看或处理：\n" + "\n".join(
+                f"- {path}" for path in paths
+            )
         if query.model is None and query.effort is None:
-            result = await adapter.send(state, query.text, key, check)
+            result = await adapter.send(state, text, key, check)
         else:
             result = await adapter.send(
                 state,
-                query.text,
+                text,
                 key,
                 check,
                 model=query.model,
