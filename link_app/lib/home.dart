@@ -580,57 +580,64 @@ class _ProjectRequestCardState extends State<_ProjectRequestCard> {
 class _Welcome extends StatelessWidget {
   const _Welcome();
   @override
-  Widget build(BuildContext context) => Card(
-    child: Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const CircleAvatar(
-            backgroundColor: pale,
-            radius: 32,
-            child: Icon(Icons.devices_rounded, size: 34, color: teal),
-          ),
-          const SizedBox(height: 24),
-          Text(
-            '连接你的节点',
-            style: Theme.of(
-              context,
-            ).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            '尚未配置 Hub。扫码后从你的 Node 获取连接地址，以后打开 App 自动重连。',
-            style: TextStyle(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-              height: 1.6,
-              fontSize: 16,
-            ),
-          ),
-          const SizedBox(height: 20),
-          const Divider(),
-          for (final (icon, title) in const [
-            (
-              Icons.desktop_windows_outlined,
-              '打开本机网页「绑定 App」，或运行 link_node bind-app',
-            ),
-            (Icons.qr_code_scanner, '用手机扫描网页或终端二维码'),
-            (Icons.fingerprint, '核对双方指纹，在电脑上确认'),
-          ])
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              child: Row(
-                children: [
-                  Icon(icon, color: teal),
-                  const SizedBox(width: 14),
-                  Expanded(child: Text(title)),
-                ],
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            CircleAvatar(
+              backgroundColor: scheme.primaryContainer,
+              radius: 32,
+              child: Icon(
+                Icons.devices_rounded,
+                size: 34,
+                color: scheme.onPrimaryContainer,
               ),
             ),
-        ],
+            const SizedBox(height: 24),
+            Text(
+              '连接你的节点',
+              style: Theme.of(
+                context,
+              ).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              '尚未配置 Hub。扫码后从你的 Node 获取连接地址，以后打开 App 自动重连。',
+              style: TextStyle(
+                color: scheme.onSurfaceVariant,
+                height: 1.6,
+                fontSize: 16,
+              ),
+            ),
+            const SizedBox(height: 20),
+            const Divider(),
+            for (final (icon, title) in const [
+              (
+                Icons.desktop_windows_outlined,
+                '打开本机网页「绑定 App」，或运行 link_node bind-app',
+              ),
+              (Icons.qr_code_scanner, '用手机扫描网页或终端二维码'),
+              (Icons.fingerprint, '核对双方指纹，在电脑上确认'),
+            ])
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Row(
+                  children: [
+                    Icon(icon, color: scheme.primary),
+                    const SizedBox(width: 14),
+                    Expanded(child: Text(title)),
+                  ],
+                ),
+              ),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _Activity extends StatelessWidget {

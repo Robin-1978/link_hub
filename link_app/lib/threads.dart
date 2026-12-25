@@ -254,6 +254,7 @@ class _ThreadPickerState extends State<ThreadPicker> {
   );
 
   Widget _topic(NodeSession s, Topic? local, String id) {
+    final scheme = Theme.of(context).colorScheme;
     final info = summaries[id];
     final draft = s.draft(widget.peer, id);
     final selected = id == widget.selected;
@@ -270,12 +271,14 @@ class _ThreadPickerState extends State<ThreadPicker> {
     ];
     return ListTile(
       selected: selected,
-      selectedTileColor: pale,
+      selectedTileColor: scheme.secondaryContainer,
       leading: Icon(
         selected
             ? Icons.chat_bubble_rounded
             : Icons.chat_bubble_outline_rounded,
-        color: selected || unread > 0 ? teal : muted,
+        color: selected || unread > 0
+            ? scheme.primary
+            : scheme.onSurfaceVariant,
         size: 21,
       ),
       title: Text(

@@ -14,25 +14,20 @@ const border = Color(0xffdfe8ec);
 
 ThemeData linkTheme({Brightness brightness = Brightness.light}) {
   final dark = brightness == Brightness.dark;
-  final canvas = dark ? const Color(0xff0d1517) : mist;
-  final card = dark ? const Color(0xff172326) : Colors.white;
-  final input = dark ? const Color(0xff1e2d30) : Colors.white;
-  final foreground = dark ? const Color(0xffe4f1ef) : ink;
-  final outline = dark ? const Color(0xff385256) : border;
-  final accent = dark ? const Color(0xff6bd7c8) : teal;
-  final colors = ColorScheme.fromSeed(
+  final generated = ColorScheme.fromSeed(
     seedColor: teal,
     brightness: brightness,
-  ).copyWith(primary: teal, surface: Colors.white, onSurface: ink);
-  final scheme = colors.copyWith(
-    primary: accent,
-    onPrimary: dark ? const Color(0xff003731) : Colors.white,
-    surface: card,
-    onSurface: foreground,
-    outline: outline,
-    secondary: dark ? const Color(0xff9ed8cc) : teal,
-    onSecondary: dark ? const Color(0xff073a34) : Colors.white,
   );
+  final scheme = generated.copyWith(
+    primary: dark ? generated.primary : teal,
+    onPrimary: dark ? generated.onPrimary : Colors.white,
+    secondary: dark ? generated.secondary : teal,
+    onSecondary: dark ? generated.onSecondary : Colors.white,
+  );
+  final canvas = dark ? scheme.surface : mist;
+  final card = dark ? scheme.surfaceContainerLow : Colors.white;
+  final foreground = scheme.onSurface;
+  final outline = dark ? scheme.outlineVariant : border;
   return ThemeData(
     useMaterial3: true,
     brightness: brightness,
@@ -82,21 +77,33 @@ ThemeData linkTheme({Brightness brightness = Brightness.light}) {
     ),
     dividerTheme: DividerThemeData(color: outline, thickness: 1),
     navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: card,
-      indicatorColor: dark ? const Color(0xff244743) : pale,
+      backgroundColor: scheme.surfaceContainer,
+      indicatorColor: dark ? scheme.secondaryContainer : pale,
       height: 72,
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: input,
+      fillColor: scheme.surfaceContainerHighest,
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: BorderSide(color: scheme.outlineVariant),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: BorderSide(color: scheme.primary, width: 2),
+      ),
+      hintStyle: TextStyle(color: scheme.onSurfaceVariant),
+      labelStyle: TextStyle(color: scheme.onSurfaceVariant),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
     ),
-    dialogTheme: DialogThemeData(backgroundColor: card),
-    bottomSheetTheme: BottomSheetThemeData(backgroundColor: card),
-    popupMenuTheme: PopupMenuThemeData(color: card),
+    dialogTheme: DialogThemeData(backgroundColor: scheme.surfaceContainerHigh),
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: scheme.surfaceContainerLow,
+    ),
+    popupMenuTheme: PopupMenuThemeData(color: scheme.surfaceContainerHigh),
   );
 }
 

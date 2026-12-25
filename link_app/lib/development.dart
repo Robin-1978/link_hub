@@ -838,12 +838,12 @@ class _DevelopmentState extends State<DevelopmentPage>
                                   ? '执行过程'
                                   : '进度';
                               final accent = role == 'user'
-                                  ? teal
+                                  ? scheme.primary
                                   : role == 'assistant'
-                                  ? const Color(0xff406d92)
+                                  ? scheme.secondary
                                   : role == 'tool'
-                                  ? const Color(0xff7d5d16)
-                                  : amber;
+                                  ? scheme.tertiary
+                                  : scheme.error;
                               final cardColor = role == 'user'
                                   ? scheme.primaryContainer
                                   : role == 'assistant'
@@ -1052,16 +1052,34 @@ class _DevelopmentState extends State<DevelopmentPage>
                                     minLines: 1,
                                     maxLines: 4,
                                     maxLength: Wire.textLimit,
-                                    decoration: const InputDecoration(
+                                    decoration: InputDecoration(
                                       hintText: '下一步要做什么？',
                                       counterText: '',
-                                      fillColor: mist,
+                                      fillColor: scheme.surfaceContainerHighest,
                                       filled: true,
                                       border: OutlineInputBorder(
                                         borderSide: BorderSide.none,
                                         borderRadius: BorderRadius.all(
                                           Radius.circular(18),
                                         ),
+                                      ),
+                                      enabledBorder: OutlineInputBorder(
+                                        borderRadius: BorderRadius.all(
+                                          Radius.circular(18),
+                                        ),
+                                        borderSide: BorderSide.none,
+                                      ),
+                                      focusedBorder: OutlineInputBorder(
+                                        borderRadius: BorderRadius.all(
+                                          Radius.circular(18),
+                                        ),
+                                        borderSide: BorderSide(
+                                          color: scheme.primary,
+                                          width: 1.5,
+                                        ),
+                                      ),
+                                      hintStyle: TextStyle(
+                                        color: scheme.onSurfaceVariant,
                                       ),
                                     ),
                                   ),
