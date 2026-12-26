@@ -15,6 +15,7 @@ from .sessions import prune_sessions
 
 ON_REQUEST = 1
 HANDOFF = 2
+CHAT_KINDS = {"message", "question", "proposal", "evidence"}
 
 
 class Store:
@@ -168,7 +169,7 @@ class Store:
 
     def can_chat(self, event):
         if (
-            event.kind != "message"
+            event.kind not in CHAT_KINDS
             or event.replyTo
             or event.room
             or event.caseId

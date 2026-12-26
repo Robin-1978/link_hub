@@ -282,7 +282,7 @@ async def test_direct_chat_is_opt_in_threaded_and_loop_free(pair, mode):
         )
 
 
-def test_chat_excludes_control_events_and_rechecks_grants(pair):
+def test_chat_accepts_conversational_kinds_and_rechecks_grants(pair):
     east, west = pair
     configure(west, "resume")
     agent = west.cfg.agents["agent"]
@@ -292,11 +292,24 @@ def test_chat_excludes_control_events_and_rechecks_grants(pair):
         transfer(east, west)
         return event
 
-    first = send()
     agent.chatFrom = [A]
-    send(kind="question")
-    send(kind="proposal")
-    send(kind="evidence")
+    def consume(kind):
+        send(kind=kind)
+        seq, item = west.store.next_chat(B)
+        assert item.kind == kind
+        with west.store.db:
+            assert west.store.finish_chat(seq, "ok")
+        transfer(west, east)
+
+    for kind in ("message", "question", "proposal", "evidence"):
+        consume(kind)
+
+    first = send()
+    seq, item = west.store.next_chat(B)
+    assert item.kind == "message"
+    with west.store.db:
+        assert west.store.finish_chat(seq, "ok")
+    transfer(west, east)
     send(caseId="incident")
     send(replyTo=first["eventId"])
     assert west.store.next_chat(B) is None
