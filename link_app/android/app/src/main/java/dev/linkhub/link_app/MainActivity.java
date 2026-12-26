@@ -135,21 +135,27 @@ public class MainActivity extends FlutterActivity {
                         MediaStore.Downloads._ID, MediaStore.Downloads.SIZE
                     };
                     Uri collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI;
-                    String selection;
-                    String[] selectionArgs;
+                    String selection = MediaStore.Downloads.DISPLAY_NAME + "=? AND " +
+                        MediaStore.Downloads.RELATIVE_PATH + "=? AND " +
+                        MediaStore.Downloads.SIZE + "=? AND " +
+                        MediaStore.Downloads.IS_PENDING + "=0";
+                    String[] selectionArgs = new String[] {safeName, relativePath,
+                        Long.toString(input.length())};
                     if (id != null && !id.isEmpty()) {
-                        selection = MediaStore.Downloads.TITLE + "=? AND " +
+                        String byId = MediaStore.Downloads.TITLE + "=? AND " +
                             MediaStore.Downloads.RELATIVE_PATH + "=? AND " +
                             MediaStore.Downloads.IS_PENDING + "=0";
-                        selectionArgs = new String[] {"link-" + id, relativePath};
-                    } else {
-                        selection = MediaStore.Downloads.DISPLAY_NAME + "=? AND " +
-                            MediaStore.Downloads.RELATIVE_PATH + "=? AND " +
-                            MediaStore.Downloads.SIZE + "=? AND " +
-                            MediaStore.Downloads.IS_PENDING + "=0";
-                        selectionArgs = new String[] {safeName, relativePath,
-                            Long.toString(input.length())};
+                        try (android.database.Cursor cursor = resolver.query(
+                            collection, projection, byId,
+                            new String[] {"link-" + id, relativePath}, null)) {
+                            if (cursor != null && cursor.moveToFirst()) {
+                                result.success("下载/Link/" + safeName);
+                                return;
+                            }
+                        }
                     }
+                    // 0.0.39 did not write the Link id into MediaStore. Reuse
+                    // such a file when its visible name and verified size match.
                     try (android.database.Cursor cursor = resolver.query(
                         collection, projection, selection, selectionArgs, null)) {
                         if (cursor != null && cursor.moveToFirst()) {
