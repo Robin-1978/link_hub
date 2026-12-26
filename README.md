@@ -22,7 +22,9 @@ Link Hub 负责这些协作状态，原生 Agent 继续负责自己的模型上�
 
 ## 产品示意图
 
-<p><img src="docs/assets/link-hub-product.svg" alt="Link Hub 产品示意图" width="900"></p>
+<p><img src="docs/assets/link-hub-product.png" alt="Link Hub 产品示意图" width="900"></p>
+
+矢量源文件保存在 [`docs/assets/link-hub-product.svg`](docs/assets/link-hub-product.svg)，PNG 用于 GitHub 和文档预览的稳定显示。
 
 ## 技术架构
 
