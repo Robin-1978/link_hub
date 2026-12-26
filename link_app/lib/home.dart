@@ -29,7 +29,7 @@ class Home extends StatefulWidget {
 class _HomeState extends State<Home> with WidgetsBindingObserver {
   final workspace = Workspace();
   int tab = 0;
-  static const titles = ['工作台', '会话', '节点'];
+  static const titles = ['工作台', '消息', '节点'];
 
   @override
   void initState() {
@@ -284,9 +284,15 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                     label: '工作台',
                   ),
                   NavigationDestination(
-                    icon: _NavIcon(Icons.forum_outlined, chatCount),
-                    selectedIcon: _NavIcon(Icons.forum, chatCount),
-                    label: '会话',
+                    icon: _NavIcon(
+                      Icons.chat_bubble_outline_rounded,
+                      chatCount,
+                    ),
+                    selectedIcon: _NavIcon(
+                      Icons.chat_bubble_rounded,
+                      chatCount,
+                    ),
+                    label: '消息',
                   ),
                   const NavigationDestination(
                     icon: Icon(Icons.dns_outlined),

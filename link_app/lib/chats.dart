@@ -78,7 +78,7 @@ class ChatHeader extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final canSwitch = s.identities.length > 1 && s.online;
     return Padding(
-      padding: const EdgeInsets.only(top: 6),
+      padding: const EdgeInsets.only(top: 2, bottom: 4),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -103,51 +103,43 @@ class ChatHeader extends StatelessWidget {
                         value: i['name'],
                         child: Text(
                           i['name'] == s.device.endpoint.owner
-                              ? '我的会话'
+                              ? '我的消息'
                               : '以 ${i["self"]} 发送',
                         ),
                       ),
                   ],
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  padding: EdgeInsets.zero,
+                  child: Row(
                     children: [
-                      Row(
-                        children: [
-                          Flexible(
-                            child: Text(
-                              s.personal ? s.label : s.address,
-                              style: const TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.w700,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          if (canSwitch)
-                            const Icon(Icons.expand_more_rounded, size: 21),
-                        ],
+                      Icon(
+                        Icons.circle,
+                        size: 9,
+                        color: s.online ? teal : scheme.onSurfaceVariant,
                       ),
-                      const SizedBox(height: 4),
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.circle,
-                            size: 8,
-                            color: s.online ? teal : scheme.onSurfaceVariant,
+                      const SizedBox(width: 7),
+                      Flexible(
+                        child: Text(
+                          s.personal ? s.label : s.address,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
                           ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              '${s.personal ? "我的会话" : "以 Agent 身份发送"} · ${s.online ? s.connectionPath : "离线"}${s.online && !s.writable ? " · 只读" : ""}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: scheme.onSurfaceVariant,
-                              ),
-                            ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      if (canSwitch)
+                        const Icon(Icons.expand_more_rounded, size: 19),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          '${s.online ? s.connectionPath : "离线"}${s.online && !s.writable ? " · 只读" : ""}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: scheme.onSurfaceVariant,
                           ),
-                        ],
+                        ),
                       ),
                     ],
                   ),
@@ -173,7 +165,7 @@ class ChatHeader extends StatelessWidget {
           ),
           if (s.conversations.isEmpty)
             Padding(
-              padding: EdgeInsets.fromLTRB(4, 18, 4, 8),
+              padding: const EdgeInsets.fromLTRB(4, 12, 4, 4),
               child: _EmptyContacts(s),
             ),
         ],
