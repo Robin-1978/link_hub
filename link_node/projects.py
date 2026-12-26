@@ -19,7 +19,7 @@ from ._protocol import (
     DevelopmentReply,
     DevelopmentSend,
 )
-from .project_adapters import PROVIDERS, queued_summaries
+from .project_adapters import PROVIDERS, queued_details
 
 log = logging.getLogger(__name__)
 
@@ -54,13 +54,24 @@ def _device(db, device):
 
 
 def progress(state, entries):
-    # Only displayable text. Never send the provider's raw frames or local identifiers.
+    # Only displayable text. Never send provider frames or private identifiers.
     result = {"state": state, "messages": []}
     remaining = LIMIT - 17408
-    for role, text in reversed(entries):
+    for entry in reversed(entries):
+        if len(entry) == 3:
+            role, text, metadata = entry
+        else:
+            role, text = entry
+            metadata = {}
         if not isinstance(text, str) or not text.strip():
             continue
         part = {"role": role, "text": text if len(text) <= 8192 else text[:8191] + "…"}
+        if role == "user":
+            part["origin"] = "native"
+        if isinstance(metadata, dict):
+            for key in ("clientRequestId", "origin", "delivery"):
+                if isinstance(metadata.get(key), str) and metadata[key]:
+                    part[key] = metadata[key]
         remaining -= len(json.dumps(part, ensure_ascii=False).encode()) + 4
         if remaining < 0 or len(result["messages"]) == 24:
             break
@@ -178,17 +189,15 @@ async def dispatch(node, device, query):
             state, entries = await adapter.read(state)
             queued = await adapter.queued() if hasattr(adapter, "queued") else []
             if queued:
-                # A queued input is a real user message even before the native
-                # client has delivered it into the transcript. Keep it visible
-                # on the phone and mark the session as waiting when a previous
-                # interrupt left the queue parked.
-                entries.extend(adapter.queued_entries(queued))
+                # Keep the provider queue separate from the native transcript.
+                # The client renders these inputs in its waiting area until a
+                # later read places them in the authoritative session history.
                 if state == "idle":
                     state = "waiting"
             result = progress(state, entries)
             if queued:
                 result["queued"] = len(queued)
-                result["queue"] = [{"text": text} for text in queued_summaries(queued)]
+                result["queue"] = queued_details(queued)
             check()
             if prompt := node.requests.get(share):
                 result.update(state="waiting", prompt=prompt.data)

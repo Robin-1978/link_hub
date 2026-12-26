@@ -43,6 +43,7 @@ class _DevelopmentState extends State<DevelopmentPage>
   String? uncertain;
   List<Json> entries = [];
   List<Json> queue = [];
+  List<Json> pending = [];
   List<Json> pendingAttachments = [];
   List<Json> modelChoices = [];
   String? selectedModel;
@@ -51,10 +52,9 @@ class _DevelopmentState extends State<DevelopmentPage>
   final expandedTools = <String>{};
   Json? prompt;
   Timer? timer;
-  bool reading = false,
-      sending = false,
-      foreground = true,
-      loadingModels = false;
+  bool reading = false, foreground = true, loadingModels = false;
+  int sendCount = 0;
+  bool get sending => sendCount > 0;
   bool manualRefreshing = false;
   bool interrupting = false;
   bool attaching = false;
@@ -75,6 +75,9 @@ class _DevelopmentState extends State<DevelopmentPage>
       unavailableReason = cached['reason'] as String?;
       entries = (cached['messages'] as List? ?? const []).cast<Json>();
       queue = (cached['queue'] as List? ?? const []).whereType<Json>().toList();
+      pending = (cached['pending'] as List? ?? const [])
+          .whereType<Json>()
+          .toList();
     }
     refresh();
   }
@@ -136,7 +139,11 @@ class _DevelopmentState extends State<DevelopmentPage>
     if (identical(a, b)) return true;
     if (a.length != b.length) return false;
     for (var i = 0; i < a.length; i++) {
-      if (a[i]['role'] != b[i]['role'] || a[i]['text'] != b[i]['text']) {
+      if (a[i]['role'] != b[i]['role'] ||
+          a[i]['text'] != b[i]['text'] ||
+          a[i]['clientRequestId'] != b[i]['clientRequestId'] ||
+          a[i]['origin'] != b[i]['origin'] ||
+          a[i]['delivery'] != b[i]['delivery']) {
         return false;
       }
     }
@@ -146,9 +153,85 @@ class _DevelopmentState extends State<DevelopmentPage>
   bool _sameQueue(List<Json> a, List<Json> b) {
     if (a.length != b.length) return false;
     for (var i = 0; i < a.length; i++) {
-      if (a[i]['text'] != b[i]['text']) return false;
+      if (a[i]['text'] != b[i]['text'] ||
+          a[i]['clientRequestId'] != b[i]['clientRequestId']) {
+        return false;
+      }
     }
     return true;
+  }
+
+  bool _samePending(List<Json> a, List<Json> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i]['text'] != b[i]['text'] ||
+          a[i]['clientRequestId'] != b[i]['clientRequestId'] ||
+          a[i]['delivery'] != b[i]['delivery']) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  String? _requestId(Json entry) {
+    final value = entry['clientRequestId'];
+    return value is String && value.isNotEmpty ? value : null;
+  }
+
+  List<Json> _withoutConfirmed(List<Json> current, List<Json> messages) {
+    final confirmed = {
+      for (final message in messages)
+        if (_requestId(message) case final id) id,
+    };
+    if (confirmed.isEmpty) return current;
+    return current.where((item) {
+      final id = _requestId(item);
+      return id == null || !confirmed.contains(id);
+    }).toList();
+  }
+
+  List<Json> _markLocalMessages(List<Json> messages) {
+    final local = <String, Json>{};
+    for (final item in pending) {
+      final id = _requestId(item);
+      if (id != null) local[id] = item;
+    }
+    for (final item in entries.where((item) => item['origin'] == 'app')) {
+      final id = _requestId(item);
+      if (id != null) local[id] = item;
+    }
+    return [
+      for (final message in messages)
+        if (local.containsKey(_requestId(message)))
+          {...message, 'origin': 'app'}
+        else
+          message,
+    ];
+  }
+
+  List<Json> _waitingEntries() {
+    final messageIds = {
+      for (final item in entries)
+        if (_requestId(item) case final id) id,
+    };
+    final serverIds = {
+      for (final item in queue)
+        if (_requestId(item) case final id) id,
+    };
+    final result = <Json>[];
+    for (final item in pending) {
+      final id = _requestId(item);
+      if (id == null || (!serverIds.contains(id) && !messageIds.contains(id))) {
+        result.add(item);
+      }
+    }
+    for (final item in queue) {
+      final id = _requestId(item);
+      if (id == null || !messageIds.contains(id)) {
+        result.add(item);
+      }
+    }
+    return result;
   }
 
   bool _isPrefix(List<Json> prefix, List<Json> full) {
@@ -191,7 +274,9 @@ class _DevelopmentState extends State<DevelopmentPage>
       }
       final reply = await node.project(share, allowCachedShare: true);
       if (!mounted || !known || token != refreshToken) return;
-      final fetched = (reply['messages'] as List).cast<Json>();
+      final fetched = _markLocalMessages(
+        (reply['messages'] as List).cast<Json>(),
+      );
       // A model lookup and a snapshot notification can race with a live
       // native turn. Never let an older or empty page erase output already
       // shown in this open conversation.
@@ -209,6 +294,7 @@ class _DevelopmentState extends State<DevelopmentPage>
       final nextPrompt = candidatePrompt?['id'] == node.pendingPrompt(share)
           ? candidatePrompt
           : null;
+      final nextPending = _withoutConfirmed(pending, fetched);
       final stateChanged = state != nextState;
       final entriesChanged = !_sameEntries(entries, next);
       final promptChanged = prompt?['id'] != nextPrompt?['id'];
@@ -218,17 +304,20 @@ class _DevelopmentState extends State<DevelopmentPage>
       final queuedChanged = queued != nextQueued;
       final reasonChanged = unavailableReason != nextReason;
       final queueChanged = !_sameQueue(queue, nextQueue);
+      final pendingChanged = !_samePending(pending, nextPending);
       if (stateChanged ||
           entriesChanged ||
           promptChanged ||
           queuedChanged ||
           reasonChanged ||
-          queueChanged) {
+          queueChanged ||
+          pendingChanged) {
         setState(() {
           state = nextState;
           queued = nextQueued;
           unavailableReason = nextReason;
           queue = nextQueue;
+          pending = nextPending;
           prompt = nextPrompt;
           if (nextState != 'offline') {
             if (next.isNotEmpty &&
@@ -248,6 +337,7 @@ class _DevelopmentState extends State<DevelopmentPage>
           'queued': nextQueued,
           'queue': nextQueue,
           'messages': next,
+          'pending': nextPending,
         }),
       );
     } catch (_) {
@@ -283,27 +373,48 @@ class _DevelopmentState extends State<DevelopmentPage>
   }
 
   Future<void> submit() async {
-    if (sending || attaching || !known || !node.canSend) return;
+    if (attaching || !known || !node.canSend) return;
     final text = draft.text.trim();
     if (text.isEmpty) return;
     final key = uncertain ?? 'dev-${randomToken()}';
+    final attachments = List<Json>.from(pendingAttachments);
+    final chooseSessionOptions = state == 'idle' && sendCount == 0;
+    draft.clear();
     setState(() {
-      sending = true;
+      pending = [
+        ...pending.where((item) => _requestId(item) != key),
+        <String, dynamic>{
+          'role': 'user',
+          'text': text,
+          'clientRequestId': key,
+          'origin': 'app',
+          'delivery': 'sending',
+        },
+      ];
+      pendingAttachments = [];
+      sendCount++;
       revision++;
       refreshToken++;
       reading = false;
     });
+    unawaited(
+      node.cacheDevelopment(share, {
+        'state': state,
+        'queued': queued,
+        'queue': queue,
+        'messages': entries,
+        'pending': pending,
+      }),
+    );
     timer?.cancel();
     try {
       final result = await node.project(
         share,
         text: text,
         request: key,
-        model: state == 'idle' ? selectedModel : null,
-        effort: state == 'idle' ? selectedEffort : null,
-        attachments: pendingAttachments.isEmpty
-            ? null
-            : List<Json>.from(pendingAttachments),
+        model: chooseSessionOptions ? selectedModel : null,
+        effort: chooseSessionOptions ? selectedEffort : null,
+        attachments: attachments.isEmpty ? null : attachments,
         allowCachedShare: true,
       );
       if (!mounted || !known) return;
@@ -312,35 +423,34 @@ class _DevelopmentState extends State<DevelopmentPage>
         case 'accepted':
         case 'queued':
           accepted = true;
-          draft.clear();
-          pendingAttachments = [];
           uncertain = null;
           receipt = result['state'] == 'queued'
               ? '已排队，当前工作完成后继续'
               : '指令已提交，等待进度';
           if (result['state'] == 'queued') {
             queued++;
-          } else {
-            queue = [];
           }
+          pending = [
+            for (final item in pending)
+              _requestId(item) == key
+                  ? {...item, 'delivery': result['state']}
+                  : item,
+          ];
         case 'offline':
+          pending = pending.where((item) => _requestId(item) != key).toList();
           notice(
             context,
             result['reason'] as String? ?? '电脑上的 $agent 暂时无法连接，指令未提交',
           );
         default:
           uncertain = key;
+          pending = [
+            for (final item in pending)
+              _requestId(item) == key ? {...item, 'delivery': 'unknown'} : item,
+          ];
       }
       if (accepted && mounted) {
-        // The native client may acknowledge queue/add before its next
-        // thread/list snapshot contains the user item. Show the instruction
-        // immediately and let the authoritative read merge over it later.
-        final next = [
-          ...entries,
-          <String, dynamic>{'role': 'user', 'text': text},
-        ];
         setState(() {
-          entries = next;
           if (state == 'idle' || state == 'failed') state = 'running';
         });
         unawaited(
@@ -348,22 +458,31 @@ class _DevelopmentState extends State<DevelopmentPage>
             'state': 'running',
             'queued': queued,
             'queue': queue,
-            'messages': next,
+            'messages': entries,
+            'pending': pending,
           }),
         );
       }
     } catch (e) {
-      if (mounted && known) uncertain = key;
+      if (mounted && known) {
+        uncertain = key;
+        setState(() {
+          pending = [
+            for (final item in pending)
+              _requestId(item) == key ? {...item, 'delivery': 'unknown'} : item,
+          ];
+        });
+      }
     } finally {
       if (mounted) {
-        setState(() => sending = false);
+        setState(() => sendCount = sendCount > 0 ? sendCount - 1 : 0);
         await refresh();
       }
     }
   }
 
   Future<void> pickAttachments() async {
-    if (attaching || sending || !known || !node.canSend) return;
+    if (attaching || !known || !node.canSend) return;
     final picked = await FilePicker.pickFiles(type: FileType.any);
     if (!mounted || picked.isEmpty) return;
     setState(() => attaching = true);
@@ -450,6 +569,8 @@ class _DevelopmentState extends State<DevelopmentPage>
     return '会话模型';
   }
 
+  String get chosenEffortLabel => selectedEffort ?? '默认强度';
+
   String toolPreview(String text) {
     final split = text.indexOf('\n\n');
     final head = split < 0 ? text : text.substring(0, split);
@@ -461,110 +582,134 @@ class _DevelopmentState extends State<DevelopmentPage>
     return '$head\n\n$excerpt\n\n输出较长，点击展开完整结果';
   }
 
-  Future<void> chooseModel() async {
-    if (loadingModels) return;
+  Future<bool> _loadModels() async {
+    if (loadingModels) return false;
     setState(() => loadingModels = true);
     try {
       final result = await node.models(share, allowCachedShare: true);
-      if (!mounted) return;
+      if (!mounted) return false;
       modelChoices = (result['models'] as List? ?? const []).cast<Json>();
       currentModel = result['current'];
-      await showModalBottomSheet<void>(
-        context: context,
-        showDragHandle: true,
-        builder: (context) => SafeArea(
-          child: ListView(
-            shrinkWrap: true,
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-            children: [
-              const ListTile(
-                title: Text('选择模型'),
-                subtitle: Text('不选择时沿用原生会话当前模型，只影响下一条指令。'),
-              ),
+      return true;
+    } catch (error) {
+      if (mounted) notice(context, error);
+      return false;
+    } finally {
+      if (mounted) setState(() => loadingModels = false);
+    }
+  }
+
+  Future<void> chooseModel() async {
+    if (!await _loadModels() || !mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+          children: [
+            const ListTile(
+              title: Text('选择模型'),
+              subtitle: Text('不选择时沿用原生会话当前模型，只影响下一条指令。'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.auto_awesome_outlined),
+              title: const Text('沿用会话模型'),
+              subtitle: Text(currentModel ?? '由 Codex 或 OpenCode 决定'),
+              trailing: selectedModel == null
+                  ? const Icon(Icons.check, color: teal)
+                  : null,
+              onTap: () {
+                setState(() {
+                  selectedModel = null;
+                  selectedEffort = null;
+                });
+                Navigator.pop(context);
+              },
+            ),
+            for (final model in modelChoices)
               ListTile(
-                leading: const Icon(Icons.auto_awesome_outlined),
-                title: const Text('沿用会话模型'),
-                subtitle: Text(currentModel ?? '由 Codex 或 OpenCode 决定'),
-                trailing: selectedModel == null
+                leading: const Icon(Icons.smart_toy_outlined),
+                title: Text(modelLabel(model)),
+                subtitle: Text(model['id']),
+                trailing: selectedModel == model['id']
                     ? const Icon(Icons.check, color: teal)
                     : null,
                 onTap: () {
                   setState(() {
-                    selectedModel = null;
+                    selectedModel = model['id'];
                     selectedEffort = null;
                   });
                   Navigator.pop(context);
                 },
               ),
-              for (final model in modelChoices)
-                ListTile(
-                  leading: const Icon(Icons.smart_toy_outlined),
-                  title: Text(modelLabel(model)),
-                  subtitle: Text(model['id']),
-                  trailing: selectedModel == model['id']
-                      ? const Icon(Icons.check, color: teal)
-                      : null,
-                  onTap: () {
-                    final efforts = (model['efforts'] as List? ?? const [])
-                        .cast<String>();
-                    if (efforts.isEmpty) {
-                      setState(() {
-                        selectedModel = model['id'];
-                        selectedEffort = null;
-                      });
-                      Navigator.pop(context);
-                      return;
-                    }
-                    showModalBottomSheet<void>(
-                      context: context,
-                      showDragHandle: true,
-                      builder: (context) => SafeArea(
-                        child: ListView(
-                          shrinkWrap: true,
-                          padding: const EdgeInsets.only(bottom: 24),
-                          children: [
-                            ListTile(
-                              title: Text(modelLabel(model)),
-                              subtitle: const Text('选择推理强度'),
-                            ),
-                            for (final effort in efforts)
-                              ListTile(
-                                title: Text(effort),
-                                onTap: () {
-                                  setState(() {
-                                    selectedModel = model['id'];
-                                    selectedEffort = effort;
-                                  });
-                                  Navigator.pop(context);
-                                  Navigator.pop(context);
-                                },
-                              ),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              if (modelChoices.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.all(20),
-                  child: Text('当前客户端没有返回可切换的模型，将继续使用会话默认模型。'),
-                ),
-            ],
-          ),
+            if (modelChoices.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(20),
+                child: Text('当前客户端没有返回可切换的模型，将继续使用会话默认模型。'),
+              ),
+          ],
         ),
-      );
-    } catch (error) {
-      if (mounted) notice(context, error);
-    } finally {
-      if (mounted) setState(() => loadingModels = false);
+      ),
+    );
+  }
+
+  Future<void> chooseEffort() async {
+    if (!await _loadModels() || !mounted) return;
+    final modelId = selectedModel ?? currentModel;
+    final model = modelChoices
+        .where((item) => item['id'] == modelId)
+        .firstOrNull;
+    final efforts = (model?['efforts'] as List? ?? const []).cast<String>();
+    if (efforts.isEmpty) {
+      notice(context, '当前模型没有可选的推理强度');
+      return;
     }
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.only(bottom: 24),
+          children: [
+            ListTile(
+              title: const Text('推理强度'),
+              subtitle: Text(model == null ? '当前模型' : modelLabel(model)),
+            ),
+            ListTile(
+              title: const Text('默认'),
+              trailing: selectedEffort == null
+                  ? const Icon(Icons.check, color: teal)
+                  : null,
+              onTap: () {
+                setState(() => selectedEffort = null);
+                Navigator.pop(context);
+              },
+            ),
+            for (final effort in efforts)
+              ListTile(
+                title: Text(effort),
+                trailing: selectedEffort == effort
+                    ? const Icon(Icons.check, color: teal)
+                    : null,
+                onTap: () {
+                  setState(() => selectedEffort = effort);
+                  Navigator.pop(context);
+                },
+              ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final available = node.canSend && known;
+    final waiting = _waitingEntries();
     final status = !known
         ? '已停止分享'
         : node.connecting
@@ -655,59 +800,107 @@ class _DevelopmentState extends State<DevelopmentPage>
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
-                              Tooltip(
-                                message: selectedModel == null
-                                    ? '沿用会话模型'
-                                    : '本次使用 $chosenModelLabel',
-                                child: TextButton.icon(
-                                  onPressed: available && !loadingModels
-                                      ? chooseModel
-                                      : null,
-                                  style: TextButton.styleFrom(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 0,
-                                      vertical: 0,
-                                    ),
-                                    minimumSize: Size.zero,
-                                    tapTargetSize:
-                                        MaterialTapTargetSize.shrinkWrap,
-                                    alignment: Alignment.centerLeft,
-                                  ),
-                                  icon: loadingModels
-                                      ? const SizedBox(
-                                          width: 14,
-                                          height: 14,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2,
+                              Row(
+                                children: [
+                                  Flexible(
+                                    child: Tooltip(
+                                      message: selectedModel == null
+                                          ? '沿用会话模型'
+                                          : '本次使用 $chosenModelLabel',
+                                      child: TextButton.icon(
+                                        onPressed: available && !loadingModels
+                                            ? chooseModel
+                                            : null,
+                                        style: TextButton.styleFrom(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 0,
+                                            vertical: 0,
                                           ),
-                                        )
-                                      : const Icon(
-                                          Icons.tune_rounded,
+                                          minimumSize: Size.zero,
+                                          tapTargetSize:
+                                              MaterialTapTargetSize.shrinkWrap,
+                                          alignment: Alignment.centerLeft,
+                                        ),
+                                        icon: loadingModels
+                                            ? const SizedBox(
+                                                width: 14,
+                                                height: 14,
+                                                child:
+                                                    CircularProgressIndicator(
+                                                      strokeWidth: 2,
+                                                    ),
+                                              )
+                                            : const Icon(
+                                                Icons.tune_rounded,
+                                                size: 15,
+                                              ),
+                                        label: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Flexible(
+                                              child: Text(
+                                                chosenModelLabel,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  fontSize: 12,
+                                                ),
+                                              ),
+                                            ),
+                                            const Icon(
+                                              Icons.expand_more_rounded,
+                                              size: 14,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Flexible(
+                                    child: Tooltip(
+                                      message: '下一条指令的推理强度',
+                                      child: TextButton.icon(
+                                        onPressed: available && !loadingModels
+                                            ? chooseEffort
+                                            : null,
+                                        style: TextButton.styleFrom(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 0,
+                                            vertical: 0,
+                                          ),
+                                          minimumSize: Size.zero,
+                                          tapTargetSize:
+                                              MaterialTapTargetSize.shrinkWrap,
+                                          alignment: Alignment.centerLeft,
+                                        ),
+                                        icon: const Icon(
+                                          Icons.speed_outlined,
                                           size: 15,
                                         ),
-                                  label: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      ConstrainedBox(
-                                        constraints: const BoxConstraints(
-                                          maxWidth: 78,
-                                        ),
-                                        child: Text(
-                                          selectedModel == null
-                                              ? '会话模型'
-                                              : chosenModelLabel,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(fontSize: 12),
+                                        label: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Flexible(
+                                              child: Text(
+                                                chosenEffortLabel,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  fontSize: 12,
+                                                ),
+                                              ),
+                                            ),
+                                            const Icon(
+                                              Icons.expand_more_rounded,
+                                              size: 14,
+                                            ),
+                                          ],
                                         ),
                                       ),
-                                      const Icon(
-                                        Icons.expand_more_rounded,
-                                        size: 14,
-                                      ),
-                                    ],
+                                    ),
                                   ),
-                                ),
+                                ],
                               ),
                             ],
                           ),
@@ -780,7 +973,7 @@ class _DevelopmentState extends State<DevelopmentPage>
                         ],
                       ),
                     ),
-                  if (queue.isNotEmpty)
+                  if (waiting.isNotEmpty)
                     Card(
                       margin: const EdgeInsets.fromLTRB(14, 0, 14, 6),
                       elevation: 0,
@@ -791,10 +984,11 @@ class _DevelopmentState extends State<DevelopmentPage>
                       ),
                       child: ExpansionTile(
                         leading: const Icon(Icons.queue_rounded, color: amber),
-                        title: Text('排队指令（${queue.length}）'),
-                        subtitle: const Text('当前工作完成后按顺序执行'),
+                        title: Text('等待中的指令（${waiting.length}）'),
+                        subtitle: const Text('原生 Agent 确认后移入上方会话记录'),
+                        initiallyExpanded: true,
                         children: [
-                          for (var i = 0; i < queue.length; i++)
+                          for (var i = 0; i < waiting.length; i++)
                             ListTile(
                               dense: true,
                               leading: CircleAvatar(
@@ -802,10 +996,17 @@ class _DevelopmentState extends State<DevelopmentPage>
                                 child: Text('${i + 1}'),
                               ),
                               title: Text(
-                                queue[i]['text'] as String? ?? '未命名指令',
+                                waiting[i]['text'] as String? ?? '未命名指令',
                                 maxLines: 3,
                                 overflow: TextOverflow.ellipsis,
                               ),
+                              subtitle: Text(switch (waiting[i]['delivery']) {
+                                'sending' => '正在发送到原生 Agent',
+                                'accepted' => '原生已接受，等待会话同步',
+                                'queued' => '原生队列中',
+                                'unknown' => '提交结果待核对',
+                                _ => '等待会话确认',
+                              }),
                             ),
                         ],
                       ),
@@ -831,7 +1032,9 @@ class _DevelopmentState extends State<DevelopmentPage>
                             itemCount: entries.length,
                             itemBuilder: (context, i) {
                               final e = entries[entries.length - 1 - i];
-                              final own = e['role'] == 'user';
+                              final own =
+                                  e['role'] == 'user' &&
+                                  e['origin'] != 'native';
                               final intermediate =
                                   !own && e['role'] != 'assistant';
                               final role = e['role'];
@@ -844,7 +1047,7 @@ class _DevelopmentState extends State<DevelopmentPage>
                                   ? toolPreview(text)
                                   : text;
                               final label = role == 'user'
-                                  ? '你'
+                                  ? (own ? '你' : '原生会话')
                                   : role == 'assistant'
                                   ? agent
                                   : role == 'tool'
@@ -1002,7 +1205,13 @@ class _DevelopmentState extends State<DevelopmentPage>
                         onPressed: sending
                             ? null
                             : () => setState(() {
+                                final key = uncertain;
                                 uncertain = null;
+                                if (key != null) {
+                                  pending = pending
+                                      .where((item) => _requestId(item) != key)
+                                      .toList();
+                                }
                                 draft.clear();
                               }),
                         child: const Text('清除'),
@@ -1033,7 +1242,7 @@ class _DevelopmentState extends State<DevelopmentPage>
                                           attachment['name'] as String? ?? '附件',
                                           overflow: TextOverflow.ellipsis,
                                         ),
-                                        onDeleted: sending || attaching
+                                        onDeleted: attaching
                                             ? null
                                             : () => setState(
                                                 () => pendingAttachments.remove(
@@ -1058,10 +1267,7 @@ class _DevelopmentState extends State<DevelopmentPage>
                                 Expanded(
                                   child: TextField(
                                     controller: draft,
-                                    readOnly:
-                                        sending ||
-                                        attaching ||
-                                        uncertain != null,
+                                    readOnly: attaching || uncertain != null,
                                     minLines: 1,
                                     maxLines: 4,
                                     maxLength: Wire.textLimit,
@@ -1097,11 +1303,18 @@ class _DevelopmentState extends State<DevelopmentPage>
                                     ),
                                   ),
                                 ),
-                                const SizedBox(width: 8),
+                                const SizedBox(width: 4),
                                 IconButton(
-                                  onPressed: !available || sending || attaching
+                                  onPressed: !available || attaching
                                       ? null
                                       : pickAttachments,
+                                  style: IconButton.styleFrom(
+                                    padding: const EdgeInsets.all(4),
+                                    minimumSize: const Size(32, 40),
+                                    tapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                    visualDensity: VisualDensity.compact,
+                                  ),
                                   tooltip: '添加附件',
                                   icon: attaching
                                       ? const SizedBox.square(
@@ -1112,7 +1325,7 @@ class _DevelopmentState extends State<DevelopmentPage>
                                         )
                                       : const Icon(Icons.attach_file_rounded),
                                 ),
-                                const SizedBox(width: 8),
+                                const SizedBox(width: 6),
                                 Tooltip(
                                   message: uncertain != null
                                       ? '重试'
@@ -1124,7 +1337,6 @@ class _DevelopmentState extends State<DevelopmentPage>
                                   child: IconButton.filled(
                                     onPressed:
                                         !available ||
-                                            sending ||
                                             attaching ||
                                             state == 'loading' ||
                                             state == 'offline'

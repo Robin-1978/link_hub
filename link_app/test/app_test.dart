@@ -602,6 +602,50 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('development sends each waiting instruction to the Node', (
+    tester,
+  ) async {
+    final project = <String, dynamic>{
+      'id': 'active',
+      'agent': 'codex',
+      'provider': 'codex',
+      'title': '当前开发',
+    };
+    final fake = FakeNode()
+      ..admin = {
+        'identities': <Json>[
+          {
+            'name': 'codex',
+            'self': 'east/codex',
+            'human': false,
+            'provider': 'codex',
+            'peers': <Json>[],
+            'rooms': <String>[],
+          },
+        ],
+        'development': [project],
+      };
+    final session = createSession(fake, admin: true);
+    await session.start();
+    await tester.pumpWidget(
+      MaterialApp(theme: linkTheme(), home: DevelopmentPage(session, project)),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), '第一条排队指令');
+    await tester.tap(find.byTooltip('排队'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '第二条排队指令');
+    await tester.tap(find.byTooltip('排队'));
+    await tester.pumpAndSettle();
+
+    final sends = fake.writes.where((item) => item['text'] != null).toList();
+    expect(sends.map((item) => item['text']), ['第一条排队指令', '第二条排队指令']);
+    expect(find.text('第一条排队指令'), findsOneWidget);
+    expect(find.text('第二条排队指令'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('development page can stop the current turn explicitly', (
     tester,
   ) async {

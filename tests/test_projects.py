@@ -17,6 +17,7 @@ from link_node.project_adapters import (
     Entry,
     OpenCode,
     codex_display,
+    queued_details,
     queued_summaries,
 )
 from link_node.project_requests import Prompt, codex_prompt, opencode_prompt
@@ -81,6 +82,41 @@ def test_native_queue_projection_is_bounded_and_hides_metadata():
         {"id": "private-3", "input": [{"type": "image", "url": "secret"}]},
     ]
     assert queued_summaries(items) == ["运行测试", "检查日志"]
+
+
+def test_native_user_projection_keeps_request_id_for_reconciliation():
+    entries = codex_display(
+        {
+            "type": "userMessage",
+            "clientId": "dev-request-1",
+            "content": [{"type": "text", "text": "继续排查"}],
+        }
+    )
+    assert entries == [
+        (
+            "user",
+            "继续排查",
+            {"origin": "native", "clientRequestId": "dev-request-1"},
+        )
+    ]
+
+
+def test_native_queue_projection_keeps_request_id_without_private_fields():
+    items = [
+        {
+            "id": "msg_dev-request-2",
+            "input": [{"type": "text", "text": "检查服务状态"}],
+            "private": "do not expose",
+        }
+    ]
+    assert queued_details(items) == [
+        {
+            "text": "检查服务状态",
+            "clientRequestId": "dev-request-2",
+            "delivery": "queued",
+            "origin": "native",
+        }
+    ]
 
 
 @pytest.fixture
@@ -460,7 +496,7 @@ async def test_codex_queue_does_not_steer_and_only_returns_visible_text():
     calls = []
 
     async def rpc_call(method, **params):
-        calls.append(method)
+        calls.append((method, params))
         return {
             "data": [
                 dict(
@@ -477,7 +513,8 @@ async def test_codex_queue_does_not_steer_and_only_returns_visible_text():
     client.rpc = rpc_call
     assert await client.read("running") == ("running", [("assistant", "1"), ("assistant", "2")])
     assert await client.send("running", "next", "id", lambda: None) == "queued"
-    assert calls == ["thread/turns/list", "thread/queue/add"]
+    assert [method for method, _ in calls] == ["thread/turns/list", "thread/queue/add"]
+    assert calls[-1][1]["clientUserMessageId"] == "id"
 
 
 async def test_codex_interrupt_starts_the_parked_queue():

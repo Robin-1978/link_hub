@@ -50,8 +50,45 @@ def _queued_entries(items):
     for item in items:
         text = _queued_text(item)
         if text:
-            result.append(("user", "排队中\n" + text))
+            metadata = {"origin": "native", "delivery": "queued"}
+            request = _request_id(item)
+            if isinstance(request, str) and request:
+                metadata["clientRequestId"] = request
+            result.append(("user", text, metadata))
     return result
+
+
+def queued_details(items, limit=8):
+    """Return queue text plus the opaque client id used for reconciliation."""
+    result = []
+    for item in items:
+        text = _queued_text(item)
+        if not text:
+            continue
+        value = {"text": text}
+        request = _request_id(item)
+        if isinstance(request, str) and request:
+            value["clientRequestId"] = request
+        value["delivery"] = "queued"
+        value["origin"] = "native"
+        result.append(value)
+        if len(result) >= limit:
+            break
+    return result
+
+
+def _request_id(item):
+    """Return the opaque request id attached to a native queue item."""
+    if not isinstance(item, dict):
+        return None
+    for key in ("clientUserMessageId", "clientId"):
+        value = item.get(key)
+        if isinstance(value, str) and value:
+            return value
+    value = item.get("id")
+    if isinstance(value, str) and value.startswith("msg_") and len(value) > 4:
+        return value[4:]
+    return None
 
 
 def queued_summaries(items, limit=8):
@@ -73,7 +110,11 @@ def codex_display(item):
         text = "\n".join(
             p.get("text", "") for p in item.get("content", []) if p.get("type") == "text"
         )
-        return [("user", _short(text))]
+        metadata = {"origin": "native"}
+        request = _request_id(item)
+        if isinstance(request, str) and request:
+            metadata["clientRequestId"] = request
+        return [("user", _short(text), metadata)]
     if kind == "agentMessage":
         return [("assistant", _short(item.get("text", "")))]
     if kind == "reasoning":

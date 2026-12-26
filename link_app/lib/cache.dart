@@ -71,11 +71,34 @@ class DeviceCache {
 
   Json? development(String share) => developments[share];
 
-  bool _sameMessage(Json a, Json b) =>
-      a['role'] == b['role'] && a['text'] == b['text'];
+  Json _developmentMessage(Json item) => {
+    'role': item['role'],
+    'text': item['text'],
+    for (final key in const ['clientRequestId', 'origin', 'delivery'])
+      if (item[key] is String && (item[key] as String).isNotEmpty)
+        key: item[key],
+  };
+
+  List<Json> _developmentMessages(Object? value) => [
+    for (final item in value is List ? value.whereType<Json>() : const <Json>[])
+      if (item['role'] is String && item['text'] is String)
+        _developmentMessage(item),
+  ];
+
+  bool _sameMessage(Json a, Json b) {
+    if (a['clientRequestId'] is String && b['clientRequestId'] is String) {
+      return a['clientRequestId'] == b['clientRequestId'] &&
+          a['role'] == b['role'] &&
+          a['text'] == b['text'];
+    }
+    return a['role'] == b['role'] && a['text'] == b['text'];
+  }
 
   bool _staleMessage(Json old, Json incoming) {
-    if (old['role'] != incoming['role'] ||
+    if ((old['clientRequestId'] is String &&
+            incoming['clientRequestId'] is String &&
+            old['clientRequestId'] != incoming['clientRequestId']) ||
+        old['role'] != incoming['role'] ||
         old['text'] is! String ||
         incoming['text'] is! String) {
       return false;
@@ -133,17 +156,9 @@ class DeviceCache {
 
   Future<void> mergeDevelopment(String share, Json page) => _enqueue(() async {
     if (_removed) return;
-    final incoming = [
-      for (final item in (page['messages'] as List? ?? const []).cast<Json>())
-        if (item['role'] is String && item['text'] is String)
-          {'role': item['role'], 'text': item['text']},
-    ];
+    final incoming = _developmentMessages(page['messages']);
     final previous = developments[share];
-    final old = [
-      for (final item
-          in (previous?['messages'] as List? ?? const []).cast<Json>())
-        {'role': item['role'], 'text': item['text']},
-    ];
+    final old = _developmentMessages(previous?['messages']);
     final messages = _mergeDevelopment(old, incoming);
     while (messages.length > 120) {
       messages.removeAt(0);
@@ -154,6 +169,7 @@ class DeviceCache {
       if (page['reason'] is String) 'reason': page['reason'],
       if (page['queued'] is int) 'queued': page['queued'],
       if (page['queue'] is List) 'queue': page['queue'],
+      if (page['pending'] is List) 'pending': page['pending'],
       'changedAt': _now().millisecondsSinceEpoch ~/ 1000,
       'messages': messages,
     };
@@ -201,18 +217,14 @@ class DeviceCache {
           if (days == 0 || share is! String || _developmentExpired(row)) {
             continue;
           }
-          final messages = [
-            for (final item
-                in (row['messages'] as List? ?? const []).cast<Json>())
-              if (item['role'] is String && item['text'] is String)
-                {'role': item['role'], 'text': item['text']},
-          ];
+          final messages = _developmentMessages(row['messages']);
           developments[share] = {
             'share': share,
             'state': row['state'],
             if (row['reason'] is String) 'reason': row['reason'],
             if (row['queued'] is int) 'queued': row['queued'],
             if (row['queue'] is List) 'queue': row['queue'],
+            if (row['pending'] is List) 'pending': row['pending'],
             'changedAt': row['changedAt'],
             'messages': messages,
           };

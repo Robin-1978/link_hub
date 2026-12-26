@@ -234,7 +234,13 @@ class OpenCode:
         entries = []
         for item in reversed(items):
             if item["type"] == "user":
-                entries.append(("user", item["text"]))
+                metadata = {"origin": "native"}
+                ident = item.get("id")
+                if isinstance(ident, str) and ident.startswith("msg_"):
+                    request = ident[4:]
+                    if request:
+                        metadata["clientRequestId"] = request
+                entries.append(("user", item["text"], metadata))
             elif item["type"] == "assistant":
                 for part in item.get("content", []):
                     if part["type"] == "text":
