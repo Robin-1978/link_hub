@@ -32,7 +32,7 @@ from .store import Store
 from .transport import link
 
 
-NODE_VERSION = "0.20.2"
+NODE_VERSION = "0.20.3"
 
 
 class Node:

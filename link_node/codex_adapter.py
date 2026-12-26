@@ -93,6 +93,43 @@ class Codex:
         finally:
             self._rpc_pending.pop(ident, None)
 
+    async def queue_native(self, text):
+        """Use Codex's public queue command for an active turn.
+
+        Codex keeps queued submissions in its own queue database and advances
+        them after the current tool step. Calling the CLI here follows the
+        same path as a local Codex user, instead of maintaining a second Link
+        queue that needs a manual start action.
+        """
+        env = {
+            key: value
+            for key, value in os.environ.items()
+            if key not in ("OPENCODE_SERVER_URL", "OPENCODE_SERVER")
+        }
+        env.setdefault("CODEX_HOME", str(Path.home() / ".codex"))
+        process = await asyncio.create_subprocess_exec(
+            self.grant["executable"],
+            "queue",
+            "--thread",
+            self.ident,
+            "--message",
+            text,
+            cwd=self.grant["directory"],
+            env=env,
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        try:
+            _, error = await asyncio.wait_for(process.communicate(), 15)
+        except asyncio.TimeoutError:
+            process.kill()
+            await process.wait()
+            raise ValueError("Codex 原生队列响应超时") from None
+        if process.returncode:
+            detail = error.decode(errors="replace").strip()
+            raise ValueError(detail[:240] or "Codex 原生队列拒绝了输入")
+
     async def _read_loop(self):
         try:
             async for raw in self.ws:
@@ -158,7 +195,7 @@ class Codex:
             try:
                 await self.rpc(
                     "initialize",
-                    clientInfo={"name": "link_node", "title": "Link", "version": "0.20.2"},
+                    clientInfo={"name": "link_node", "title": "Link", "version": "0.20.3"},
                     capabilities={"experimentalApi": True},
                 )
                 await self.ws.send(json.dumps({"method": "initialized"}))
@@ -184,7 +221,7 @@ class Codex:
             self._reader_task = asyncio.create_task(self._read_loop())
             await self.rpc(
                 "initialize",
-                    clientInfo={"name": "link_node", "title": "Link", "version": "0.20.2"},
+                    clientInfo={"name": "link_node", "title": "Link", "version": "0.20.3"},
                 capabilities={"experimentalApi": True},
             )
             await self.ws.send(json.dumps({"method": "initialized"}))
@@ -498,7 +535,7 @@ class Codex:
         )
         if state in ("running", "waiting"):
             check()
-            await self.rpc("thread/queue/add", **params)
+            await self.queue_native(text)
             return "queued"
         info = (await self.rpc("thread/resume", threadId=self.ident, excludeTurns=True))["thread"]
         check_project(self.grant, info["cwd"])
@@ -506,7 +543,7 @@ class Codex:
             raise ValueError("unexpected session")
         check()
         if info["status"]["type"] == "active":
-            await self.rpc("thread/queue/add", **params)
+            await self.queue_native(text)
             return "queued"
         if model is not None:
             params["model"] = model

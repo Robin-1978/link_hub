@@ -624,10 +624,14 @@ async def test_codex_queue_does_not_steer_and_only_returns_visible_text():
         }
 
     client.rpc = rpc_call
+    async def queue_native(text):
+        calls.append(("codex queue", text))
+
+    client.queue_native = queue_native
     assert await client.read("running") == ("running", [("assistant", "1"), ("assistant", "2")])
     assert await client.send("running", "next", "id", lambda: None) == "queued"
-    assert [method for method, _ in calls] == ["thread/turns/list", "thread/queue/add"]
-    assert calls[-1][1]["clientUserMessageId"] == "id"
+    assert [method for method, _ in calls] == ["thread/turns/list", "codex queue"]
+    assert calls[-1][1] == "next"
 
 
 async def test_codex_interrupt_starts_the_parked_queue():

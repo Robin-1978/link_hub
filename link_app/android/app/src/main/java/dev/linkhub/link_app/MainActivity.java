@@ -1,14 +1,20 @@
 package dev.linkhub.link_app;
 
 import android.content.Intent;
+import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Environment;
+import android.provider.MediaStore;
 import android.provider.Settings;
 
 import androidx.core.content.FileProvider;
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.OutputStream;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
@@ -87,6 +93,61 @@ public class MainActivity extends FlutterActivity {
                     }
                 } catch (Exception e) {
                     result.error("android", "Android update unavailable", null);
+                }
+            });
+        new MethodChannel(engine.getDartExecutor().getBinaryMessenger(), "dev.linkhub.link_app/files")
+            .setMethodCallHandler((call, result) -> {
+                if (!"exportAttachment".equals(call.method)) {
+                    result.notImplemented();
+                    return;
+                }
+                try {
+                    String source = call.argument("path");
+                    String name = call.argument("name");
+                    String mime = call.argument("mime");
+                    if (source == null || name == null) {
+                        result.error("files", "Attachment path is missing", null);
+                        return;
+                    }
+                    File input = new File(source);
+                    if (!input.isFile()) {
+                        result.error("files", "Attachment file is missing", null);
+                        return;
+                    }
+                    String safeName = name.replaceAll("[/\\\\]", "_").trim();
+                    if (safeName.isEmpty() || ".".equals(safeName) || "..".equals(safeName)) {
+                        safeName = "attachment";
+                    }
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.Downloads.DISPLAY_NAME, safeName);
+                    values.put(MediaStore.Downloads.MIME_TYPE,
+                        mime == null || mime.isEmpty() ? "application/octet-stream" : mime);
+                    values.put(MediaStore.Downloads.RELATIVE_PATH,
+                        Environment.DIRECTORY_DOWNLOADS + "/Link");
+                    values.put(MediaStore.Downloads.IS_PENDING, 1);
+                    ContentResolver resolver = getContentResolver();
+                    Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                    if (uri == null) {
+                        result.error("files", "Unable to create download", null);
+                        return;
+                    }
+                    try (FileInputStream in = new FileInputStream(input);
+                         OutputStream out = resolver.openOutputStream(uri)) {
+                        if (out == null) throw new java.io.IOException("Unable to open download");
+                        byte[] buffer = new byte[64 * 1024];
+                        int count;
+                        while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
+                        out.flush();
+                    } catch (Exception copyError) {
+                        resolver.delete(uri, null, null);
+                        throw copyError;
+                    }
+                    ContentValues ready = new ContentValues();
+                    ready.put(MediaStore.Downloads.IS_PENDING, 0);
+                    resolver.update(uri, ready, null, null);
+                    result.success("下载/Link/" + safeName);
+                } catch (Exception e) {
+                    result.error("files", "无法保存附件", e.getMessage());
                 }
             });
     }

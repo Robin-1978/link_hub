@@ -538,7 +538,8 @@ class Store:
                 "SELECT path FROM attachments WHERE id=?", (ident,)
             ).fetchone()
             if row:
-                Path(row["path"]).unlink(missing_ok=True)
+                if row["path"]:
+                    Path(row["path"]).unlink(missing_ok=True)
                 with self.db:
                     self.db.execute("DELETE FROM attachments WHERE id=?", (ident,))
         return {"removed": len(rows), "threadId": thread_id}

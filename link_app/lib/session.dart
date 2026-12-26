@@ -5,6 +5,7 @@ import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'cache.dart';
@@ -43,6 +44,7 @@ class History {
 }
 
 class NodeSession extends ChangeNotifier {
+  static const _files = MethodChannel('dev.linkhub.link_app/files');
   NodeSession(
     this.device, {
     this.connect = connectAuto,
@@ -759,14 +761,14 @@ class NodeSession extends ChangeNotifier {
     return metadata;
   }
 
-  Future<File> downloadAttachment(Json attachment) async {
+  Future<String> downloadAttachment(Json attachment) async {
     final channel = _channel;
     if (channel == null || !online) throw const LinkError('节点离线');
     final documents = await getApplicationDocumentsDirectory();
     final directory = Directory('${documents.path}/attachments');
     await directory.create(recursive: true);
     final id = attachment['id'] as String;
-    final name = attachment['name'] as String;
+    final name = _safeAttachmentName(attachment['name'] as String? ?? '附件');
     final destination = File('${directory.path}/$id-$name');
     final part = File('${destination.path}.part');
     var offset = 0;
@@ -797,11 +799,27 @@ class NodeSession extends ChangeNotifier {
       }
       await part.writeAsBytes(bytes, flush: true);
       await part.rename(destination.path);
-      return destination;
+      if (Platform.isAndroid) {
+        final location = await _files.invokeMethod<String>('exportAttachment', {
+          'path': destination.path,
+          'name': name,
+          'mime': attachment['mime'] as String? ?? 'application/octet-stream',
+        });
+        if (location == null || location.isEmpty) {
+          throw const LinkError('无法保存到系统下载目录，请稍后重试');
+        }
+        return location;
+      }
+      return destination.path;
     } catch (_) {
       await part.delete().catchError((_) => part);
       rethrow;
     }
+  }
+
+  static String _safeAttachmentName(String name) {
+    final clean = name.replaceAll(RegExp(r'[/\\]'), '_').trim();
+    return clean.isEmpty || clean == '.' || clean == '..' ? '附件' : clean;
   }
 
   static bool _sameAttachment(Json a, Json b) =>

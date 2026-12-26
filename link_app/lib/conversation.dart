@@ -400,9 +400,19 @@ class _ConversationState extends State<Conversation> {
     final id = attachment['id'] as String?;
     if (id == null || downloadingAttachments.contains(id)) return;
     if (mounted) setState(() => downloadingAttachments.add(id));
+    if (mounted) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text('正在保存 ${attachment['name'] ?? '附件'}…'),
+            duration: const Duration(minutes: 1),
+          ),
+        );
+    }
     try {
-      final file = await node.downloadAttachment(attachment);
-      if (mounted) notice(context, '已保存到 ${file.path}');
+      final location = await node.downloadAttachment(attachment);
+      if (mounted) notice(context, '已保存到 $location');
     } catch (e) {
       if (mounted) notice(context, e);
     } finally {

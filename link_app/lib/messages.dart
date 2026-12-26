@@ -314,16 +314,30 @@ class CasePage extends StatefulWidget {
 
 class _CasePageState extends State<CasePage> {
   final events = <Json>[];
+  final downloadingAttachments = <String>{};
   int cursor = 0, revision = -1;
   bool loading = false, finished = false;
   String? error;
 
   Future<void> downloadAttachment(Json attachment) async {
+    final id = attachment['id'] as String?;
+    if (id == null || downloadingAttachments.contains(id)) return;
+    setState(() => downloadingAttachments.add(id));
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('正在保存 ${attachment['name'] ?? '附件'}…'),
+          duration: const Duration(minutes: 1),
+        ),
+      );
     try {
-      final file = await widget.node.downloadAttachment(attachment);
-      if (mounted) notice(context, '已保存到 ${file.path}');
+      final location = await widget.node.downloadAttachment(attachment);
+      if (mounted) notice(context, '已保存到 $location');
     } catch (e) {
       if (mounted) notice(context, e);
+    } finally {
+      if (mounted) setState(() => downloadingAttachments.remove(id));
     }
   }
 
@@ -420,6 +434,7 @@ class _CasePageState extends State<CasePage> {
                 e,
                 own: e['sender'] == widget.node.address,
                 onAttachment: downloadAttachment,
+                downloadingAttachments: downloadingAttachments,
                 onReply:
                     widget.node.canSend &&
                         e['sender'] == widget.peer &&
