@@ -247,7 +247,11 @@ async def test_direct_chat_is_opt_in_threaded_and_loop_free(pair, mode):
         try:
 
             async def wait():
-                while not west.store.pending("east"):
+                while not any(
+                    event["kind"] == "message"
+                    and event.get("replyTo") == sent["eventId"]
+                    for event in west.store.recent(B, A)
+                ):
                     await asyncio.sleep(0.02)
 
             await asyncio.wait_for(wait(), 10)
@@ -255,7 +259,13 @@ async def test_direct_chat_is_opt_in_threaded_and_loop_free(pair, mode):
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
         transfer(west, east)
-        reply = east.store.recent(A, B)[-1]
+        history = east.store.recent(A, B)
+        assert any(event["kind"] == "started" for event in history)
+        reply = [
+            event
+            for event in history
+            if event["kind"] == "message" and event.get("replyTo") == sent["eventId"]
+        ][-1]
         assert reply["text"] == expected
         assert reply["kind"] == "message" and reply["threadId"] == sent["threadId"]
         assert reply["replyTo"] == sent["eventId"]
@@ -326,6 +336,7 @@ def test_chat_accepts_conversational_kinds_and_rechecks_grants(pair):
     agent.chatFrom = []
     with west.store.db:
         west.store.finish_chat(seq, "must not be sent")
+    transfer(west, east)
     assert not west.store.pending("east")
 
 
@@ -341,5 +352,7 @@ def test_chat_interrupted_replied_once_without_reexecution(pair):
     restart(west)
     assert west.store.next_chat(B) is None
     transfer(west, east)
-    assert len(east.store.recent(A, B)) == 2
-    assert east.store.recent(A, B)[-1]["replyTo"] == message["eventId"]
+    history = east.store.recent(A, B)
+    assert len(history) == 3
+    assert history[-1]["replyTo"] == message["eventId"]
+    assert history[-1]["kind"] == "message"

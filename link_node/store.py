@@ -120,6 +120,11 @@ class Store:
                         "UPDATE events SET response=? WHERE seq=?", (e.eventId, original["seq"])
                     )
                     self._wake_parent(e.to, original["parent"])
+            elif e.kind == "started" and req and req.kind in CHAT_KINDS:
+                # A direct chat gets a lightweight Node receipt when its
+                # runner starts. It is a control acknowledgement, not a new
+                # prompt for the receiving Agent.
+                pass
             elif e.kind != "question":
                 raise ValueError("task mismatch")
         if e.kind == "request_task":
@@ -197,6 +202,7 @@ class Store:
                 self.db.execute("UPDATE events SET chat=NULL WHERE seq=?", (row["seq"],))
                 return None
             self.db.execute("UPDATE events SET chat='running' WHERE seq=?", (row["seq"],))
+            self._report(event, "started", "Agent 已接手")
         return row["seq"], event
 
     def finish_chat(self, seq, text):

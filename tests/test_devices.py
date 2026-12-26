@@ -337,10 +337,23 @@ async def test_phone_chat_grant_and_replay_without_task_access(site):
             assert bot["peers"][0]["allowedIncomingTasks"] == []
             first = (await call(phone, "message.send", **msg))["result"]
             assert (await call(phone, "message.send", **msg))["result"] == first
-            await wait(lambda: node.store.read("east/robin")["events"])
+            await wait(
+                lambda: any(
+                    event["kind"] == "message"
+                    and event.get("replyTo") == first["eventId"]
+                    for event in node.store.read("east/robin")["events"]
+                )
+            )
             page = (await call(phone, "message.list", peer="east/bot"))["result"]
-            old, sent, reply = page["events"]
-            assert old["eventId"] != sent["eventId"] == reply["replyTo"] == first["eventId"]
+            old, sent = page["events"][:2]
+            replies = [
+                event
+                for event in page["events"]
+                if event["kind"] == "message" and event.get("replyTo") == first["eventId"]
+            ]
+            started = [event for event in page["events"] if event["kind"] == "started"]
+            assert started and old["eventId"] != sent["eventId"] == first["eventId"]
+            reply = replies[-1]
             assert reply["text"] == "1" and reply["threadId"] == "t-one"
             assert "error" in await call(
                 phone, "task.create", **(msg | {"clientRequestId": "bad", "capability": "review"})
