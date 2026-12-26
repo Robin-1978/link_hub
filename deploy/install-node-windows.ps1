@@ -20,13 +20,16 @@ if (Get-Service -Name $ServiceName -ErrorAction SilentlyContinue) {
     & $updater -PackageDir $PSScriptRoot -NodeHome $NodeHome -Python $Python -ServiceName $ServiceName
     exit $LASTEXITCODE
 }
-$existingTask = Get-ScheduledTask -TaskName 'link-node' -ErrorAction SilentlyContinue
-if ($existingTask) {
+$existingTaskName = @('link-node', 'LinkNode', 'Link Node') |
+    ForEach-Object {
+        if (Get-ScheduledTask -TaskName $_ -ErrorAction SilentlyContinue) { $_ }
+    } | Select-Object -First 1
+if ($existingTaskName) {
     $updater = Join-Path $PSScriptRoot 'update-node-windows.ps1'
     if (!(Test-Path -LiteralPath $updater)) {
         throw "找不到安全更新脚本 $updater"
     }
-    & $updater -PackageDir $PSScriptRoot -NodeHome $NodeHome -Python $Python -ServiceName $ServiceName -NodeTaskName 'link-node'
+    & $updater -PackageDir $PSScriptRoot -NodeHome $NodeHome -Python $Python -ServiceName $ServiceName -NodeTaskName $existingTaskName
     exit $LASTEXITCODE
 }
 
