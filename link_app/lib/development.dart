@@ -1018,15 +1018,10 @@ class _DevelopmentState extends State<DevelopmentPage>
                         if (canStop)
                           Tooltip(
                             message: queued > 0 ? '停止当前，继续队列' : '停止当前运行',
-                            child: IconButton(
+                            child: IconButton.filled(
                               onPressed: interrupting || sending
                                   ? null
                                   : interrupt,
-                              style: IconButton.styleFrom(
-                                foregroundColor: scheme.onSurfaceVariant,
-                                backgroundColor: scheme.surfaceContainerHighest,
-                                side: BorderSide(color: scheme.outlineVariant),
-                              ),
                               icon: interrupting
                                   ? const SizedBox.square(
                                       dimension: 16,
