@@ -7,6 +7,7 @@ typedef Activity = (NodeSession, String, Json);
 /// Notifications are local to the phone. Pairing decisions always belong to Node.
 class Inbox {
   Inbox(Iterable<NodeSession> sessions) {
+    final recentByThread = <String, Activity>{};
     for (final s in sessions) {
       if (s.canSend) {
         for (final route in s.collaborations) {
@@ -46,11 +47,17 @@ class Inbox {
               ].contains(e['task']?['status'])) {
             continue;
           }
-          if (s.seen(entry.key, e)) continue;
           final item = (s, entry.key, e);
           final String id = entry.key.startsWith('#') || !s.supportsThreads
               ? entry.key
               : e['threadId'];
+          final recentKey = '${s.address}|${entry.key}|$id';
+          final previous = recentByThread[recentKey];
+          if (previous == null ||
+              (e['createdAt'] as int) > (previous.$3['createdAt'] as int)) {
+            recentByThread[recentKey] = item;
+          }
+          if (s.seen(entry.key, e)) continue;
           if (failed || e['kind'] == 'question' || e['kind'] == 'blocked') {
             important[id] = item;
           } else {
@@ -67,11 +74,17 @@ class Inbox {
         (a, b) => (b.$3['createdAt'] as int).compareTo(a.$3['createdAt']),
       );
     }
+    final sortedRecent = recentByThread.values.toList()
+      ..sort((a, b) => (b.$3['createdAt'] as int).compareTo(a.$3['createdAt']));
+    recent.addAll(sortedRecent);
   }
   final approvals = <NodeSession>[];
   final requests = <(NodeSession, Json)>[];
   final collaborations = <(NodeSession, Json)>[];
   final attention = <Activity>[], unread = <Activity>[];
+
+  /// Keep a stable Workbench entry after an event has been marked read.
+  final recent = <Activity>[];
   int get pending =>
       approvals.length +
       requests.length +

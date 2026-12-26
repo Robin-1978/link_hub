@@ -267,6 +267,19 @@ void main() {
     expect(Inbox([s]).unread, isEmpty);
   });
 
+  test('read activity remains available as a recent conversation entry', () async {
+    final s = session(SyncNode(), cache());
+    await s.start();
+    final first = Inbox([s]);
+    expect(first.attention, hasLength(1));
+    first.markAll();
+    final afterRead = Inbox([s]);
+    expect(afterRead.attention, isEmpty);
+    expect(afterRead.unread, isEmpty);
+    expect(afterRead.recent, hasLength(1));
+    expect(afterRead.recent.single.$3['eventId'], 'q1');
+  });
+
   test(
     'the inbox shows at most one preview per topic, including alerts',
     () async {

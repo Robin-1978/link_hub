@@ -296,6 +296,16 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     List<Widget> tiles(List<Activity> items) => [
       for (final (s, p, e) in items.take(10)) _Activity(s, p, e),
     ];
+    String activityKey(Activity item) =>
+        '${item.$1.address}|${item.$2}|${item.$3["eventId"]}';
+    final displayed = {
+      ...inbox.attention.map(activityKey),
+      ...inbox.unread.map(activityKey),
+    };
+    final recent = inbox.recent
+        .where((item) => !displayed.contains(activityKey(item)))
+        .take(8)
+        .toList();
 
     final agents = sessions.expand(agentCards).toList();
     final needsAction = inbox.pending > 0 || inbox.attention.isNotEmpty;
@@ -355,6 +365,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         const Section('未读动态'),
         ...tiles(inbox.unread),
       ],
+      if (recent.isNotEmpty) ...[const Section('最近动态'), ...tiles(recent)],
       if (inbox.pending == 0 && inbox.unread.isEmpty)
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -554,6 +565,7 @@ class _Activity extends StatelessWidget {
       'revoked',
     ].contains(event['delivery']);
     final label = bad ? deliveries[event['delivery']] : kinds[event['kind']];
+    final attachments = (event['attachments'] as List?)?.cast<Json>() ?? const [];
     return Card(
       child: ListTile(
         contentPadding: const EdgeInsets.symmetric(vertical: 6, horizontal: 16),
@@ -575,6 +587,28 @@ class _Activity extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(event['text'], maxLines: 2, overflow: TextOverflow.ellipsis),
+              if (attachments.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 5),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.attach_file_rounded,
+                        size: 15,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        '${attachments.length} 个附件 · 打开会话查看',
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.primary,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               const SizedBox(height: 4),
               Text(
                 '${session.personal ? session.label : session.address} · ${eventTime(event)}',
@@ -588,7 +622,6 @@ class _Activity extends StatelessWidget {
         ),
         trailing: const Icon(Icons.chevron_right),
         onTap: () {
-          session.markRead(peer, [event]);
           openConversation(context, session, peer, focus: event);
         },
       ),

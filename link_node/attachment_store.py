@@ -243,6 +243,17 @@ class AttachmentStore:
         row = self.db.execute(
             "SELECT * FROM attachments WHERE owner=? AND id=?", (owner, ident)
         ).fetchone()
+        # A message between two identities on the same Node has one physical
+        # blob and one database row. The upload row keeps the sender as owner,
+        # while recipient authorization is recorded in ``recipient``. Allow
+        # the recipient to resolve that local row without creating a duplicate
+        # content-addressed blob or weakening remote-peer checks.
+        if row is None:
+            row = self.db.execute(
+                """SELECT * FROM attachments
+                   WHERE id=? AND recipient=? AND state='ready'""",
+                (ident, owner),
+            ).fetchone()
         if not row:
             raise ValueError("unknown attachment")
         return row

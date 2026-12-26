@@ -139,6 +139,27 @@ def test_attachments_are_chunked_bound_and_hash_checked(local):
         local.attachments.read_for_peer("other", metadata["id"])
 
 
+def test_same_node_recipient_can_read_attachment(local):
+    data = b"same node attachment"
+    metadata = {
+        "id": "same-node-attachment",
+        "name": "screenshot.png",
+        "mime": "image/png",
+        "size": len(data),
+        "sha256": hashlib.sha256(data).hexdigest(),
+    }
+    local.attachments.stage("lab/one", metadata, 0, data, complete=True)
+    sent = local.send("lab/one", "lab/two", "截图", "message", attachments=[metadata])
+
+    row = local.attachments.row("lab/two", metadata["id"])
+    assert row["owner"] == "lab/one"
+    assert row["recipient"] == "lab/two"
+    assert row["event_id"] == sent["eventId"]
+    assert local.attachments.read_local("lab/two", metadata["id"], 0, 64)["data"] == data
+    with pytest.raises(ValueError, match="unknown attachment"):
+        local.attachments.read_local("lab/three", metadata["id"])
+
+
 def test_attachment_quota_evicts_oldest_blob(local, monkeypatch):
     monkeypatch.setattr(attachment_store, "MAX_STORAGE", 6)
     def metadata(ident, value):
