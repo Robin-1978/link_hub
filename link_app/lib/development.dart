@@ -787,120 +787,93 @@ class _DevelopmentState extends State<DevelopmentPage>
                         ),
                         const SizedBox(width: 8),
                         Expanded(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                          child: Row(
                             children: [
-                              Text(
-                                '$agent · ${node.label}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w700,
+                              Flexible(
+                                flex: 5,
+                                child: Text(
+                                  '$agent · ${node.label}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                  ),
                                 ),
                               ),
-                              Row(
-                                children: [
-                                  Flexible(
-                                    child: Tooltip(
-                                      message: selectedModel == null
-                                          ? '沿用会话模型'
-                                          : '本次使用 $chosenModelLabel',
-                                      child: TextButton.icon(
-                                        onPressed: available && !loadingModels
-                                            ? chooseModel
-                                            : null,
-                                        style: TextButton.styleFrom(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 0,
-                                            vertical: 0,
-                                          ),
-                                          minimumSize: Size.zero,
-                                          tapTargetSize:
-                                              MaterialTapTargetSize.shrinkWrap,
-                                          alignment: Alignment.centerLeft,
-                                        ),
-                                        icon: loadingModels
-                                            ? const SizedBox(
-                                                width: 14,
-                                                height: 14,
-                                                child:
-                                                    CircularProgressIndicator(
-                                                      strokeWidth: 2,
-                                                    ),
-                                              )
-                                            : const Icon(
-                                                Icons.tune_rounded,
-                                                size: 15,
-                                              ),
-                                        label: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Flexible(
-                                              child: Text(
-                                                chosenModelLabel,
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: const TextStyle(
-                                                  fontSize: 12,
-                                                ),
-                                              ),
-                                            ),
-                                            const Icon(
-                                              Icons.expand_more_rounded,
-                                              size: 14,
-                                            ),
-                                          ],
-                                        ),
+                              const SizedBox(width: 4),
+                              Flexible(
+                                flex: 4,
+                                child: Tooltip(
+                                  message: selectedModel == null
+                                      ? '沿用会话模型'
+                                      : '本次使用 $chosenModelLabel',
+                                  child: TextButton.icon(
+                                    onPressed: available && !loadingModels
+                                        ? chooseModel
+                                        : null,
+                                    style: TextButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 0,
+                                        vertical: 0,
                                       ),
+                                      minimumSize: Size.zero,
+                                      tapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
+                                      alignment: Alignment.centerLeft,
+                                    ),
+                                    icon: loadingModels
+                                        ? const SizedBox(
+                                            width: 14,
+                                            height: 14,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                            ),
+                                          )
+                                        : const Icon(
+                                            Icons.tune_rounded,
+                                            size: 15,
+                                          ),
+                                    label: Text(
+                                      chosenModelLabel,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(fontSize: 12),
                                     ),
                                   ),
-                                  const SizedBox(width: 8),
-                                  Flexible(
-                                    child: Tooltip(
-                                      message: '下一条指令的推理强度',
-                                      child: TextButton.icon(
-                                        onPressed: available && !loadingModels
-                                            ? chooseEffort
-                                            : null,
-                                        style: TextButton.styleFrom(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 0,
-                                            vertical: 0,
-                                          ),
-                                          minimumSize: Size.zero,
-                                          tapTargetSize:
-                                              MaterialTapTargetSize.shrinkWrap,
-                                          alignment: Alignment.centerLeft,
-                                        ),
-                                        icon: const Icon(
-                                          Icons.speed_outlined,
-                                          size: 15,
-                                        ),
-                                        label: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Flexible(
-                                              child: Text(
-                                                chosenEffortLabel,
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: const TextStyle(
-                                                  fontSize: 12,
-                                                ),
-                                              ),
-                                            ),
-                                            const Icon(
-                                              Icons.expand_more_rounded,
-                                              size: 14,
-                                            ),
-                                          ],
-                                        ),
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              Flexible(
+                                flex: 3,
+                                child: Tooltip(
+                                  message: '下一条指令的推理强度',
+                                  child: TextButton.icon(
+                                    onPressed: available && !loadingModels
+                                        ? chooseEffort
+                                        : null,
+                                    style: TextButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 0,
+                                        vertical: 0,
                                       ),
+                                      minimumSize: Size.zero,
+                                      tapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
+                                      alignment: Alignment.centerLeft,
+                                    ),
+                                    icon: const Icon(
+                                      Icons.speed_outlined,
+                                      size: 15,
+                                    ),
+                                    label: Text(
+                                      chosenEffortLabel,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(fontSize: 12),
                                     ),
                                   ),
-                                ],
+                                ),
                               ),
                             ],
                           ),
