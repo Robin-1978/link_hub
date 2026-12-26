@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 192" role="img" aria-labelledby="title desc">
+  <title id="title">Link Hub</title>
+  <desc id="desc">A central collaboration hub connected to four local agents</desc>
+  <defs>
+    <linearGradient id="mark" x1="24" y1="18" x2="164" y2="164" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#20C9A5"/>
+      <stop offset="1" stop-color="#087E8B"/>
+    </linearGradient>
+    <linearGradient id="word" x1="218" y1="54" x2="618" y2="142" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#0B3954"/>
+      <stop offset="1" stop-color="#087E8B"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(16 16)">
+    <circle cx="80" cy="80" r="72" fill="#F4FBFA" stroke="#D5F0EB" stroke-width="4"/>
+    <g stroke="#20A894" stroke-width="7" stroke-linecap="round" opacity=".82">
+      <path d="M80 80 28 30"/><path d="M80 80 132 30"/>
+      <path d="M80 80 28 132"/><path d="M80 80 132 132"/>
+    </g>
+    <g fill="#fff" stroke="#087E8B" stroke-width="5">
+      <circle cx="28" cy="30" r="13"/><circle cx="132" cy="30" r="13"/>
+      <circle cx="28" cy="132" r="13"/><circle cx="132" cy="132" r="13"/>
+    </g>
+    <rect x="43" y="43" width="74" height="74" rx="22" fill="url(#mark)"/>
+    <circle cx="80" cy="80" r="15" fill="#fff"/>
+    <circle cx="80" cy="80" r="6" fill="#087E8B"/>
+  </g>
+  <g font-family="Arial, DejaVu Sans, sans-serif">
+    <text x="218" y="111" fill="#0B3954" font-size="68" font-weight="700">Link Hub</text>
+    <text x="222" y="151" fill="#4E7280" font-size="20" font-weight="500" letter-spacing="2">AGENT NETWORK</text>
+  </g>
+</svg>

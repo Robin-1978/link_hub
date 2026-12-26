@@ -1,0 +1,131 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" role="img" aria-labelledby="title desc">
+  <title id="title">Link Hub product overview</title>
+  <desc id="desc">A phone controls local agents through a Link Node, which collaborates with a remote node using P2P or a Hub relay.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1280" y2="720" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#F7FCFB"/>
+      <stop offset="1" stop-color="#EEF7FA"/>
+    </linearGradient>
+    <linearGradient id="teal" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#20C9A5"/>
+      <stop offset="1" stop-color="#087E8B"/>
+    </linearGradient>
+    <linearGradient id="navy" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#0B3954"/>
+      <stop offset="1" stop-color="#087E8B"/>
+    </linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#0B3954" flood-opacity=".12"/>
+    </filter>
+    <marker id="arrow-teal" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+      <path d="M0 0 10 5 0 10Z" fill="#087E8B"/>
+    </marker>
+    <marker id="arrow-navy" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+      <path d="M0 0 10 5 0 10Z" fill="#0B3954"/>
+    </marker>
+  </defs>
+  <rect width="1280" height="720" rx="32" fill="url(#bg)"/>
+  <text x="64" y="72" fill="#0B3954" font-family="Inter, Segoe UI, Noto Sans, sans-serif" font-size="32" font-weight="700">Link Hub Product Overview</text>
+  <text x="64" y="108" fill="#587681" font-family="Inter, Segoe UI, Noto Sans, sans-serif" font-size="17">Mobile workspace controls local agents and keeps collaboration in one session</text>
+
+  <!-- phone -->
+  <g filter="url(#shadow)">
+    <rect x="62" y="156" width="250" height="392" rx="34" fill="#0B3954"/>
+    <rect x="77" y="171" width="220" height="362" rx="23" fill="#FFFFFF"/>
+    <rect x="151" y="181" width="72" height="8" rx="4" fill="#B9D1D6"/>
+    <text x="99" y="228" fill="#0B3954" font-family="Inter, Segoe UI, Noto Sans, sans-serif" font-size="18" font-weight="700">Link Workspace</text>
+    <rect x="98" y="251" width="178" height="54" rx="14" fill="#E8F8F4"/>
+    <circle cx="120" cy="278" r="12" fill="url(#teal)"/>
+    <text x="142" y="274" fill="#0B3954" font-family="Inter, Segoe UI, Noto Sans, sans-serif" font-size="15" font-weight="600">Linux · Codex</text>
+    <text x="142" y="294" fill="#587681" font-family="Inter, Segoe UI, Noto Sans, sans-serif" font-size="12">Continue development · Online</text>
+    <rect x="98" y="319" width="178" height="54" rx="14" fill="#F1F5F7"/>
+    <circle cx="120" cy="346" r="12" fill="#0B3954"/>
+    <text x="142" y="342" fill="#0B3954" font-family="Inter, Segoe UI, Noto Sans, sans-serif" font-size="15" font-weight="600">Windows · OpenCode</text>
+    <text x="142" y="362" fill="#587681" font-family="Inter, Segoe UI, Noto Sans, sans-serif" font-size="12">Chat · P2P direct</text>
+    <rect x="98" y="397" width="178" height="92" rx="14" fill="#0B3954"/>
+    <text x="115" y="425" fill="#9DE9DA" font-family="Inter, Segoe UI, Noto Sans, sans-serif" font-size="12" font-weight="600">Current session</text>
+    <text x="115" y="451" fill="#FFFFFF" font-family="Inter, Segoe UI, Noto Sans, sans-serif" font-size="14">Inspect logs and fix</text>
+    <text x="115" y="474" fill="#B9D1D6" font-family="Inter, Segoe UI, Noto Sans, sans-serif" font-size="12">Progress, questions and results stay synced</text>
+  </g>
+  <text x="187" y="590" text-anchor="middle" fill="#0B3954" font-family="Inter, Segoe UI, Noto Sans, sans-serif" font-size="17" font-weight="700">Link App</text>
+  <text x="187" y="616" text-anchor="middle" fill="#587681" font-family="Inter, Segoe UI, Noto Sans, sans-serif" font-size="13">Choose agent, project and session</text>
+
+  <!-- local node -->
+  <g filter="url(#shadow)">
+    <rect x="384" y="178" width="290" height="300" rx="24" fill="#FFFFFF" stroke="#CBE9E4" stroke-width="2"/>
+    <rect x="384" y="178" width="290" height="65" rx="24" fill="url(#teal)"/>
+    <rect x="384" y="219" width="290" height="24" fill="url(#teal)"/>
+    <circle cx="421" cy="211" r="17" fill="#FFFFFF" opacity=".95"/>
+    <circle cx="421" cy="211" r="7" fill="#087E8B"/>
+    <text x="451" y="218" fill="#FFFFFF" font-family="Inter, Segoe UI, Noto Sans, sans-serif" font-size="20" font-weight="700">Local Node</text>
+    <text x="418" y="284" fill="#0B3954" font-family="Inter, Segoe UI, Noto Sans, sans-serif" font-size="16" font-weight="700">Local capabilities and state</text>
+    <g fill="#E8F8F4">
+      <rect x="418" y="304" width="103" height="42" rx="12"/>
+      <rect x="537" y="304" width="103" height="42" rx="12"/>
+      <rect x="418" y="359" width="103" height="42" rx="12"/>
+      <rect x="537" y="359" width="103" height="42" rx="12"/>
+    </g>
+    <text x="469" y="330" text-anchor="middle" fill="#087E8B" font-family="Inter, Segoe UI, Noto Sans, sans-serif" font-size="14" font-weight="600">Identity</text>
+    <text x="588" y="330" text-anchor="middle" fill="#087E8B" font-family="Inter, Segoe UI, Noto Sans, sans-serif" font-size="14" font-weight="600">Sessions</text>
+    <text x="469" y="385" text-anchor="middle" fill="#087E8B" font-family="Inter, Segoe UI, Noto Sans, sans-serif" font-size="14" font-weight="600">Files</text>
+    <text x="588" y="385" text-anchor="middle" fill="#087E8B" font-family="Inter, Segoe UI, Noto Sans, sans-serif" font-size="14" font-weight="600">Runner</text>
+    <text x="418" y="437" fill="#587681" font-family="Inter, Segoe UI, Noto Sans, sans-serif" font-size="13">Messages, tasks, evidence and results</text>
+  </g>
+  <text x="529" y="520" text-anchor="middle" fill="#0B3954" font-family="Inter, Segoe UI, Noto Sans, sans-serif" font-size="17" font-weight="700">link_node</text>
+  <text x="529" y="546" text-anchor="middle" fill="#587681" font-family="Inter, Segoe UI, Noto Sans, sans-serif" font-size="13">Permissions and execution stay local</text>
+
+  <!-- local agents -->
+  <g filter="url(#shadow)">
+    <rect x="410" y="586" width="112" height="58" rx="16" fill="#FFFFFF" stroke="#CBE9E4" stroke-width="2"/>
+    <rect x="538" y="586" width="112" height="58" rx="16" fill="#FFFFFF" stroke="#CBE9E4" stroke-width="2"/>
+    <text x="466" y="612" text-anchor="middle" fill="#0B3954" font-family="Inter, Segoe UI, Noto Sans, sans-serif" font-size="14" font-weight="700">Codex</text>
+    <text x="466" y="632" text-anchor="middle" fill="#587681" font-family="Inter, Segoe UI, Noto Sans, sans-serif" font-size="11">Native session</text>
+    <text x="594" y="612" text-anchor="middle" fill="#0B3954" font-family="Inter, Segoe UI, Noto Sans, sans-serif" font-size="14" font-weight="700">OpenCode</text>
+    <text x="594" y="632" text-anchor="middle" fill="#587681" font-family="Inter, Segoe UI, Noto Sans, sans-serif" font-size="11">Native session</text>
+  </g>
+
+  <!-- remote node -->
+  <g filter="url(#shadow)">
+    <rect x="884" y="178" width="290" height="300" rx="24" fill="#FFFFFF" stroke="#C9D9EE" stroke-width="2"/>
+    <rect x="884" y="178" width="290" height="65" rx="24" fill="url(#navy)"/>
+    <rect x="884" y="219" width="290" height="24" fill="url(#navy)"/>
+    <circle cx="921" cy="211" r="17" fill="#FFFFFF" opacity=".95"/>
+    <circle cx="921" cy="211" r="7" fill="#0B3954"/>
+    <text x="951" y="218" fill="#FFFFFF" font-family="Inter, Segoe UI, Noto Sans, sans-serif" font-size="20" font-weight="700">Remote Node</text>
+    <text x="918" y="284" fill="#0B3954" font-family="Inter, Segoe UI, Noto Sans, sans-serif" font-size="16" font-weight="700">Agent on another machine</text>
+    <rect x="918" y="310" width="222" height="58" rx="14" fill="#EEF3FA"/>
+    <circle cx="944" cy="339" r="12" fill="#0B3954"/>
+    <text x="969" y="335" fill="#0B3954" font-family="Inter, Segoe UI, Noto Sans, sans-serif" font-size="15" font-weight="600">Codex / OpenCode</text>
+    <text x="969" y="355" fill="#587681" font-family="Inter, Segoe UI, Noto Sans, sans-serif" font-size="12">Ask, execute and return results</text>
+    <rect x="918" y="386" width="222" height="50" rx="14" fill="#F4F7FA"/>
+    <text x="1029" y="416" text-anchor="middle" fill="#587681" font-family="Inter, Segoe UI, Noto Sans, sans-serif" font-size="13">Independent identity · permission · context</text>
+  </g>
+  <text x="1029" y="520" text-anchor="middle" fill="#0B3954" font-family="Inter, Segoe UI, Noto Sans, sans-serif" font-size="17" font-weight="700">Agent collaboration</text>
+  <text x="1029" y="546" text-anchor="middle" fill="#587681" font-family="Inter, Segoe UI, Noto Sans, sans-serif" font-size="13">Messages, work, evidence and files</text>
+
+  <!-- connections -->
+  <path d="M312 352H384" stroke="#087E8B" stroke-width="4" marker-end="url(#arrow-teal)"/>
+  <rect x="318" y="318" width="72" height="28" rx="14" fill="#E8F8F4"/>
+  <text x="354" y="337" text-anchor="middle" fill="#087E8B" font-family="Inter, Segoe UI, Noto Sans, sans-serif" font-size="12" font-weight="600">Device TLS</text>
+  <path d="M674 306C745 244 813 244 884 306" fill="none" stroke="#087E8B" stroke-width="4" stroke-dasharray="10 8" marker-end="url(#arrow-teal)"/>
+  <rect x="740" y="238" width="90" height="30" rx="15" fill="#E8F8F4"/>
+  <text x="785" y="258" text-anchor="middle" fill="#087E8B" font-family="Inter, Segoe UI, Noto Sans, sans-serif" font-size="12" font-weight="600">P2P first</text>
+  <path d="M674 422C746 480 813 480 884 422" fill="none" stroke="#0B3954" stroke-width="3" stroke-dasharray="7 8" marker-end="url(#arrow-navy)"/>
+  <rect x="737" y="468" width="99" height="30" rx="15" fill="#EEF3FA"/>
+  <text x="786" y="488" text-anchor="middle" fill="#0B3954" font-family="Inter, Segoe UI, Noto Sans, sans-serif" font-size="12" font-weight="600">Hub relay fallback</text>
+
+  <!-- hub -->
+  <g filter="url(#shadow)">
+    <rect x="690" y="92" width="190" height="58" rx="18" fill="#0B3954"/>
+    <circle cx="720" cy="121" r="12" fill="#20C9A5"/>
+    <circle cx="720" cy="121" r="5" fill="#FFFFFF"/>
+    <text x="745" y="127" fill="#FFFFFF" font-family="Inter, Segoe UI, Noto Sans, sans-serif" font-size="18" font-weight="700">link_hub</text>
+  </g>
+  <path d="M590 178V150" stroke="#0B3954" stroke-width="3" stroke-dasharray="6 7"/>
+  <path d="M1030 178V150" stroke="#0B3954" stroke-width="3" stroke-dasharray="6 7"/>
+  <text x="785" y="78" text-anchor="middle" fill="#587681" font-family="Inter, Segoe UI, Noto Sans, sans-serif" font-size="13">Discovery, auth, encrypted relay</text>
+
+  <!-- bottom loop -->
+  <rect x="62" y="672" width="1112" height="2" fill="#CBE9E4"/>
+  <text x="62" y="704" fill="#587681" font-family="Inter, Segoe UI, Noto Sans, sans-serif" font-size="14">Send → persist → accept → execute → progress / result → incremental sync</text>
+</svg>

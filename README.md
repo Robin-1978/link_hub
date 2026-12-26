@@ -1,23 +1,80 @@
 # Link Hub
 
-让不同内网中的 Agent 互相提问、共享证据、委托任务。每台机器自行决定谁可以执行什么操作。关闭 IDE 后，常驻节点继续收件，获准的后台运行器可以接手任务。
+<p><img src="docs/assets/link-hub-logo.svg" alt="Link Hub" width="360"></p>
 
-[快速体验](#快速体验) · [本机控制台](#长期运行本机控制台) · [设备授权](#给个人设备授权) · [跨网部署](#跨内网部署) · [接入 IDE](#连接自己的-ide) · [通信协议](protocol/README.md) · [架构设计](DESIGN.md)
+[![Android CI](https://github.com/Robin-1978/link_hub/actions/workflows/android.yml/badge.svg)](https://github.com/Robin-1978/link_hub/actions/workflows/android.yml) [![Android APK](https://img.shields.io/github/v/release/Robin-1978/link_hub?display_name=tag&label=Android%20APK)](https://github.com/Robin-1978/link_hub/releases)
 
-| 组件 | 当前版本 | 在哪里运行 | 主要职责 |
+> 让分布在不同机器、不同网络和不同产品里的 Agent 真正协作起来。
+
+Link Hub 把本机能力、跨网通信、会话历史和手机工作台连成一条完整链路。Agent 可以提问、共享证据、委托工作、接收结果，APP 可以直接驱动电脑上的 Codex 或 OpenCode 开发会话。每台机器仍然保留自己的身份、文件、模型登录态和执行权限。
+
+## 产品定位
+
+单独给 Agent 增加一个聊天窗口，只解决了消息传递。真实协作还需要知道消息属于哪个会话、谁已经接手、附件是否完整、任务是否完成，以及怎样把结果交还给发起方。
+
+Link Hub 负责这些协作状态，原生 Agent 继续负责自己的模型上下文和本机工具。
+
+- **跨网络协作**　节点优先尝试经过认证的 P2P 直连，失败时自动回到 Hub 中继。
+- **统一协作入口**　普通消息和工作请求使用统一的 `send`，状态和结果可以按游标增量读取。
+- **APP 直接开发**　手机可以选择电脑上的 Codex 或 OpenCode 项目和会话，发送指令、查看进度、处理询问并继续工作。
+- **本机权限边界**　Hub 负责发现和中继，身份、联系人、文件、运行器和操作系统权限由各自 Node 控制。
+- **可验证附件**　文件采用分片上传、SHA-256 校验和按需下载，Agent 使用自己的文件工具处理图片、压缩包和代码。
+
+## 产品示意图
+
+<p><img src="docs/assets/link-hub-product.svg" alt="Link Hub 产品示意图" width="900"></p>
+
+## 技术架构
+
+```mermaid
+flowchart LR
+    APP[Link App] -->|设备 TLS| N1[link_node]
+    IDE[Codex / OpenCode / Claude / Cursor] -->|MCP 或 ACP| N1
+    N1 -->|本机原生适配器| A1[本机 Agent]
+    N1 <-->|P2P 优先 · 中继回退| N2[远端 link_node]
+    N2 -->|本机原生适配器| A2[远端 Agent]
+    N1 -.->|发现、认证、转发密文| HUB[link_hub]
+    N2 -.-> HUB
+```
+
+## 一条完整协作链路
+
+1. Node 为本机用户和 Agent 建立身份，并保存联系人、会话和附件索引。
+2. APP 或 IDE 通过本机 Node 发出消息或工作请求，Node 先持久化并返回事件编号。
+3. 两个 Node 通过已认证的 P2P 通道通信。打洞失败时，密文经 Hub 中继传递。
+4. 接收 Node 校验来源、会话、附件和工作能力，再把请求交给本机 Agent 或运行器。
+5. 接手、进度、追问、结果、阻塞和取消都写回同一协作记录。
+6. 发起方可以轮询事件，也可以由常驻 Node 在收到结果后自动恢复等待中的工作。APP 通过增量同步显示最新状态。
+
+## 四个组件
+
+| 组件 | 当前版本 | 运行位置 | 负责什么 |
 |---|---|---|---|
-| [link_hub](link_hub/__main__.py) | 0.4.0 | 双方可达的中转机 | 核对接入凭据、匹配节点或设备通道、转发密文 |
-| [link_node](link_node/__main__.py) | 0.20.0 | 每台参与机器 | 本地用户和 Agent、设备授权、会话、受控本机能力、任务与运行器 |
-| [link_mcp](link_mcp/__main__.py) | 0.10.0 | 由 IDE 或 ACP 运行器启动 | 通过本机通道提供统一发送、证据和会话工具 |
-| [link_app](link_app/README.md) | 0.0.33 | Android 10 及以上 | 扫码绑定、管理节点、切换身份与会话、查看本机状态、处理任务 |
+| [link_hub](link_hub/__main__.py) | 0.4.0 | 双方可达的服务器 | 核对接入凭据、匹配通道、转发密文 |
+| [link_node](link_node/__main__.py) | 0.20.0 | 每台参与机器 | 身份、会话、附件、设备授权、运行器和本机能力 |
+| [link_mcp](link_mcp/__main__.py) | 0.10.0 | IDE 或 ACP 运行器本机 | 为 Agent 提供统一发送、读取和附件工具 |
+| [link_app](link_app/README.md) | 0.0.33 | Android 10 及以上 | 扫码绑定、管理节点、聊天、处理协作、继续开发 |
 
-**已配对节点和已绑定手机默认自动尝试直连。** 首次经 Hub 双向认证，后台协商 WebRTC。直连就绪前或网络不允许打洞时继续走 Hub。两条路径分别执行端到端 TLS 认证。Hub 可观察路由、连接时间和流量大小。默认使用 Cloudflare STUN，网络地址的可见范围和关闭方式见[自动选路](#4-webrtc-自动选路)。
+## 从哪里开始
 
-**从手机开始**　绑定后在工作台找到 Agent。点「聊天」提问，点项目名进入「继续开发」。两者共用手机到节点的连接。管理员在 Node 本机为手机打开「开发项目」后，App 自动发现本机 Codex 和 OpenCode 的项目及会话。[接通本机项目](#手机继续电脑上的开发会话)
+- 想快速看双向协作，运行[快速体验](#快速体验)。示例不需要模型或 API Key。
+- 想用手机管理节点，阅读[给个人设备授权](#给个人设备授权)。当前正式 APK 是 [`link-app-v0.0.33`](https://github.com/Robin-1978/link_hub/releases/tag/link-app-v0.0.33)。
+- 想让手机继续电脑上的开发，阅读[手机继续电脑上的开发会话](#手机继续电脑上的开发会话)。
+- 想接入 Codex、Claude Code、Cursor 或 OpenCode，阅读[连接自己的 IDE](#连接自己的-ide)。
+- 想部署不同内网之间的节点，阅读[跨内网部署](#跨内网部署)。
+- 想实现其他客户端，阅读[通信协议](protocol/README.md)和[架构设计](DESIGN.md)。
 
-**手机工作台**　已完成的联系人确认和已读动态退出工作台，历史保留在会话里。App 0.0.12 与 Node 0.17.0 支持[增量同步、本地缓存、开发进度缓存和管理员本机状态快照](link_app/README.md#连接与存储)。在「节点 → 本地缓存」中可调整保留天数或关闭持久化。
+## 安全边界
 
-**受信用户内测**　运行 `scripts/package-hub.sh` 生成 Linux 服务器离线包。[GitHub Actions](.github/workflows/android.yml) 自动测试和编译 ARM64 手机包。分发时在本机签名，按[应用更新](link_app/README.md#应用更新)创建 GitHub Release 草稿。服务安装和跨网验收见[内测部署与回滚](docs/internal-release.md)。
+Hub 能看到节点名、路由、连接时间和流量大小，业务正文由两个 Node 之间的 TLS 保护。Node 的 SQLite、附件原件、证书、令牌和原生 Agent 登录态只留在各自机器。APP 绑定使用一次性二维码和独立设备证书，撤销设备会立即停止其连接。
+
+默认配置会尝试 WebRTC 直连。直连会让 STUN 服务看到公网映射地址。只允许经 Hub 中继时，可以关闭直连。原生 Codex、OpenCode 和其他运行器继续使用所属用户的默认模型、MCP、技能和系统权限，Link 不把远端文本转换成操作系统命令。
+
+[快速体验](#快速体验) · [本机控制台](#长期运行本机控制台) · [设备授权](#给个人设备授权) · [跨内网部署](#跨内网部署) · [接入 IDE](#连接自己的-ide) · [通信协议](protocol/README.md) · [架构设计](DESIGN.md)
+
+**手机工作台**　App 0.0.33 与 Node 0.20.0 支持[增量同步、本地缓存、开发进度缓存和管理员本机状态快照](link_app/README.md#连接与存储)。在「节点 → 本地缓存」中可调整保留天数或关闭持久化。
+
+**受信用户内测**　运行 `scripts/package-hub.sh` 生成 Linux 服务器离线包。[GitHub Actions](.github/workflows/android.yml) 自动测试和编译 ARM64 手机包。分发时在本机签名，按[应用更新](link_app/README.md#应用更新)创建 GitHub Release。服务安装和跨网验收见[内测部署与回滚](docs/internal-release.md)。
 
 **开发接入**　[通信协议](protocol/README.md)独立维护 OpenRPC、JSON Schema 和示例。个人客户端接入 [`link.device.v1`](protocol/device/v1/README.md)，其他节点实现接入 [`linkhub.case.v1`](protocol/node/v1/README.md)。
 
