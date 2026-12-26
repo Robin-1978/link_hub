@@ -138,7 +138,10 @@ class Node:
         client = self.peer_calls.get(remote)
         if client is None:
             raise ValueError("peer offline")
-        return await client.call(rpc.NODE_STATUS, {"agent": target})
+        try:
+            return await client.call(rpc.NODE_STATUS, {"agent": target})
+        except (ConnectionError, ValueError) as exc:
+            raise ValueError("peer status unavailable") from exc
 
     async def read_attachment(self, owner, id, offset=0, limit=49152):
         row = self.store.attachments.row(owner, id)
