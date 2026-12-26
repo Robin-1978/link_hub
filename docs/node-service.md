@@ -25,4 +25,16 @@ systemctl --user status link-node.service
 
 ## 更新
 
-先停止服务，再安装新发布包。Node 会保留本机 `node.json`、证书、数据库和原生客户端配置。升级脚本不覆盖这些文件。正式发布流水线应在安装后执行健康检查和一次只读开发会话探测，再切换服务版本。
+Windows 更新不能由正在运行的 ACP/OpenCode 会话直接停止 Node。否则承载 ACP 的进程树会把更新脚本一起结束，Node 也没有机会重新启动。
+
+发布包目录中使用下面的脚本。第一次调用只创建一个独立的 Windows 计划任务并立即返回，Node 仍保持在线。计划任务会先创建完整的新虚拟环境，再切换服务，等待 `node.lock` 和本地控制台就绪。启动失败时自动恢复旧的服务启动命令。
+
+```powershell
+.\update-node-windows.ps1 -NodeHome "$env:LOCALAPPDATA\Link\east" -ServiceName LinkNode
+```
+
+这个脚本只更新 Node 包，不改 `node.json`、证书、数据库、原生客户端登录态或 Hub。计划任务和更新脚本必须在 Node 之外运行。不要从 ACP 中直接执行 `Stop-Service`、删除服务或用 `pip install` 后再杀掉当前 Node。首次安装仍使用 `install-node-windows.ps1`，它发现已有服务时会自动转交给安全更新脚本。
+
+Linux 继续使用 `install-node.sh` 的独立 release 目录和 systemd 重启策略。Windows 安装脚本也会登记三次递增延迟的服务崩溃恢复。这个恢复只处理进程崩溃，人工停止服务不会被悄悄拉起。升级完成后都要检查本机控制台能打开，再检查 Hub 连接和一轮只读会话。
+
+ACP 运行器是按回合启动的短进程，不是由 Node 常驻的第二个服务。ACP 初始化或回合中途失败时，当前回合会标记为需要核对，Node 不会偷偷重放可能已经执行过工具的请求。下一条获准工作会重新启动 ACP。Windows 服务本身崩溃时由服务恢复策略拉起 Node，Node 恢复后再扫描未完成记录。

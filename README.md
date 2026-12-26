@@ -55,12 +55,12 @@ flowchart LR
 | [link_hub](link_hub/__main__.py) | 0.4.0 | 双方可达的服务器 | 核对接入凭据、匹配通道、转发密文 |
 | [link_node](link_node/__main__.py) | 0.20.3 | 每台参与机器 | 身份、会话、附件、设备授权、运行器和本机能力 |
 | [link_mcp](link_mcp/__main__.py) | 0.10.0 | IDE 或 ACP 运行器本机 | 为 Agent 提供统一发送、读取和附件工具 |
-| [link_app](link_app/README.md) | 0.0.39 | Android 10 及以上 | 扫码绑定、管理节点、工作台、处理协作、工作区 |
+| [link_app](link_app/README.md) | 0.0.40 | Android 10 及以上 | 扫码绑定、管理节点、工作台、处理协作、工作区 |
 
 ## 从哪里开始
 
 - 想快速看双向协作，运行[快速体验](#快速体验)。示例不需要模型或 API Key。
-- 想用手机管理节点，阅读[给个人设备授权](#给个人设备授权)。当前正式 APK 是 [`link-app-v0.0.39`](https://github.com/Robin-1978/link_hub/releases/tag/link-app-v0.0.39)。
+- 想用手机管理节点，阅读[给个人设备授权](#给个人设备授权)。当前正式 APK 是 [`link-app-v0.0.40`](https://github.com/Robin-1978/link_hub/releases/tag/link-app-v0.0.40)。
 - 想让手机继续电脑上的开发，阅读[手机继续电脑上的开发会话](#手机继续电脑上的开发会话)。
 - 想接入 Codex、Claude Code、Cursor 或 OpenCode，阅读[连接自己的 IDE](#连接自己的-ide)。
 - 想部署不同内网之间的节点，阅读[跨内网部署](#跨内网部署)。
@@ -74,7 +74,7 @@ Hub 能看到节点名、路由、连接时间和流量大小，业务正文由�
 
 [快速体验](#快速体验) · [本机控制台](#长期运行本机控制台) · [设备授权](#给个人设备授权) · [跨内网部署](#跨内网部署) · [接入 IDE](#连接自己的-ide) · [通信协议](protocol/README.md) · [架构设计](DESIGN.md)
 
-**手机工作台**　App 0.0.39 与 Node 0.20.3 支持[增量同步、本地缓存、开发进度缓存和管理员本机状态快照](link_app/README.md#连接与存储)。在「节点 → 本地缓存」中可调整保留天数或关闭持久化。MCP 返回的附件从工作台 Link 收件箱进入固定 Link 会话，已读后仍可再次打开。附件保存时会显示进行中状态，Android 会导出到 `下载/Link`。
+**手机工作台**　App 0.0.40 与 Node 0.20.3 支持[增量同步、本地缓存、开发进度缓存和管理员本机状态快照](link_app/README.md#连接与存储)。在「节点 → 本地缓存」中可调整保留天数或关闭持久化。MCP 返回的附件从工作台 Link 收件箱进入固定 Link 会话，已读后仍可再次打开。附件状态显示在当前消息卡片内，Android 会导出到 `下载/Link`，重复点击会复用已核验的本地副本。
 
 **受信用户内测**　运行 `scripts/package-hub.sh` 生成 Linux 服务器离线包。[GitHub Actions](.github/workflows/android.yml) 自动测试和编译 ARM64 手机包。分发时在本机签名，按[应用更新](link_app/README.md#应用更新)创建 GitHub Release。服务安装和跨网验收见[内测部署与回滚](docs/internal-release.md)。
 
@@ -123,7 +123,7 @@ python examples/console.py
 
 ### Windows 节点
 
-Windows 原生环境需要同时升级 Node 和 MCP。已有 Hub 与隧道可以保持运行。先关闭使用旧版本的本机 Node 和 MCP，保留节点目录，使用原 Windows 账户操作。在更新后的仓库根目录执行以下 PowerShell 命令，已有节点请把 `$nodeHome` 改为原目录。
+Windows 原生环境需要同时升级 Node 和 MCP。已有 Hub、隧道和 Node 可以保持运行，保留节点目录，使用原 Windows 账户操作。在更新后的仓库根目录执行以下 PowerShell 命令，已有节点请把 `$nodeHome` 改为原目录。
 
 ```powershell
 $python = ".\.venv\Scripts\python.exe"
@@ -141,6 +141,14 @@ if (-not (Test-Path -LiteralPath $nodeHome)) {
 - 选择本机支持 Windows ACL 的私有目录。初始化自动限制目录和新文件的访问。已有目录权限过宽会拒绝启动，请先在文件属性的「安全」页核对访问者，保留节点运行账户、SYSTEM 和必要的本机管理员。不要向其他账户共享节点目录。
 - Windows 上的 `node.sock` 记录临时本机端口和节点名。MCP 每次调用连接 `127.0.0.1`，先使用本地节点证书验证 TLS 1.3，再出示 Agent 令牌。无需开放入站端口。Linux 和 macOS 沿用 Unix 套接字。原目录未变时，IDE 继续使用原 MCP 配置。
 - 用 Ctrl+C 停止节点。Windows 后台运行器由 Job Object 管理，取消或超时会结束本轮子进程树。运行器仍继承所属账户的系统权限。
+
+**Windows 安全更新**　已有 Node 时不要让 ACP/OpenCode 直接执行停止服务、删除服务或原地 `pip install`。这些操作会结束承载当前会话的 Node，更新脚本也会随进程树消失。发布包包含 `deploy/update-node-windows.ps1`，它先由 Windows 计划任务脱离 Node，再准备独立虚拟环境，切换服务并检查本地控制台。失败会恢复旧启动命令。
+
+```powershell
+.\deploy\update-node-windows.ps1 -PackageDir .\dist\node-package -NodeHome $nodeHome -ServiceName LinkNode
+```
+
+调用后会立即返回一个更新任务编号。Node 会在任务准备完成后短暂重启，Hub 与隧道不需要重启。首次安装仍运行 `deploy\install-node-windows.ps1`，它发现已有服务时会自动采用这个安全流程。
 
 ### 同一台 Windows 上的两个 OpenCode 项目
 

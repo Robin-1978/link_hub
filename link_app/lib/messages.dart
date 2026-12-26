@@ -19,6 +19,7 @@ class MessageBubble extends StatelessWidget {
     this.onTask,
     this.onAttachment,
     this.downloadingAttachments,
+    this.attachmentStatuses,
   });
   final Json event;
   final bool own, showTime, latest;
@@ -26,6 +27,7 @@ class MessageBubble extends StatelessWidget {
   final void Function(Json, bool)? onTask;
   final Future<void> Function(Json)? onAttachment;
   final Set<String>? downloadingAttachments;
+  final Map<String, String>? attachmentStatuses;
 
   String bytes(Object? value) {
     if (value is! num) return '—';
@@ -151,6 +153,9 @@ class MessageBubble extends StatelessWidget {
                             final downloading =
                                 id != null &&
                                 downloadingAttachments?.contains(id) == true;
+                            final attachmentStatus = id == null
+                                ? null
+                                : attachmentStatuses?[id];
                             return Material(
                               color: Colors.transparent,
                               child: InkWell(
@@ -202,6 +207,51 @@ class MessageBubble extends StatelessWidget {
                                                 color: scheme.onSurfaceVariant,
                                               ),
                                             ),
+                                            if (attachmentStatus != null)
+                                              Padding(
+                                                padding: const EdgeInsets.only(
+                                                  top: 3,
+                                                ),
+                                                child: Row(
+                                                  children: [
+                                                    Icon(
+                                                      downloading
+                                                          ? Icons.sync_rounded
+                                                          : attachmentStatus
+                                                                .startsWith(
+                                                                  '已保存',
+                                                                )
+                                                          ? Icons
+                                                                .check_circle_outline_rounded
+                                                          : Icons
+                                                                .error_outline_rounded,
+                                                      size: 14,
+                                                      color: downloading
+                                                          ? scheme.primary
+                                                          : attachmentStatus
+                                                                .startsWith(
+                                                                  '已保存',
+                                                                )
+                                                          ? Colors.green
+                                                          : scheme.error,
+                                                    ),
+                                                    const SizedBox(width: 4),
+                                                    Expanded(
+                                                      child: Text(
+                                                        attachmentStatus,
+                                                        maxLines: 2,
+                                                        overflow: TextOverflow
+                                                            .ellipsis,
+                                                        style: TextStyle(
+                                                          fontSize: 11,
+                                                          color: scheme
+                                                              .onSurfaceVariant,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
                                           ],
                                         ),
                                       ),
@@ -315,6 +365,7 @@ class CasePage extends StatefulWidget {
 class _CasePageState extends State<CasePage> {
   final events = <Json>[];
   final downloadingAttachments = <String>{};
+  final attachmentStatuses = <String, String>{};
   int cursor = 0, revision = -1;
   bool loading = false, finished = false;
   String? error;
@@ -323,19 +374,14 @@ class _CasePageState extends State<CasePage> {
     final id = attachment['id'] as String?;
     if (id == null || downloadingAttachments.contains(id)) return;
     setState(() => downloadingAttachments.add(id));
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text('正在保存 ${attachment['name'] ?? '附件'}…'),
-          duration: const Duration(minutes: 1),
-        ),
-      );
+    setState(() => attachmentStatuses[id] = '正在保存…');
     try {
       final location = await widget.node.downloadAttachment(attachment);
-      if (mounted) notice(context, '已保存到 $location');
+      if (mounted) {
+        setState(() => attachmentStatuses[id] = '已保存到 $location');
+      }
     } catch (e) {
-      if (mounted) notice(context, e);
+      if (mounted) setState(() => attachmentStatuses[id] = '保存失败：$e');
     } finally {
       if (mounted) setState(() => downloadingAttachments.remove(id));
     }
@@ -435,6 +481,7 @@ class _CasePageState extends State<CasePage> {
                 own: e['sender'] == widget.node.address,
                 onAttachment: downloadAttachment,
                 downloadingAttachments: downloadingAttachments,
+                attachmentStatuses: attachmentStatuses,
                 onReply:
                     widget.node.canSend &&
                         e['sender'] == widget.peer &&

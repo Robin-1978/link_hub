@@ -103,6 +103,7 @@ public class MainActivity extends FlutterActivity {
                 }
                 try {
                     String source = call.argument("path");
+                    String id = call.argument("id");
                     String name = call.argument("name");
                     String mime = call.argument("mime");
                     if (source == null || name == null) {
@@ -120,12 +121,42 @@ public class MainActivity extends FlutterActivity {
                     }
                     ContentValues values = new ContentValues();
                     values.put(MediaStore.Downloads.DISPLAY_NAME, safeName);
+                    if (id != null && !id.isEmpty()) {
+                        values.put(MediaStore.Downloads.TITLE, "link-" + id);
+                    }
                     values.put(MediaStore.Downloads.MIME_TYPE,
                         mime == null || mime.isEmpty() ? "application/octet-stream" : mime);
                     values.put(MediaStore.Downloads.RELATIVE_PATH,
                         Environment.DIRECTORY_DOWNLOADS + "/Link");
                     values.put(MediaStore.Downloads.IS_PENDING, 1);
                     ContentResolver resolver = getContentResolver();
+                    String relativePath = Environment.DIRECTORY_DOWNLOADS + "/Link";
+                    String[] projection = new String[] {
+                        MediaStore.Downloads._ID, MediaStore.Downloads.SIZE
+                    };
+                    Uri collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+                    String selection;
+                    String[] selectionArgs;
+                    if (id != null && !id.isEmpty()) {
+                        selection = MediaStore.Downloads.TITLE + "=? AND " +
+                            MediaStore.Downloads.RELATIVE_PATH + "=? AND " +
+                            MediaStore.Downloads.IS_PENDING + "=0";
+                        selectionArgs = new String[] {"link-" + id, relativePath};
+                    } else {
+                        selection = MediaStore.Downloads.DISPLAY_NAME + "=? AND " +
+                            MediaStore.Downloads.RELATIVE_PATH + "=? AND " +
+                            MediaStore.Downloads.SIZE + "=? AND " +
+                            MediaStore.Downloads.IS_PENDING + "=0";
+                        selectionArgs = new String[] {safeName, relativePath,
+                            Long.toString(input.length())};
+                    }
+                    try (android.database.Cursor cursor = resolver.query(
+                        collection, projection, selection, selectionArgs, null)) {
+                        if (cursor != null && cursor.moveToFirst()) {
+                            result.success("下载/Link/" + safeName);
+                            return;
+                        }
+                    }
                     Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
                     if (uri == null) {
                         result.error("files", "Unable to create download", null);

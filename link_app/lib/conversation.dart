@@ -62,6 +62,7 @@ class _ConversationState extends State<Conversation> {
   final timeline = ScrollController();
   bool sending = false, loading = false, attaching = false;
   final downloadingAttachments = <String>{};
+  final attachmentStatuses = <String, String>{};
   bool checkingHost = false;
   Timer? refreshTimer;
   Json? hostSnapshot;
@@ -399,22 +400,21 @@ class _ConversationState extends State<Conversation> {
   Future<void> downloadAttachment(Json attachment) async {
     final id = attachment['id'] as String?;
     if (id == null || downloadingAttachments.contains(id)) return;
-    if (mounted) setState(() => downloadingAttachments.add(id));
     if (mounted) {
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text('正在保存 ${attachment['name'] ?? '附件'}…'),
-            duration: const Duration(minutes: 1),
-          ),
-        );
+      setState(() {
+        downloadingAttachments.add(id);
+        attachmentStatuses[id] = '正在保存…';
+      });
     }
     try {
       final location = await node.downloadAttachment(attachment);
-      if (mounted) notice(context, '已保存到 $location');
+      if (mounted) {
+        setState(() => attachmentStatuses[id] = '已保存到 $location');
+      }
     } catch (e) {
-      if (mounted) notice(context, e);
+      if (mounted) {
+        setState(() => attachmentStatuses[id] = '保存失败：$e');
+      }
     } finally {
       if (mounted) setState(() => downloadingAttachments.remove(id));
     }
@@ -769,6 +769,7 @@ class _ConversationState extends State<Conversation> {
                                   onAttachment: downloadAttachment,
                                   downloadingAttachments:
                                       downloadingAttachments,
+                                  attachmentStatuses: attachmentStatuses,
                                 );
                               },
                             ),

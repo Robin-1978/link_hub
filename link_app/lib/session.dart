@@ -771,6 +771,24 @@ class NodeSession extends ChangeNotifier {
     final name = _safeAttachmentName(attachment['name'] as String? ?? '附件');
     final destination = File('${directory.path}/$id-$name');
     final part = File('${destination.path}.part');
+    // Keep the user-visible download idempotent. The private copy is the
+    // verified source for the Android MediaStore export and for desktop
+    // clients. A second tap should not fetch the same bytes again.
+    if (await _validAttachmentCopy(destination, attachment)) {
+      if (Platform.isAndroid) {
+        final location = await _files.invokeMethod<String>('exportAttachment', {
+          'path': destination.path,
+          'id': id,
+          'name': name,
+          'mime': attachment['mime'] as String? ?? 'application/octet-stream',
+        });
+        if (location == null || location.isEmpty) {
+          throw const LinkError('无法确认系统下载目录中的附件');
+        }
+        return location;
+      }
+      return destination.path;
+    }
     var offset = 0;
     final bytes = <int>[];
     try {
@@ -802,6 +820,7 @@ class NodeSession extends ChangeNotifier {
       if (Platform.isAndroid) {
         final location = await _files.invokeMethod<String>('exportAttachment', {
           'path': destination.path,
+          'id': id,
           'name': name,
           'mime': attachment['mime'] as String? ?? 'application/octet-stream',
         });
@@ -814,6 +833,19 @@ class NodeSession extends ChangeNotifier {
     } catch (_) {
       await part.delete().catchError((_) => part);
       rethrow;
+    }
+  }
+
+  static Future<bool> _validAttachmentCopy(File file, Json attachment) async {
+    try {
+      if (!await file.exists() ||
+          await file.length() != (attachment['size'] as num).toInt()) {
+        return false;
+      }
+      final digest = await sha256.bind(file.openRead()).first;
+      return digest.toString() == attachment['sha256'];
+    } catch (_) {
+      return false;
     }
   }
 

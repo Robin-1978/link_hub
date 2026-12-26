@@ -173,14 +173,14 @@ Node 已经用同一事件存储保存消息和任务，但 App 对普通聊天�
 
 #### P2 服务化部署，已补齐基础入口
 
-Node 本身已经是可长期运行的守护进程。仓库现在提供 `deploy/link-node.service`、`deploy/install-node.sh` 和 `deploy/install-node-windows.ps1`。Linux 使用用户级 systemd，Windows 使用指定 Windows 用户注册服务，以便继承该用户的 Codex/OpenCode 登录态。升级回滚和健康检查仍应在发布流水线中继续完善。
+Node 本身已经是可长期运行的守护进程。仓库现在提供 `deploy/link-node.service`、`deploy/install-node.sh`、`deploy/install-node-windows.ps1` 和 `deploy/update-node-windows.ps1`。Linux 使用用户级 systemd，Windows 使用指定 Windows 用户注册服务，以便继承该用户的 Codex/OpenCode 登录态。Windows 更新由独立计划任务执行，先准备新虚拟环境，再切换服务并在本地控制台就绪检查失败时回退。服务进程崩溃有递增延迟恢复，人工停止不会被悄悄拉起。
 
 ## 推荐的下一轮顺序
 
 1. 把开发项目事件也纳入统一同步协调器，继续解决极端断线场景
 2. 把节点管理页改成三组折叠区，减少普通用户看到的权限和网络术语
 3. 将附件改为流式传输并增加图片预览、下载进度和失败重试
-4. 在发布流水线中加入 Node 服务升级、回滚和健康检查
+4. 将 Node 服务升级脚本接入正式发布流水线并补充 Windows 实机验收
 5. 增加搜索和归档
 
 ## 验证记录
