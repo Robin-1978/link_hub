@@ -8,7 +8,7 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" tools:node="remove"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <application
-        android:label="Link" android:allowBackup="false"
+        android:label="Link App" android:roundIcon="@mipmap/ic_launcher" android:allowBackup="false"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <provider android:name="androidx.core.content.FileProvider"

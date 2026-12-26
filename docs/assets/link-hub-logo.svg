@@ -2,9 +2,17 @@
   <title id="title">Link Hub</title>
   <desc id="desc">A central collaboration hub connected to four local agents</desc>
   <defs>
-    <linearGradient id="mark" x1="24" y1="18" x2="164" y2="164" gradientUnits="userSpaceOnUse">
+    <linearGradient id="plate" x1="24" y1="18" x2="136" y2="142" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#123F5B"/>
+      <stop offset="1" stop-color="#0B3954"/>
+    </linearGradient>
+    <linearGradient id="agent-a" x1="38" y1="112" x2="120" y2="28" gradientUnits="userSpaceOnUse">
       <stop stop-color="#20C9A5"/>
-      <stop offset="1" stop-color="#087E8B"/>
+      <stop offset="1" stop-color="#68E0C1"/>
+    </linearGradient>
+    <linearGradient id="agent-b" x1="50" y1="124" x2="132" y2="40" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#29B6F6"/>
+      <stop offset="1" stop-color="#A4E9FF"/>
     </linearGradient>
     <linearGradient id="word" x1="218" y1="54" x2="618" y2="142" gradientUnits="userSpaceOnUse">
       <stop stop-color="#0B3954"/>
@@ -12,18 +20,9 @@
     </linearGradient>
   </defs>
   <g transform="translate(16 16)">
-    <circle cx="80" cy="80" r="72" fill="#F4FBFA" stroke="#D5F0EB" stroke-width="4"/>
-    <g stroke="#20A894" stroke-width="7" stroke-linecap="round" opacity=".82">
-      <path d="M80 80 28 30"/><path d="M80 80 132 30"/>
-      <path d="M80 80 28 132"/><path d="M80 80 132 132"/>
-    </g>
-    <g fill="#fff" stroke="#087E8B" stroke-width="5">
-      <circle cx="28" cy="30" r="13"/><circle cx="132" cy="30" r="13"/>
-      <circle cx="28" cy="132" r="13"/><circle cx="132" cy="132" r="13"/>
-    </g>
-    <rect x="43" y="43" width="74" height="74" rx="22" fill="url(#mark)"/>
-    <circle cx="80" cy="80" r="15" fill="#fff"/>
-    <circle cx="80" cy="80" r="6" fill="#087E8B"/>
+    <circle cx="80" cy="80" r="72" fill="url(#plate)" stroke="#20C9A5" stroke-opacity=".35" stroke-width="3"/>
+    <path d="M46 48V100H99" fill="none" stroke="url(#agent-a)" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" transform="rotate(-35 80 80)"/>
+    <path d="M46 48V100H99" fill="none" stroke="url(#agent-b)" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" transform="rotate(145 80 80)"/>
   </g>
   <g font-family="Arial, DejaVu Sans, sans-serif">
     <text x="218" y="111" fill="#0B3954" font-size="68" font-weight="700">Link Hub</text>

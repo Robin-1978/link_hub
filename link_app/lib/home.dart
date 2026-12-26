@@ -6,6 +6,7 @@ import 'admin.dart';
 import 'agents.dart';
 import 'appearance.dart';
 import 'binding_page.dart';
+import 'brand.dart';
 import 'cache.dart';
 import 'inbox.dart';
 import 'conversation.dart';
@@ -180,9 +181,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         appBar: AppBar(
           title: Row(
             children: [
-              const Icon(Icons.hub_rounded, color: teal, size: 27),
+              const BrandMark(size: 30),
               const SizedBox(width: 10),
-              Text(empty ? 'Link' : titles[tab]),
+              Text(empty ? 'Link App' : titles[tab]),
             ],
           ),
           actions: [
@@ -588,15 +589,7 @@ class _Welcome extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            CircleAvatar(
-              backgroundColor: scheme.primaryContainer,
-              radius: 32,
-              child: Icon(
-                Icons.devices_rounded,
-                size: 34,
-                color: scheme.onPrimaryContainer,
-              ),
-            ),
+            const BrandMark(size: 72),
             const SizedBox(height: 24),
             Text(
               '连接你的节点',

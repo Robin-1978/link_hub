@@ -30,4 +30,4 @@ packages = ["link_node"]
 package-dir = {"link_node" = "."}
 
 [tool.setuptools.package-data]
-link_node = ["web/*.html", "web/*.css", "web/*.js"]
+link_node = ["web/*.html", "web/*.css", "web/*.js", "web/*.svg"]

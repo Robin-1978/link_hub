@@ -14,6 +14,8 @@ Link Hub 把本机能力、跨网通信、会话历史和手机工作台连成�
 
 Link Hub 负责这些协作状态，原生 Agent 继续负责自己的模型上下文和本机工具。
 
+产品标记、配色和跨平台使用规则见[品牌规范](docs/brand.md)。Link Hub、link_node 控制台和 Link App 使用同一套标记，平台差异只体现在载体上。
+
 - **跨网络协作**　节点优先尝试经过认证的 P2P 直连，失败时自动回到 Hub 中继。
 - **统一协作入口**　普通消息和工作请求使用统一的 `send`，状态和结果可以按游标增量读取。
 - **APP 直接开发**　手机可以选择电脑上的 Codex 或 OpenCode 项目和会话，发送指令、查看进度、处理询问并继续工作。
@@ -53,12 +55,12 @@ flowchart LR
 | [link_hub](link_hub/__main__.py) | 0.4.0 | 双方可达的服务器 | 核对接入凭据、匹配通道、转发密文 |
 | [link_node](link_node/__main__.py) | 0.20.0 | 每台参与机器 | 身份、会话、附件、设备授权、运行器和本机能力 |
 | [link_mcp](link_mcp/__main__.py) | 0.10.0 | IDE 或 ACP 运行器本机 | 为 Agent 提供统一发送、读取和附件工具 |
-| [link_app](link_app/README.md) | 0.0.33 | Android 10 及以上 | 扫码绑定、管理节点、聊天、处理协作、继续开发 |
+| [link_app](link_app/README.md) | 0.0.34 | Android 10 及以上 | 扫码绑定、管理节点、聊天、处理协作、继续开发 |
 
 ## 从哪里开始
 
 - 想快速看双向协作，运行[快速体验](#快速体验)。示例不需要模型或 API Key。
-- 想用手机管理节点，阅读[给个人设备授权](#给个人设备授权)。当前正式 APK 是 [`link-app-v0.0.33`](https://github.com/Robin-1978/link_hub/releases/tag/link-app-v0.0.33)。
+- 想用手机管理节点，阅读[给个人设备授权](#给个人设备授权)。当前正式 APK 是 [`link-app-v0.0.34`](https://github.com/Robin-1978/link_hub/releases/tag/link-app-v0.0.34)。
 - 想让手机继续电脑上的开发，阅读[手机继续电脑上的开发会话](#手机继续电脑上的开发会话)。
 - 想接入 Codex、Claude Code、Cursor 或 OpenCode，阅读[连接自己的 IDE](#连接自己的-ide)。
 - 想部署不同内网之间的节点，阅读[跨内网部署](#跨内网部署)。
@@ -72,7 +74,7 @@ Hub 能看到节点名、路由、连接时间和流量大小，业务正文由�
 
 [快速体验](#快速体验) · [本机控制台](#长期运行本机控制台) · [设备授权](#给个人设备授权) · [跨内网部署](#跨内网部署) · [接入 IDE](#连接自己的-ide) · [通信协议](protocol/README.md) · [架构设计](DESIGN.md)
 
-**手机工作台**　App 0.0.33 与 Node 0.20.0 支持[增量同步、本地缓存、开发进度缓存和管理员本机状态快照](link_app/README.md#连接与存储)。在「节点 → 本地缓存」中可调整保留天数或关闭持久化。
+**手机工作台**　App 0.0.34 与 Node 0.20.0 支持[增量同步、本地缓存、开发进度缓存和管理员本机状态快照](link_app/README.md#连接与存储)。在「节点 → 本地缓存」中可调整保留天数或关闭持久化。
 
 **受信用户内测**　运行 `scripts/package-hub.sh` 生成 Linux 服务器离线包。[GitHub Actions](.github/workflows/android.yml) 自动测试和编译 ARM64 手机包。分发时在本机签名，按[应用更新](link_app/README.md#应用更新)创建 GitHub Release。服务安装和跨网验收见[内测部署与回滚](docs/internal-release.md)。
 

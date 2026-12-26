@@ -1,3 +1,5 @@
 <resources>
-    <color name="link_teal">#006C65</color>
+    <color name="link_ink">#0B3954</color>
+    <color name="link_pale">#F4FBFA</color>
+    <color name="link_teal">#087E8B</color>
 </resources>

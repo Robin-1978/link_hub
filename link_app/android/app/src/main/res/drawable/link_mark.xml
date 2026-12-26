@@ -1,16 +1,20 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path android:strokeColor="#FFFFFF" android:strokeWidth="4"
-        android:pathData="M54,31 V77 M34,42 L74,66 M34,66 L74,42"/>
-    <path android:fillColor="#FFFFFF"
-        android:pathData="M44,54a10,10 0,1 0,20 0a10,10 0,1 0,-20 0
-            M48,31a6,6 0,1 0,12 0a6,6 0,1 0,-12 0
-            M48,77a6,6 0,1 0,12 0a6,6 0,1 0,-12 0
-            M28,42a6,6 0,1 0,12 0a6,6 0,1 0,-12 0
-            M28,66a6,6 0,1 0,12 0a6,6 0,1 0,-12 0
-            M68,42a6,6 0,1 0,12 0a6,6 0,1 0,-12 0
-            M68,66a6,6 0,1 0,12 0a6,6 0,1 0,-12 0"/>
-    <path android:fillColor="@color/link_teal"
-        android:pathData="M49,54a5,5 0,1 0,10 0a5,5 0,1 0,-10 0"/>
+    <!-- Two opposite soft L shapes. Keep this geometry aligned with brand.dart. -->
+    <path android:fillColor="#123F5B"
+        android:pathData="M54,6 C80.5,6 102,27.5 102,54 C102,80.5 80.5,102 54,102 C27.5,102 6,80.5 6,54 C6,27.5 27.5,6 54,6 Z"/>
+    <path android:fillColor="@android:color/transparent" android:strokeColor="#20C9A5"
+        android:strokeAlpha="0.35" android:strokeWidth="2"
+        android:pathData="M54,6 C80.5,6 102,27.5 102,54 C102,80.5 80.5,102 54,102 C27.5,102 6,80.5 6,54 C6,27.5 27.5,6 54,6 Z"/>
+    <group android:rotation="-35" android:pivotX="54" android:pivotY="54">
+        <path android:fillColor="@android:color/transparent" android:strokeColor="#68E0C1"
+            android:strokeWidth="9.45" android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M31.05,32.4 V67.5 H66.825"/>
+    </group>
+    <group android:rotation="145" android:pivotX="54" android:pivotY="54">
+        <path android:fillColor="@android:color/transparent" android:strokeColor="#54C5F8"
+            android:strokeWidth="9.45" android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M31.05,32.4 V67.5 H66.825"/>
+    </group>
 </vector>

@@ -36,7 +36,7 @@ class _LinkAppState extends State<LinkApp> {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: 'Link',
+    title: 'Link App',
     debugShowCheckedModeBanner: false,
     theme: linkTheme(),
     darkTheme: linkTheme(brightness: Brightness.dark),

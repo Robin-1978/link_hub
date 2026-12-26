@@ -1,5 +1,7 @@
 # Link · Android 设备客户端
 
+<p><img src="../docs/assets/link-mark.svg" alt="Link App" width="96"></p>
+
 [节点授权](../README.md#给个人设备授权) · [设备协议](../protocol/device/v1/README.md) · [用户与设备](../DESIGN.md#2-用户怎样从手机和电脑接入)
 
 **首次打开时没有默认 Hub，也不会探测局域网。** Android 10 及以上设备通过 Node 的二维码取得连接地址。每台手机与每个节点只需绑定一次。新管理员绑定需要 Node 0.17.0 和 App 0.0.12，按识别号申请联系人需要 Hub 0.4.0 启用 `pairingDb`。同一手机可独立连接不同的 Hub。
