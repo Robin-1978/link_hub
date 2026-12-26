@@ -171,7 +171,7 @@ async def exercise(path):
     async with client(path, "alpha") as a, client(path, "beta", "legacy") as b:
         print("MCP tools:", ", ".join(t.name for t in (await a.list_tools()).tools))
         sent = await call(
-            a, "request_task", to="beta/bot", capability="count", text="Count characters"
+            a, "send", to="beta/bot", work={"capability": "count"}, text="Count characters"
         )
         print("alpha → beta", sent)
         ref = sent["eventId"]
@@ -179,7 +179,7 @@ async def exercise(path):
         print("beta → alpha", question["text"])
         await call(
             a,
-            "send_message",
+            "send",
             to="beta/bot",
             threadId=sent["threadId"],
             caseId=sent["caseId"],
@@ -193,9 +193,9 @@ async def exercise(path):
         # The other party can delegate as well. Alpha has no auto-runner.
         back = await call(
             b,
-            "request_task",
+            "send",
             to="alpha/bot",
-            capability="count",
+            work={"capability": "count"},
             text="Count the word hello",
             caseId=sent["caseId"],
         )
@@ -215,9 +215,9 @@ async def exercise_acp(path, timeout=30):
     async with client(path, "alpha") as a:
         sent = await call(
             a,
-            "request_task",
+            "send",
             to="beta/bot",
-            capability="review",
+            work={"capability": "review"},
             text="Ask gamma/bot via lookup for the public build tag of the demo project. "
             "Return only the confirmed tag.",
         )

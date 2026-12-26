@@ -5,7 +5,7 @@ from uuid import uuid4
 
 from pydantic import Field, model_validator
 
-from ._protocol import ID, Address, Kind, Name, Skill, Text
+from ._protocol import ID, Address, Kind, Name, ResponsePolicy, Skill, Text
 from .model import Model
 
 
@@ -33,6 +33,9 @@ class Event(Model):
     to: Address
     kind: Kind
     text: Text
+    # Keep the default wire-compatible with existing events. Non-default
+    # policies are serialized explicitly and old events validate as required.
+    responsePolicy: ResponsePolicy = Field(default="required", exclude_if=lambda value: value == "required")
     replyTo: ID | None = None
     origin: Address | None = None
     capability: Skill | None = None
@@ -52,6 +55,11 @@ class Event(Model):
                 raise ValueError("attachments are only valid on user events")
             if len(self.attachments) > 8:
                 raise ValueError("too many attachments")
+        if self.kind not in {"message", "question", "evidence", "proposal", "request_task"} \
+                and self.responsePolicy != "required":
+            raise ValueError("response policy is only valid on user events")
+        if self.kind == "request_task" and self.responsePolicy != "required":
+            raise ValueError("tasks require a result")
         if self.kind == "request_task":
             if not self.capability or not self.expiresAt or self.room or not self.caseId:
                 raise ValueError("tasks need a case, a capability, a deadline and one recipient")

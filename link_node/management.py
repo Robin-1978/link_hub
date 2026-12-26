@@ -60,6 +60,8 @@ class Content(Model):
     to: str
     text: Text
     capability: Skill | None = None
+    work: dict | None = None
+    responsePolicy: Literal["required", "optional", "none"] = "required"
     threadId: ID | None = None
     caseId: ID | None = None
     replyTo: ID | None = None
@@ -149,8 +151,10 @@ class Management:
         params = data.model_dump(include=set(Content.model_fields), exclude_none=True)
         if client_key is not None:
             params["clientRequestId"] = client_key
-        method = "request_task" if data.capability else "send_message"
-        return self.node.operate(name, method, params)
+        if data.capability and getattr(data, "work", None) is None:
+            params["work"] = {"capability": data.capability}
+            params.pop("capability", None)
+        return self.node.operate(name, "send", params)
 
     def owner_snapshot(self, name=None, peer=None, thread_id=None):
         node = self.node

@@ -1,6 +1,6 @@
 {
   "openrpc": "1.3.2",
-  "info": {"title": "Link device API", "version": "1.8.0"},
+  "info": {"title": "Link device API", "version": "1.9.0"},
   "x-profile": "link.device.v1",
   "x-envelopes": {"$ref": "../../common/v1/rpc.json#/definitions"},
   "x-additionalParams": false,
@@ -303,7 +303,7 @@
     },
     {
       "name": "message.send",
-      "summary": "向联系人或房间发送消息。重试时沿用 clientRequestId。",
+      "summary": "统一向联系人或房间发送消息或工作请求。省略 work 为消息，带 work 为可追踪工作。重试时沿用 clientRequestId。",
       "paramStructure": "by-name",
       "params": [
         {
@@ -351,6 +351,19 @@
           "name": "capability",
           "required": false,
           "schema": {"type": "null"}
+        },
+        {
+          "name": "work",
+          "required": false,
+          "schema": {"type": "object", "additionalProperties": false, "properties": {
+            "capability": {"$ref": "../../common/v1/types.json#/definitions/Skill"},
+            "ttl": {"type": "integer", "minimum": 1, "maximum": 604800}
+          }}
+        },
+        {
+          "name": "responsePolicy",
+          "required": false,
+          "schema": {"$ref": "../../common/v1/types.json#/definitions/ResponsePolicy", "default": "required"}
         },
         {
           "name": "attachments",

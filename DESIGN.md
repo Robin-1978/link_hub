@@ -262,8 +262,8 @@ sequenceDiagram
 | 用途 | 拟提供的 MCP 工具 | 约束 |
 |---|---|---|
 | 找人、建房间 | `list_peers`、`create_room`、`invite` | 遵守可见性、邀请权和接收方选择 |
-| 对话 | `send_message`、`read_inbox`、`read_thread` | 指定私聊对象或房间，可点名、引用、限定收件人 |
-| 跟踪交付 | `open_case`、`request_task`、`get_case` | 本机排队即返回请求编号，单独跟踪远端是否接受 |
+| 对话与工作 | `send`、`read_inbox`、`sync_session` | 同一个入口发送普通消息或带 `work` 的工作请求，可引用会话和附件 |
+| 跟踪交付 | `send`、`get_case` | 本机落盘即返回事件编号，工作请求异步更新接手、结果和阻塞状态 |
 | 同机接续 | `sync_session`、`claim_task`、`handoff_task` | 读取获准的摘要与新增事件，按版本领取和交接本机任务 |
 | 协商与验收 | `attach_evidence`、`propose_plan`、`review_plan`、`submit_result` | 传递有权限的材料引用和精确版本。人工批准通过独立的用户入口完成 |
 

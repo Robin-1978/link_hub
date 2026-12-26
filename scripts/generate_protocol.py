@@ -28,7 +28,7 @@ def constant(name):
 
 def annotation(schema):
     """Only the scalar types and unions used in named input parameters."""
-    if schema.keys() == {"$ref"}:
+    if "$ref" in schema and schema.keys() <= {"$ref", "default"}:
         return schema["$ref"].rsplit("/", 1)[1]
     if schema.keys() == {"anyOf"}:
         return " | ".join(map(annotation, schema["anyOf"]))

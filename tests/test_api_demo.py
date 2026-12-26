@@ -13,7 +13,7 @@ class Client:
         return SimpleNamespace(
             tools=[
                 SimpleNamespace(
-                    name="request_task", description="lookup", input_schema={"type": "object"}
+                    name="send", description="lookup", input_schema={"type": "object"}
                 )
             ]
         )
@@ -23,7 +23,7 @@ class Client:
         return SimpleNamespace(is_error=False, structured_content={"reply": {"text": "demo-code"}})
 
 
-def call(name="request_task"):
+def call(name="send"):
     return {"id": "call1", "function": {"name": name, "arguments": '{"text":"request code"}'}}
 
 
@@ -40,12 +40,12 @@ async def test_invalid_arguments_are_never_executed(monkeypatch):
     client = Client()
     monkeypatch.setattr(api_agent, "chat", chat)
     assert await api_agent.review(client, "local", 1, "check") == "confirmed"
-    assert client.calls == [("request_task", {"text": "request code"})]
+    assert client.calls == [("send", {"text": "request code"})]
 
 
 async def test_tool_results_are_returned_to_model(monkeypatch):
     def chat(model, port, messages, tools):
-        assert tools[0]["function"]["name"] == "request_task"
+        assert tools[0]["function"]["name"] == "send"
         if messages[-1]["role"] == "tool":
             assert messages[-1]["tool_call_id"] == "call1"
             assert "demo-code" in messages[-1]["content"]
@@ -55,7 +55,7 @@ async def test_tool_results_are_returned_to_model(monkeypatch):
     monkeypatch.setattr(api_agent, "chat", chat)
     client = Client()
     assert await api_agent.review(client, "local", 1, "check") == "demo-code"
-    assert client.calls == [("request_task", {"text": "request code"})]
+    assert client.calls == [("send", {"text": "request code"})]
 
 
 @pytest.mark.parametrize(

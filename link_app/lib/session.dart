@@ -849,7 +849,7 @@ class NodeSession extends ChangeNotifier {
       'text': text,
       'clientRequestId': 'app-${randomToken()}',
       'attachments': ?attachments,
-      'capability': ?capability,
+      'work': ?(capability == null ? null : {'capability': capability}),
       if (reply == null) 'threadId': ?threadId,
       if (reply != null) ...{
         'replyTo': reply['eventId'],
@@ -871,9 +871,10 @@ class NodeSession extends ChangeNotifier {
     if (!canSend || !conversations.contains(peer)) {
       throw const LinkError('当前无法向该会话发送');
     }
-    final method = params.containsKey('capability')
-        ? Wire.taskCreate
-        : Wire.messageSend;
+    // Conversation and delegated work share one durable device operation.
+    // The optional `work` object selects the work path without changing the
+    // transport or the app's composer.
+    const method = Wire.messageSend;
     if (!_sending.add(peer)) throw const LinkError('正在等待发送结果');
     _notify();
     try {

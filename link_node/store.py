@@ -175,6 +175,7 @@ class Store:
     def can_chat(self, event):
         if (
             event.kind not in CHAT_KINDS
+            or event.responsePolicy == "none"
             or event.replyTo
             or event.room
             or event.caseId
@@ -215,7 +216,7 @@ class Store:
             return False
         event = Event.model_validate_json(row["body"])
         permitted = self.can_chat(event)
-        if permitted:
+        if permitted and text is not None:
             self._report(event, "message", text)
         self.db.execute("UPDATE events SET chat=NULL WHERE seq=?", (seq,))
         return permitted
@@ -259,6 +260,7 @@ class Store:
         origin=None,
         newThread=False,
         attachments=None,
+        responsePolicy="required",
     ):
         if not isinstance(to, str):
             raise TypeError("invalid recipient")
@@ -289,6 +291,7 @@ class Store:
                     or capability != prev.capability
                     or (attachments or []) != [a.model_dump() for a in (prev.attachments or [])]
                     or replyTo != prev.replyTo
+                    or responsePolicy != prev.responsePolicy
                     or threadId not in (None, prev.threadId)
                     or caseId not in (None, prev.caseId)
                     or (prev.expiresAt is not None and ttl != prev.expiresAt - prev.createdAt)
@@ -336,6 +339,7 @@ class Store:
                     to=target,
                     kind=kind,
                     text=text,
+                    responsePolicy=responsePolicy,
                     replyTo=replyTo,
                     origin=origin,
                     createdAt=created,

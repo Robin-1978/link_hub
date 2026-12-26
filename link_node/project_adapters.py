@@ -4,7 +4,6 @@ import asyncio
 import json
 import logging
 import os
-import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -217,7 +216,7 @@ async def cli(grant, *args):
                 pass
             await proc.wait()
 
-from .codex_adapter import Codex
-from .opencode_adapter import OpenCode
+from .codex_adapter import Codex  # noqa: E402  (provider modules import shared helpers)
+from .opencode_adapter import OpenCode  # noqa: E402
 
 PROVIDERS = {"codex": Codex, "opencode": OpenCode}

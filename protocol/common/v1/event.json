@@ -10,6 +10,7 @@
         "to",
         "kind",
         "text",
+        "responsePolicy",
         "replyTo",
         "origin",
         "capability",
@@ -29,6 +30,7 @@
     "to": {"$ref": "types.json#/definitions/Address"},
     "kind": {"$ref": "types.json#/definitions/Kind"},
     "text": {"$ref": "types.json#/definitions/Text"},
+    "responsePolicy": {"$ref": "types.json#/definitions/ResponsePolicy", "default": "required"},
     "replyTo": {"$ref": "types.json#/definitions/ID"},
     "origin": {"$ref": "types.json#/definitions/Address"},
     "capability": {"$ref": "types.json#/definitions/Skill"},
@@ -54,6 +56,10 @@
     {
       "if": {"properties": {"kind": {"type": "string", "enum": ["started", "result", "blocked", "canceled"]}}},
       "then": {"properties": {"replyTo": true}, "required": ["replyTo"]}
+    },
+    {
+      "if": {"properties": {"kind": {"const": "request_task"}}},
+      "then": {"properties": {"responsePolicy": {"const": "required"}}}
     }
   ]
 }

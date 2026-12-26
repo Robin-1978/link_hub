@@ -34,8 +34,7 @@ async def delegate(server, prompt):
         tools = {t.name for t in (await client.list_tools()).tools}
         assert tools == {
             "list_peers",
-            "request_task",
-            "send_message",
+            "send",
             "read_inbox",
             "read_evidence",
             "download_file",
@@ -48,10 +47,10 @@ async def delegate(server, prompt):
             if event["kind"] == "result" and event["sender"] == peer["address"]:
                 return event["text"]
         result = await client.call_tool(
-            "request_task",
+            "send",
             {
                 "to": peer["address"],
-                "capability": peer["allowedOutgoingTasks"][0],
+                "work": {"capability": peer["allowedOutgoingTasks"][0]},
                 "text": "Please supply the latest public software build tag for demo.",
             },
         )
@@ -59,7 +58,7 @@ async def delegate(server, prompt):
             raise RuntimeError("Subtask request failed")
         sent = result.structured_content
         reply = sent.get("reply")
-        while not reply and sent.get("pending"):
+        while not reply:
             await asyncio.sleep(0.25)
             inbox = (await client.call_tool("read_inbox", {})).structured_content
             for event in inbox["events"]:

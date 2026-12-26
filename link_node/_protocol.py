@@ -64,6 +64,7 @@ Address = Annotated[str, Field(pattern='^[a-z][a-z0-9-]{0,62}/[a-z][a-z0-9-]{0,6
 Skill = Annotated[str, Field(pattern='^[a-zA-Z][a-zA-Z0-9_.-]{0,79}$')]
 ID = Annotated[str, Field(pattern='^[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}$')]
 ModelRef = Annotated[str, Field(pattern='^[a-zA-Z0-9][a-zA-Z0-9._:/#-]{0,191}$')]
+ResponsePolicy = Literal['required', 'optional', 'none']
 Text = Annotated[str, Field(pattern='\\S', min_length=1, max_length=8192)]
 AttachmentId = Annotated[str, Field(pattern='^[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}$')]
 Attachment = dict
@@ -190,6 +191,8 @@ class MessageSend(Model):
     caseId: ID | None = None
     replyTo: ID | None = None
     capability: None = None
+    work: dict = None
+    responsePolicy: ResponsePolicy = 'required'
     attachments: list[Attachment] = None
 
 

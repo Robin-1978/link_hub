@@ -266,7 +266,7 @@ profiles:
 
 | 入口 | 启动和输入 | 结果与控制 |
 |---|---|---|
-| MCP 工具 | `link_mcp` 在本机按受信绑定解析调用方。通过 `read_inbox`、`sync_session` 读取材料，前台主动 `claim_task` | `request_task` 返回本地请求编号。`handoff_task` 保存进度并释放执行权。旧式客户端和逐请求客户端分别测工具发现与调用 |
+| MCP 工具 | `link_mcp` 在本机按受信绑定解析调用方。通过 `read_inbox`、`sync_session` 读取材料，前台主动 `claim_task` | `send` 返回本地事件编号，带 `work` 时形成任务。`handoff_task` 保存进度并释放执行权 |
 | ACP v1 | `initialize` 后首次用 `session/new`。有本地绑定时按能力优先用 `session/resume`，其次 `session/load`。没有恢复能力时每轮新建 | 每轮传入重新授权的 MCP 配置。忽略加载期间的回放，只收集当前 `session/prompt` 的输出。恢复出错时暂停核对 |
 | Codex CLI | 首次在受限环境中执行 `codex exec --json`。从 `thread.started` 记录本机编号，后续用 `resume <id>` 继续。绝不按全局最近会话接续 | 保持只读沙箱。要求执行正常结束且收到 `turn.completed`。原生编号只写入本地绑定 |
 | JSON 程序 | 从固定程序登记表选执行文件和参数。按任务准备工作目录、最小环境变量、运行时间和输出上限 | 标准输入提供任务与交接信息。追问唤醒时 `answer` 指向本次回答，兼容数组 `history` 最多包含这一条 |

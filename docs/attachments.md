@@ -14,7 +14,13 @@
 ## 入口
 
 - App 会话输入栏用回形针选择文件或图片。消息卡片显示名称、类型和大小，点下载后校验长度和 SHA-256。
-- MCP 的 `send_message` 和 `request_task` 接受 `files` 路径列表。接收 Agent 用 `download_file(attachment_id, path)` 保存附件并校验。
+- MCP 的 `send` 接受 `files` 路径列表，普通消息和工作请求使用同一入口。接收 Agent 用 `download_file(attachment_id, path)` 保存附件并校验。
 - Agent 间事件通过 `SendMessage` 携带元数据，内容读取使用 `attachment.read`。Node 与设备使用 `attachment.put`、`attachment.read`。
+
+## APP 与原生开发会话
+
+APP 的普通会话支持双向附件。APP 上传后，Node 将附件元数据写入消息并按需转发。Agent 通过 Link MCP 的 `download_file` 读取，回复时用 `send(files=[...])` 返回，APP 再通过 `attachment.read` 分片下载并校验。
+
+APP 的「开发」页面直接驱动 Node 上选定的 Codex 或 OpenCode 会话。APP 上传的文件会先由 Node 校验并复制到项目目录的 `.link/attachments/`，原生 Agent 可以用自己的文件和图片工具处理。开发页面的原生输出目前只同步文本、进度和 diff，不会自动把工作区任意文件打包回传。需要把生成文件交给手机时，由该 Agent 通过已配置的 Link MCP `send(files=[...])` 发到 APP 普通会话，或继续在电脑上使用原生文件工具。
 
 附件不进入模型上下文。Agent 根据事件中的元数据调用通用 `download_file` 拉到当前工作目录，再使用 Codex、OpenCode 或其他原生文件、图片、压缩包和代码工具处理。是否读取由自身运行器和本机文件权限决定，Link 不替 Agent 解析文件。

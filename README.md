@@ -7,9 +7,9 @@
 | 组件 | 当前版本 | 在哪里运行 | 主要职责 |
 |---|---|---|---|
 | [link_hub](link_hub/__main__.py) | 0.4.0 | 双方可达的中转机 | 核对接入凭据、匹配节点或设备通道、转发密文 |
-| [link_node](link_node/__main__.py) | 0.19.2 | 每台参与机器 | 本地用户和 Agent、设备授权、会话、受控本机能力、任务与运行器 |
-| [link_mcp](link_mcp/__main__.py) | 0.9.1 | 由 IDE 或 ACP 运行器启动 | 通过本机通道提供 Agent 间消息、任务、证据和会话工具 |
-| [link_app](link_app/README.md) | [0.0.32](https://github.com/Robin-1978/link_hub/releases/tag/link-app-v0.0.32) | Android 10 及以上 | 扫码绑定、管理节点、切换身份与会话、查看本机状态、处理任务 |
+| [link_node](link_node/__main__.py) | 0.20.0 | 每台参与机器 | 本地用户和 Agent、设备授权、会话、受控本机能力、任务与运行器 |
+| [link_mcp](link_mcp/__main__.py) | 0.10.0 | 由 IDE 或 ACP 运行器启动 | 通过本机通道提供统一发送、证据和会话工具 |
+| [link_app](link_app/README.md) | 0.0.33 | Android 10 及以上 | 扫码绑定、管理节点、切换身份与会话、查看本机状态、处理任务 |
 
 **已配对节点和已绑定手机默认自动尝试直连。** 首次经 Hub 双向认证，后台协商 WebRTC。直连就绪前或网络不允许打洞时继续走 Hub。两条路径分别执行端到端 TLS 认证。Hub 可观察路由、连接时间和流量大小。默认使用 Cloudflare STUN，网络地址的可见范围和关闭方式见[自动选路](#4-webrtc-自动选路)。
 
@@ -337,7 +337,7 @@ Codex 和 OpenCode 的命令确认、权限请求与选择题会直接出现在�
 
 ## 项目之间怎样协作
 
-对已配对的 Agent，前台 MCP 0.9.1 可以直接调用 `request_task(to="west/service", text="检查启动日志，给出修复建议")`。调用会立即返回事件编号。发起方稍后通过 `get_case` 查看接手、追问和结果。普通聊天无需创建任务。
+对已配对的 Agent，前台 MCP 0.10.0 只需要一个 `send` 入口。普通聊天省略 `work`，需要对方执行并回传结果时传入 `work={"capability":"project","ttl":3600}`。两种发送都会立即返回持久事件编号，发起方稍后通过 `get_case` 或 `sync_session` 查看接手、追问和结果。
 
 `peer_status(peer="west/service")` 通过已认证的节点通道查询对端 Node 版本和 Agent 状态。它不唤醒模型，也不发送会话内容。结合消息投递状态、Node 的 `started` 回执和最终消息，发送方可以区分节点已收到、Agent 已接手和 Agent 已完成，最终结果仍以消息或任务回执为准。
 
@@ -364,7 +364,7 @@ Codex 和 OpenCode 的命令确认、权限请求与选择题会直接出现在�
 |---|---|
 | 接着上次聊 | 点选之前的话题。发送和委托时沿用选中的 `threadId`。每项新委托默认生成独立的 `caseId` |
 | 从头开始 | 发起端生成新的 `threadId`，接收端从首条事件取得它。已授权的联系人无需重新配对。旧会话和任务保留 |
-| 在 IDE 指定会话 | 用前台 MCP 的 `list_threads(peer)` 查询，给 `send_message` 或 `request_task` 传入完整 `threadId`。省略时默认继续最近的单聊。新开时单独传 `newThread=true` |
+| 在 IDE 指定会话 | 用前台 MCP 的 `list_threads(peer)` 查询，给 `send` 传入完整 `threadId`。省略时默认继续最近的单聊。新开时单独传 `newThread=true` |
 | 查看旧证据 | 前台按需调用 `sync_session` 或 `get_case`。启用任务级 MCP 的后台 ACP 可用 `read_evidence` 读取该请求者在当前会话、当前协作单中发送的证据和方案 |
 
 **模型上下文由各自的 Agent 管理。** Node 保存消息、任务和回执。已获准的私信和任务分别绑定上下文。首次运行时，执行节点将 Link 会话与本机原生会话关联。下次同一身份、联系人、会话、任务能力及委托来源的任务可沿用该关联。原生编号保存在执行端的 SQLite 中，Hub、对方和 App 都不需要它。前台仅使用 MCP 时，IDE 自己选择原生会话，Node 无法切换 IDE 窗口。
@@ -435,8 +435,8 @@ Codex 和 OpenCode 的命令确认、权限请求与选择题会直接出现在�
 转委托会将原请求者地址作为 `origin` 传给下一跳。Gamma 可在 `agents.bot` 设置 `"origins": {"alpha/bot": ["lookup"]}`，同时校验直接联系人和原请求者。该字段由 Beta 声明，Gamma 仍需信任 Beta。仅向可知晓原请求者身份的节点开放此能力。
 
 - 节点在 [ACP 会话创建或恢复](https://agentclientprotocol.com/protocol/v1/session-setup) 时传入名为 `link` 的 stdio MCP 服务。每轮都会重新授权。命令行只带本机配置路径，临时令牌绑定本轮任务和版本。结束、取消、超时或节点重启后失效。
-- 后台只提供 `list_peers`、`send_message`、`request_task`、`read_inbox` 和 `read_evidence`。节点绑定身份、线程和协作单。收件限本轮消息及该父任务已授权的子任务回复。子任务的 `replyTo` 为父任务编号。
-- 子任务约一秒内未返回时，节点会将父任务保存为 `waiting_children` 并释放运行器。收到依赖的回复后，节点复查授权并启动新一轮，输入中的 `subtasks` 提供已有证据。收到追问时用 `send_message` 回复，`replyTo` 指向追问编号。
+- 后台只提供 `list_peers`、`send`、`read_inbox`、`read_evidence` 和 `download_file`。`send` 省略 `work` 时发送消息，带上 `work` 时创建可追踪工作请求。节点绑定身份、线程和协作单。收件限本轮消息及该父任务已授权的子任务回复。子任务的 `replyTo` 为父任务编号。
+- 子任务约一秒内未返回时，节点会将父任务保存为 `waiting_children` 并释放运行器。收到依赖的回复后，节点复查授权并启动新一轮，输入中的 `subtasks` 提供已有证据。收到追问时用 `send` 回复，`replyTo` 指向追问编号。
 - 每个父任务最多外发 8 次，每个联系人最多委托一次。当前只允许一层自动转委托，带 `replyTo` 的任务不会再注入 MCP。取消父任务会停止补发，已经送达的子任务独立执行。
 - [OpenCode ACP](https://opencode.ai/docs/cli/acp/) 等运行器沿用本机模型配置、工具权限、MCP、技能和登录态。节点不再注入只读策略或清空 HOME。后台令牌约束来自 Link MCP 的消息和委托范围，宿主进程本身仍使用所属账号的原生能力，需要由本机系统和客户端策略负责隔离。
 
@@ -446,8 +446,7 @@ Codex 和 OpenCode 的命令确认、权限请求与选择题会直接出现在�
 |---|---|
 | `list_peers` | 查看自己的身份、联系人、允许对方申请的能力、连接状态和房间 |
 | `list_threads` | 列出与指定联系人的单聊会话，按最近活动排序，用 `nextBefore` 翻页 |
-| `send_message` | 向地址或房间发送 `message`、`question`、`evidence`、`proposal`，正文最多 8192 个字符 |
-| `request_task` | 向一个地址委托一项能力。返回的 `eventId` 是任务编号，`threadId` 标识会话，`caseId` 可关联多次委托。前台重试同一请求时复用可选的 `clientRequestId`。有效期默认 3600 秒，最长 7 天 |
+| `send` | 统一向地址或房间发送消息或工作请求。省略 `work` 为消息，`work` 可包含 `capability` 与 `ttl`。`responsePolicy` 可设为 `required`、`optional` 或 `none`，其中 `none` 只送达不唤醒 Agent。返回的 `eventId` 是持久句柄，前台重试时复用 `clientRequestId` |
 | `read_inbox`、`sync_session`、`get_case` | 分别读取收件箱、会话和协作单。每个客户端保存自己的 `nextCursor`，从游标 0 重读可刷新已有事件的状态 |
 | `claim_task` | 用 `taskId` 和当前 `expectedVersion` 领取 `ready` 任务。保存私密 `claim`。前台凭据丢失时，确认旧执行已停止并核对影响后，才可按当前版本用 `takeover=true` 重新领取。此操作会使旧凭据失效，不能抢占后台任务 |
 | `handoff_task` | 用 `claim` 保存 `checkpoint`、释放执行权。指定 `background=true` 可以交给已授权的后台程序 |

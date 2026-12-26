@@ -115,8 +115,8 @@ sequenceDiagram
 | `message.sync` | `peer`，可选 `after`、`limit` | 首次取最近一页，后续按修订游标读取新增或更新的记录 |
 | `message.list` | `peer`，可选 `threadId`、`limit`、`before` | `events` 和 `nextBefore`。省略会话编号时返回该联系人或房间的全部时间线。从最新一页开始，页内按时间正序 |
 | `case.get` | `caseId`，可选 `limit`、`cursor` | 从旧到新返回当前用户可见的 `events` 和 `nextCursor`。同一协作单中的其他私聊保持隔离 |
-| `message.send` | `to`、`text`、`clientRequestId` | 需要收发权限。目标可为联系人或已加入的 `#房间名` |
-| `task.create` | 同上，另需 `capability` | 需要收发权限。只支持一个联系人，接收方独立检查任务能力 |
+| `message.send` | `to`、`text`、`clientRequestId`，可选 `work`、`responsePolicy` | 统一发送入口。省略 `work` 是普通消息，`work` 包含 `capability` 和可选 `ttl` 时创建可追踪工作。`responsePolicy=none` 只送达，不唤醒接收端 Agent |
+| `task.create` | 旧版设备协议字段 | 保留用于旧设备迁移，新的 App 和 Node 管理接口不再使用 |
 
 查询联系人时使用完整地址，如 `west/bot`。查询房间时给快照中的房间名加上 `#`。分页默认 25 条，最多 50 条。节点可为满足字节限制缩小单页。回复追问时，在 `message.send` 中携带原 `threadId`、`caseId` 和指向问题事件的 `replyTo`。
 
@@ -129,7 +129,7 @@ sequenceDiagram
 **会话选择**　快照未声明 `threads` 时，客户端继续使用合并时间线。支持该能力时，单聊使用 `thread.list` 列出旧会话，发送消息和任务时携带选定的 `threadId`。新建时生成符合 [ID 格式](../../common/v1/types.json) 的随机编号，例如 UUID，首条发送前无需发起网络请求。重试沿用原请求编号和会话编号。单聊未指定会话或引用时，Node 0.10.0 默认继续最近活动的会话。两端只需交换 Link 编号。
 
 ```json
-{"jsonrpc":"2.0","id":"m1","method":"message.send","params":{"to":"beta/bot","text":"请核对当前构建版本","clientRequestId":"r-001"}}
+{"jsonrpc":"2.0","id":"m1","method":"message.send","params":{"to":"beta/bot","text":"请核对当前构建版本","work":{"capability":"project","ttl":3600},"clientRequestId":"r-001"}}
 ```
 
 ```json

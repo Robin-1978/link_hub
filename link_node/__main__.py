@@ -32,7 +32,7 @@ from .store import Store
 from .transport import link
 
 
-NODE_VERSION = "0.19.2"
+NODE_VERSION = "0.20.0"
 
 
 class Node:
@@ -190,6 +190,36 @@ class Node:
             }
         if method == "list_threads":
             return store.threads(owner, **params)
+        if method == "send":
+            params = dict(params)
+            work = params.pop("work", None)
+            response_policy = params.pop("responsePolicy", "required")
+            if response_policy not in {"required", "optional", "none"}:
+                raise ValueError("invalid response policy")
+            if work is None:
+                return store.send(
+                    owner, kind="message", responsePolicy=response_policy, **params
+                )
+            if not isinstance(work, dict) or set(work) - {"capability", "ttl"}:
+                raise ValueError("work must contain only capability and ttl")
+            if response_policy != "required":
+                raise ValueError("work responses are always required")
+            capability = work.get("capability", "project")
+            ttl = work.get("ttl", 3600)
+            if (
+                not isinstance(capability, str)
+                or type(ttl) is not int
+                or not 1 <= ttl <= 604800
+            ):
+                raise ValueError("invalid work description")
+            return store.send(
+                owner,
+                kind="request_task",
+                capability=capability,
+                ttl=ttl,
+                responsePolicy="required",
+                **params,
+            )
         if method == "send_message":
             if params.get("kind", "message") not in {"message", "evidence", "question", "proposal"}:
                 raise ValueError("invalid message kind")

@@ -163,7 +163,7 @@
         "id": "status-1",
         "result": {
           "nodeId": "west",
-          "version": "0.19.2",
+          "version": "0.20.0",
           "healthy": true,
           "agents": {"bot": {"runner": "acp", "state": "idle"}}
         }

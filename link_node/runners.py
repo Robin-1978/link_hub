@@ -172,9 +172,9 @@ async def invoke(
                     "If subtasks are present, use their existing results or answer their "
                     "questions. Do not request the same work again. "
                     "Share only necessary task data, never private history or credentials. "
-                    "Use request_task for a subtask and check the reply before reporting success. "
+                    "Use send with a work capability for a subtask and check the reply before reporting success. "
                     "The node automatically delivers your final answer to the original requester. "
-                    "Do not call send_message to deliver it. Once verified, end the turn with just "
+                    "Do not use send to deliver your final answer. Once verified, end the turn with just "
                     "the requested answer, without a progress summary. If no result is available, "
                     "explicitly report the missing evidence.\n" + prompt
                 )
@@ -308,6 +308,7 @@ async def reply_to_chat(node, runner, item):
                         "from": event.sender,
                         "to": event.to,
                         "kind": event.kind,
+                        "responsePolicy": event.responsePolicy,
                         "threadId": event.threadId,
                         "text": event.text,
                         "attachments": [
@@ -319,7 +320,12 @@ async def reply_to_chat(node, runner, item):
                 session=session,
                 on_permission=permission,
             )
-        text = result["text"]
+        text = result.get("text")
+        if text is None and event.responsePolicy == "optional":
+            with node.store.db:
+                if node.store.finish_chat(seq, None):
+                    session.save()
+            return
         if not isinstance(text, str) or not text.strip() or len(text) > 8192:
             raise ValueError("invalid chat response")
         with node.store.db:

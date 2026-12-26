@@ -1170,7 +1170,8 @@ void main() {
         throwsA(isA<LinkError>()),
       );
       await session.send(peer, 'go', capability: 'build');
-      expect(fake.methods, contains(Wire.taskCreate));
+      expect(fake.methods, isNot(contains(Wire.taskCreate)));
+      expect(fake.methods, contains(Wire.messageSend));
     },
   );
 

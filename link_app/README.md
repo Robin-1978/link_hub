@@ -4,7 +4,7 @@
 
 **首次打开时没有默认 Hub，也不会探测局域网。** Android 10 及以上设备通过 Node 的二维码取得连接地址。每台手机与每个节点只需绑定一次。新管理员绑定需要 Node 0.17.0 和 App 0.0.12，按识别号申请联系人需要 Hub 0.4.0 启用 `pairingDb`。同一手机可独立连接不同的 Hub。
 
-Agent 通过 MCP 的 `send_message` 发给已授权的个人地址，如 `east/robin`。使用 `kind=question` 提问时，在线 App 的工作台会显示待核对项。手机点开回复后，Agent 可在 `read_inbox` 里用 `replyTo` 和 `threadId` 对照原问题。手机离线时由 Node 保存消息，重新连接后同步近期记录，更早的内容可从会话中加载。
+Agent 通过 MCP 的 `send` 发给已授权的个人地址，如 `east/robin`。省略 `work` 是普通消息，带上 `work` 就是可追踪工作请求。手机点开回复后，Agent 可在 `read_inbox` 里用 `replyTo` 和 `threadId` 对照原问题。手机离线时由 Node 保存消息，重新连接后同步近期记录，更早的内容可从会话中加载。
 
 **从工作台开始**　App 0.0.12 绑定成功后只列出 Agent。点「聊天」就能发消息，管理员聊天页顶部的心跳按钮可以读取本机 CPU、内存和磁盘状态。点项目名可以[继续电脑上的原生开发会话](../README.md#手机继续电脑上的开发会话)。管理员在 Node 本机「绑定 App」中开放开发项目后，App 会自动发现 Codex 和 OpenCode 的项目。点 Agent 下的「继续开发」后选择项目、会话或新建会话。普通聊天不会执行命令。
 

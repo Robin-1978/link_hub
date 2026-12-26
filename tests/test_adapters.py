@@ -66,10 +66,10 @@ async def test_opencode_projects_share_only_the_selected_identity(tmp_path):
                 assert [e["text"] for e in inbox] == (["app only"] if agent == "app" else [])
                 if project == "one":
                     old = inbox[0]["threadId"]
-                    sent = await call(client, "send_message", to="lab/owner", text="continue")
+                    sent = await call(client, "send", to="lab/owner", text="continue")
                     assert sent["threadId"] == old
                     new = await call(
-                        client, "send_message", to="lab/owner", text="fresh", newThread=True
+                        client, "send", to="lab/owner", text="fresh", newThread=True
                     )
                     assert new["threadId"] != old
                 elif project == "three":
