@@ -24,7 +24,7 @@ function Wait-NodeReady([int]$Seconds = 30) {
     $deadline = (Get-Date).AddSeconds($Seconds)
     do {
         if ((Test-Path -LiteralPath (Join-Path $NodeHome 'node.lock')) -and
-            (Test-Path -LiteralPath (Join-Path $NodeHome 'console.url'))) {
+            (Test-Path -LiteralPath (Join-Path $NodeHome 'node.sock'))) {
             return $true
         }
         Start-Sleep -Milliseconds 500

@@ -34,7 +34,7 @@ $packageDir = (Resolve-Path .).Path
 .\update-node-windows.ps1 -PackageDir $packageDir -NodeHome "$env:LOCALAPPDATA\Link\east" -ServiceName LinkNode -NodeTaskName link-node
 ```
 
-这个脚本只更新 Node 包，不改 `node.json`、证书、数据库、原生客户端登录态或 Hub。它既能切换 `LinkNode` Windows 服务，也能切换名为 `link-node` 的已有计划任务。计划任务和更新脚本必须在 Node 之外运行。不要从 ACP 中直接执行 `Stop-Service`、删除服务或用 `pip install` 后再杀掉当前 Node。首次安装仍使用 `install-node-windows.ps1`，它发现已有服务或 `link-node` 计划任务时会自动转交给安全更新脚本。
+这个脚本只更新 Node 包，不改 `node.json`、证书、数据库、原生客户端登录态或 Hub。它既能切换 `LinkNode` Windows 服务，也能切换名为 `link-node` 的已有计划任务。它用本机 `node.sock` 和锁文件确认新进程真的在线。计划任务和更新脚本必须在 Node 之外运行。不要从 ACP 中直接执行 `Stop-Service`、删除服务或用 `pip install` 后再杀掉当前 Node。首次安装仍使用 `install-node-windows.ps1`，它发现已有服务或 `link-node` 计划任务时会自动转交给安全更新脚本。
 
 Linux 继续使用 `install-node.sh` 的独立 release 目录和 systemd 重启策略。Windows 安装脚本也会登记三次递增延迟的服务崩溃恢复。这个恢复只处理进程崩溃，人工停止服务不会被悄悄拉起。升级完成后都要检查本机控制台能打开，再检查 Hub 连接和一轮只读会话。
 
