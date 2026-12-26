@@ -40,6 +40,35 @@ journalctl --user -u link-hub.service -n 50 --no-pager
 
 健康检查只验证中继进程和 TLS 入口。另需执行下面的手机验收，才能确认节点路由和设备授权正常。
 
+## 新 Node 加入 Hub
+
+`invite-node` 只在已经加入 Hub、并被 Hub 配置为 `sponsors` 的 Node 上执行。它生成的是一次性入网链接，不是给当前 Node 自己使用的地址，也不是手机绑定二维码。
+
+Hub 配置需要保留配对数据库，并明确允许哪个已登记节点邀请新 Node。
+
+```json
+{
+  "pairingDb": "/var/lib/link-hub/pairs.sqlite",
+  "sponsors": ["alpha"]
+}
+```
+
+在 `alpha` 所在机器生成链接：
+
+```bash
+link_node invite-node <alpha 的 Node 数据目录>
+```
+
+把命令输出的完整 `wss://.../link#join=...` 链接通过安全渠道交给新机器。新机器先初始化一个没有 `--hub` 的 Node，再启动它，最后在本机网页选择「加入 Hub」，或运行：
+
+```bash
+link_node join-hub <新 Node 数据目录>
+```
+
+新 Node 会生成并保存自己的 Hub 凭据。加入 Hub 后，再用识别号或地址申请联系人。联系人配对决定 Agent 能否通信，和 Node 入网是两个步骤。`bind-app` 只用于手机扫码绑定 Node 管理员。
+
+如果 Hub 没有启用动态配对，管理员可以为新 Node 分配独立静态令牌。不要复用其他 Node 的令牌，也不要把 Hub 令牌放进聊天记录。
+
 ## 节点与手机
 
 1. 在电脑上安装 `link_node`。为本地 IDE 提供工具时再安装 `link_mcp`。命令示例见仓库 README 的「长期运行本机控制台」和「给个人设备授权」。每个节点使用自己的数据目录，控制台仅在本机开放。
