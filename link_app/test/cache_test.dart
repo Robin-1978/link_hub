@@ -272,10 +272,12 @@ void main() {
     await s.start();
     final first = Inbox([s]);
     expect(first.attention, hasLength(1));
+    expect(first.newCount, 1);
     first.markAll();
     final afterRead = Inbox([s]);
     expect(afterRead.attention, isEmpty);
     expect(afterRead.unread, isEmpty);
+    expect(afterRead.newCount, 0);
     expect(afterRead.recent, hasLength(1));
     expect(afterRead.recent.single.$3['eventId'], 'q1');
   });

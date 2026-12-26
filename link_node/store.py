@@ -477,6 +477,72 @@ class Store:
             "nextBefore": rows[limit - 1]["last"] if len(rows) > limit else None,
         }
 
+    def clear_thread(self, owner, peer, thread_id):
+        """Delete one Link thread for a local identity.
+
+        Native sessions and the other participant's copy remain independent.
+        Active tasks are protected so visual cleanup cannot invalidate work.
+        """
+        name = owner.split("/", 1)[1]
+        if not isinstance(peer, str) or peer not in self.cfg.agents[name].contacts:
+            raise ValueError("unknown contact")
+        if not isinstance(thread_id, str) or not thread_id:
+            raise ValueError("invalid thread")
+        rows = self.db.execute(
+            "SELECT id,body FROM events WHERE owner=? AND peer=? AND thread=?",
+            (owner, peer, thread_id),
+        ).fetchall()
+        if not rows:
+            return {"removed": 0, "threadId": thread_id}
+        event_ids = [row["id"] for row in rows]
+        marks = ",".join("?" for _ in event_ids)
+        active = self.db.execute(
+            f"""SELECT status FROM tasks WHERE owner=? AND id IN ({marks})
+                AND status IN ('ready','running','waiting','waiting_children')""",
+            [owner, *event_ids],
+        ).fetchone()
+        if active:
+            raise ValueError("活动任务不能删除")
+
+        attachment_ids = set()
+        for row in rows:
+            try:
+                event = Event.model_validate_json(row["body"])
+            except ValueError:
+                continue
+            attachment_ids.update(a.id for a in event.attachments or [])
+        with self.db:
+            self.db.execute(
+                f"DELETE FROM tasks WHERE owner=? AND id IN ({marks})",
+                [owner, *event_ids],
+            )
+            self.db.execute(
+                "DELETE FROM events WHERE owner=? AND peer=? AND thread=?",
+                (owner, peer, thread_id),
+            )
+            # Devices receive a new sync scope and rebuild their cache instead
+            # of retaining deleted rows behind an incremental cursor.
+            self.db.execute("UPDATE sync_source SET id=lower(hex(randomblob(16)))")
+
+        remaining_attachments = set()
+        for row in self.db.execute("SELECT body FROM events").fetchall():
+            try:
+                event = Event.model_validate_json(row["body"])
+            except ValueError:
+                continue
+            remaining_attachments.update(a.id for a in event.attachments or [])
+        for ident in attachment_ids:
+            if ident in remaining_attachments:
+                continue
+            row = self.db.execute(
+                "SELECT path FROM attachments WHERE id=?", (ident,)
+            ).fetchone()
+            if row:
+                Path(row["path"]).unlink(missing_ok=True)
+                with self.db:
+                    self.db.execute("DELETE FROM attachments WHERE id=?", (ident,))
+        return {"removed": len(rows), "threadId": thread_id}
+
     def history(self, owner, conversation, limit, before=None, threadId=None):
         page = self._events(owner, 0, threadId, None, limit, conversation, before)
         return {"events": page["events"][::-1], "nextBefore": page["nextCursor"] or None}

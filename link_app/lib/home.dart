@@ -8,9 +8,9 @@ import 'appearance.dart';
 import 'binding_page.dart';
 import 'brand.dart';
 import 'cache.dart';
-import 'inbox.dart';
-import 'conversation.dart';
 import 'development.dart';
+import 'inbox.dart';
+import 'link_inbox.dart';
 import 'project_prompt.dart';
 import 'identity.dart';
 import 'session.dart';
@@ -293,28 +293,15 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   List<Widget> _desk(List<NodeSession> sessions, [Inbox? current]) {
     final scheme = Theme.of(context).colorScheme;
     final inbox = current ?? Inbox(sessions);
-    List<Widget> tiles(List<Activity> items) => [
-      for (final (s, p, e) in items.take(10)) _Activity(s, p, e),
-    ];
-    String activityKey(Activity item) =>
-        '${item.$1.address}|${item.$2}|${item.$3["eventId"]}';
-    final displayed = {
-      ...inbox.attention.map(activityKey),
-      ...inbox.unread.map(activityKey),
-    };
-    final recent = inbox.recent
-        .where((item) => !displayed.contains(activityKey(item)))
-        .take(8)
-        .toList();
 
     final agents = sessions.expand(agentCards).toList();
-    final needsAction = inbox.pending > 0 || inbox.attention.isNotEmpty;
+    final needsAction = inbox.pending > 0 || inbox.newCount > 0;
     return [
       _DeskSummary(
         nodes: sessions.length,
         online: sessions.where((s) => s.online).length,
         agents: agents.length,
-        attention: inbox.pending + inbox.attention.length,
+        attention: inbox.pending,
       ),
       if (needsAction) const Section('需要处理'),
       for (final (s, route) in inbox.collaborations)
@@ -330,10 +317,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             onTap: () => openAdmin(context, s),
           ),
         ),
-      if (inbox.attention.isNotEmpty) ...[
-        const Section('需要核对'),
-        ...tiles(inbox.attention),
-      ],
+      if (inbox.recent.isNotEmpty) LinkInboxCard(sessions, inbox),
       if (agents.isNotEmpty) ...[
         const Section('Agent'),
         ...agents,
@@ -345,28 +329,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         ),
       if (sessions.any((s) => !s.online))
         const StatusBanner('有节点离线，当前显示最近同步内容。', icon: Icons.cloud_off_outlined),
-      if (inbox.attention.isNotEmpty || inbox.unread.isNotEmpty)
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                '${inbox.attention.length + inbox.unread.length} 项未读',
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
-            ),
-            TextButton.icon(
-              onPressed: inbox.markAll,
-              icon: const Icon(Icons.done_all, size: 18),
-              label: const Text('全部已读'),
-            ),
-          ],
-        ),
-      if (inbox.unread.isNotEmpty) ...[
-        const Section('未读动态'),
-        ...tiles(inbox.unread),
-      ],
-      if (recent.isNotEmpty) ...[const Section('最近动态'), ...tiles(recent)],
-      if (inbox.pending == 0 && inbox.unread.isEmpty)
+      if (inbox.pending == 0 && inbox.newCount == 0)
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
@@ -546,84 +509,6 @@ class _Welcome extends StatelessWidget {
               ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _Activity extends StatelessWidget {
-  const _Activity(this.session, this.peer, this.event);
-  final NodeSession session;
-  final String peer;
-  final Json event;
-  @override
-  Widget build(BuildContext context) {
-    final bad = [
-      'rejected',
-      'expired',
-      'unknown',
-      'revoked',
-    ].contains(event['delivery']);
-    final label = bad ? deliveries[event['delivery']] : kinds[event['kind']];
-    final attachments = (event['attachments'] as List?)?.cast<Json>() ?? const [];
-    return Card(
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(vertical: 6, horizontal: 16),
-        title: Row(
-          children: [
-            BadgeText(
-              label ?? '事件',
-              color: bad || event['kind'] == 'blocked' ? amber : teal,
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(peer, maxLines: 1, overflow: TextOverflow.ellipsis),
-            ),
-          ],
-        ),
-        subtitle: Padding(
-          padding: const EdgeInsets.only(top: 6),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(event['text'], maxLines: 2, overflow: TextOverflow.ellipsis),
-              if (attachments.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 5),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.attach_file_rounded,
-                        size: 15,
-                        color: Theme.of(context).colorScheme.primary,
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        '${attachments.length} 个附件 · 打开会话查看',
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.primary,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              const SizedBox(height: 4),
-              Text(
-                '${session.personal ? session.label : session.address} · ${eventTime(event)}',
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  fontSize: 12,
-                ),
-              ),
-            ],
-          ),
-        ),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: () {
-          openConversation(context, session, peer, focus: event);
-        },
       ),
     );
   }

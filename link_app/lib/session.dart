@@ -395,8 +395,7 @@ class NodeSession extends ChangeNotifier {
   void _recordChangeHint(Json hint) {
     // An empty notification is the safe full-refresh form. Newer Nodes send
     // per-identity peer hints, which can be merged while a sync is in flight.
-    if (hint.isEmpty ||
-        (hint['changes'] is! Json && hint['admin'] is! bool)) {
+    if (hint.isEmpty || (hint['changes'] is! Json && hint['admin'] is! bool)) {
       _changeHint = const <String, dynamic>{};
       return;
     }
@@ -509,6 +508,17 @@ class NodeSession extends ChangeNotifier {
     if (_channel != channel) throw const LinkError('连接已更换，请核对节点状态');
     await refresh();
     return result;
+  }
+
+  Future<Json> clearConversation(String peer, String threadId) {
+    if (!canSend || admin == null) {
+      throw const LinkError('需要在线管理员绑定');
+    }
+    return manage('conversation-clear', {
+      'name': actor,
+      'peer': peer,
+      'threadId': threadId,
+    });
   }
 
   Future<void> refresh() async {

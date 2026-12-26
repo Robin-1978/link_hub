@@ -160,6 +160,29 @@ def test_same_node_recipient_can_read_attachment(local):
         local.attachments.read_local("lab/three", metadata["id"])
 
 
+def test_clear_thread_removes_only_local_history_and_keeps_shared_attachment(local):
+    data = b"temporary screenshot"
+    metadata = {
+        "id": "clear-thread-attachment",
+        "name": "test.png",
+        "mime": "image/png",
+        "size": len(data),
+        "sha256": hashlib.sha256(data).hexdigest(),
+    }
+    local.attachments.stage("lab/one", metadata, 0, data, complete=True)
+    sent = local.send("lab/one", "lab/two", "remove me", "message", attachments=[metadata])
+    assert local.history("lab/one", "lab/two", 25, threadId=sent["threadId"])["events"]
+
+    result = local.clear_thread("lab/one", "lab/two", sent["threadId"])
+
+    assert result["removed"] == 1
+    assert local.history("lab/one", "lab/two", 25, threadId=sent["threadId"])["events"] == []
+    # The same-node recipient copy still references the shared physical blob.
+    assert local.attachments.stats()["count"] == 1
+    # The recipient's local copy is an independent history and is not erased.
+    assert local.history("lab/two", "lab/one", 25, threadId=sent["threadId"])["events"]
+
+
 def test_attachment_quota_evicts_oldest_blob(local, monkeypatch):
     monkeypatch.setattr(attachment_store, "MAX_STORAGE", 6)
     def metadata(ident, value):

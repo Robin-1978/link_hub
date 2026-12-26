@@ -468,7 +468,7 @@
           "required": true,
           "schema": {
             "type": "string",
-            "enum": ["identity", "local", "request", "decision", "contact", "task", "collaboration", "device-revoke", "invite-node", "attachments-clear"]
+            "enum": ["identity", "local", "request", "decision", "contact", "task", "collaboration", "device-revoke", "invite-node", "attachments-clear", "conversation-clear"]
           }
         },
         {"name": "data", "required": true, "schema": {"type": "object"}}

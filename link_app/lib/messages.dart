@@ -18,12 +18,14 @@ class MessageBubble extends StatelessWidget {
     this.onCase,
     this.onTask,
     this.onAttachment,
+    this.downloadingAttachments,
   });
   final Json event;
   final bool own, showTime, latest;
   final VoidCallback? onReply, onCase;
   final void Function(Json, bool)? onTask;
   final Future<void> Function(Json)? onAttachment;
+  final Set<String>? downloadingAttachments;
 
   String bytes(Object? value) {
     if (value is! num) return '—';
@@ -143,60 +145,91 @@ class MessageBubble extends StatelessWidget {
                     for (final attachment in attachments)
                       Padding(
                         padding: const EdgeInsets.only(top: 8),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 8,
-                          ),
-                          decoration: BoxDecoration(
-                            color: own
-                                ? scheme.surface.withValues(alpha: .72)
-                                : scheme.surfaceContainer,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                (attachment['mime'] as String? ?? '')
-                                        .startsWith('image/')
-                                    ? Icons.image_outlined
-                                    : Icons.insert_drive_file_outlined,
-                                color: teal,
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      attachment['name'] as String? ?? '附件',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.w600,
+                        child: Builder(
+                          builder: (context) {
+                            final id = attachment['id'] as String?;
+                            final downloading =
+                                id != null &&
+                                downloadingAttachments?.contains(id) == true;
+                            return Material(
+                              color: Colors.transparent,
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(12),
+                                onTap: onAttachment == null || downloading
+                                    ? null
+                                    : () => onAttachment!(attachment),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 8,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: own
+                                        ? scheme.surface.withValues(alpha: .72)
+                                        : scheme.surfaceContainer,
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        (attachment['mime'] as String? ?? '')
+                                                .startsWith('image/')
+                                            ? Icons.image_outlined
+                                            : Icons.insert_drive_file_outlined,
+                                        color: teal,
                                       ),
-                                    ),
-                                    Text(
-                                      '${bytes(attachment['size'])} · ${attachment['mime'] ?? '文件'}',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        color: scheme.onSurfaceVariant,
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              attachment['name'] as String? ??
+                                                  '附件',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                            Text(
+                                              '${bytes(attachment['size'])} · ${attachment['mime'] ?? '文件'}',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                color: scheme.onSurfaceVariant,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
                                       ),
-                                    ),
-                                  ],
+                                      if (onAttachment != null)
+                                        downloading
+                                            ? const SizedBox.square(
+                                                dimension: 20,
+                                                child:
+                                                    CircularProgressIndicator(
+                                                      strokeWidth: 2,
+                                                    ),
+                                              )
+                                            : IconButton(
+                                                onPressed: () =>
+                                                    onAttachment!(attachment),
+                                                icon: const Icon(
+                                                  Icons.download_outlined,
+                                                ),
+                                                tooltip: '保存附件',
+                                                visualDensity:
+                                                    VisualDensity.compact,
+                                              ),
+                                    ],
+                                  ),
                                 ),
                               ),
-                              if (onAttachment != null)
-                                IconButton(
-                                  onPressed: () => onAttachment!(attachment),
-                                  icon: const Icon(Icons.download_outlined),
-                                  tooltip: '保存附件',
-                                  visualDensity: VisualDensity.compact,
-                                ),
-                            ],
-                          ),
+                            );
+                          },
                         ),
                       ),
                     if (task != null)

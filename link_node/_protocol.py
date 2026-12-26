@@ -226,7 +226,7 @@ class TaskCreate(Model):
 
 
 class AdminAction(Model):
-    operation: Literal['identity', 'local', 'request', 'decision', 'contact', 'task', 'collaboration', 'device-revoke', 'invite-node', 'attachments-clear']
+    operation: Literal['identity', 'local', 'request', 'decision', 'contact', 'task', 'collaboration', 'device-revoke', 'invite-node', 'attachments-clear', 'conversation-clear']
     data: dict
 
 

@@ -58,6 +58,7 @@ class Inbox {
             recentByThread[recentKey] = item;
           }
           if (s.seen(entry.key, e)) continue;
+          newCount++;
           if (failed || e['kind'] == 'question' || e['kind'] == 'blocked') {
             important[id] = item;
           } else {
@@ -82,6 +83,7 @@ class Inbox {
   final requests = <(NodeSession, Json)>[];
   final collaborations = <(NodeSession, Json)>[];
   final attention = <Activity>[], unread = <Activity>[];
+  int newCount = 0;
 
   /// Keep a stable Workbench entry after an event has been marked read.
   final recent = <Activity>[];

@@ -61,6 +61,7 @@ class _ConversationState extends State<Conversation> {
   final keyboard = FocusNode();
   final timeline = ScrollController();
   bool sending = false, loading = false, attaching = false;
+  final downloadingAttachments = <String>{};
   bool checkingHost = false;
   Timer? refreshTimer;
   Json? hostSnapshot;
@@ -228,6 +229,40 @@ class _ConversationState extends State<Conversation> {
     }
   }
 
+  Future<void> clearCurrentThread() async {
+    final id = threadId;
+    if (id == null || !node.canSend || node.admin == null) return;
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('删除这个 Link 会话？'),
+        content: const Text(
+          '只删除本机当前身份保存的 Link 消息。对方节点和 Codex/OpenCode 原生会话不会改变。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true || !mounted) return;
+    try {
+      final result = await node.clearConversation(peer, id);
+      if (mounted) {
+        notice(context, '已删除 ${result['removed'] ?? 0} 条 Link 消息');
+        Navigator.pop(context, true);
+      }
+    } catch (e) {
+      if (mounted) notice(context, e);
+    }
+  }
+
   void answer(Json event) {
     if (threaded && event['threadId'] != threadId) {
       saveDraft();
@@ -362,11 +397,16 @@ class _ConversationState extends State<Conversation> {
   }
 
   Future<void> downloadAttachment(Json attachment) async {
+    final id = attachment['id'] as String?;
+    if (id == null || downloadingAttachments.contains(id)) return;
+    if (mounted) setState(() => downloadingAttachments.add(id));
     try {
       final file = await node.downloadAttachment(attachment);
       if (mounted) notice(context, '已保存到 ${file.path}');
     } catch (e) {
       if (mounted) notice(context, e);
+    } finally {
+      if (mounted) setState(() => downloadingAttachments.remove(id));
     }
   }
 
@@ -599,6 +639,12 @@ class _ConversationState extends State<Conversation> {
                       : const Icon(Icons.monitor_heart_outlined),
                   tooltip: '查看本机状态',
                 ),
+              if (threaded && node.admin != null && node.canSend)
+                IconButton(
+                  onPressed: clearCurrentThread,
+                  icon: const Icon(Icons.delete_outline_rounded),
+                  tooltip: '删除当前 Link 会话',
+                ),
               IconButton(
                 onPressed: node.connecting ? null : refreshConversation,
                 icon: Icon(
@@ -711,6 +757,8 @@ class _ConversationState extends State<Conversation> {
                                       ? null
                                       : () => showCase(event['caseId']),
                                   onAttachment: downloadAttachment,
+                                  downloadingAttachments:
+                                      downloadingAttachments,
                                 );
                               },
                             ),

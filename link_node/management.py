@@ -90,6 +90,11 @@ class Collaboration(Model):
     action: Literal["approve", "reject", "revoke"]
 
 
+class ClearConversation(Actor):
+    peer: Address
+    threadId: ID
+
+
 class Task(Actor):
     taskId: ID
     version: int
@@ -237,6 +242,7 @@ class Management:
             "send": Message,
             "task": Task,
             "attachments-clear": Model,
+            "conversation-clear": ClearConversation,
         }.get(operation)
         if model is None:
             raise LookupError("unknown operation")
@@ -249,6 +255,12 @@ class Management:
             return node.devices.state()
         if operation == "attachments-clear":
             return node.store.attachments.purge_local()
+        if operation == "conversation-clear":
+            result = node.store.clear_thread(
+                f"{node.cfg.nodeId}/{data.name}", data.peer, data.threadId
+            )
+            self.revision += 1
+            return result
         if operation in {"enable-development", "disable-development"}:
             return development.configure(
                 node, data.device, operation == "enable-development", data.workspace
