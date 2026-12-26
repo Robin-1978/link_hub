@@ -39,7 +39,16 @@ function New-NodeRelease {
     & $Python -m venv $release
     if ($LASTEXITCODE -ne 0) { throw '无法创建 Node 更新环境' }
     $venvPython = Join-Path $release 'Scripts\python.exe'
-    & $venvPython -m pip install --no-index --find-links $PackageDir link-node
+    $wheel = Get-ChildItem -LiteralPath $PackageDir -Filter 'link_node-*.whl' -File -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($wheel) {
+        & $venvPython -m pip install --no-index --find-links $PackageDir link-node
+    } elseif (Test-Path -LiteralPath (Join-Path $PackageDir 'link_node\pyproject.toml')) {
+        # A checked-out repository has source but no offline wheel. Keep this
+        # path local and reuse dependencies already installed on the machine.
+        & $venvPython -m pip install --no-deps (Join-Path $PackageDir 'link_node')
+    } else {
+        throw "在 $PackageDir 中找不到 link_node wheel 或源代码"
+    }
     if ($LASTEXITCODE -ne 0) { throw '无法安装 Node 更新包' }
     & $venvPython -m pip check
     if ($LASTEXITCODE -ne 0) { throw 'Node 更新包依赖检查失败' }

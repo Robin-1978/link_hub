@@ -145,7 +145,8 @@ if (-not (Test-Path -LiteralPath $nodeHome)) {
 **Windows 安全更新**　已有 Node 时不要让 ACP/OpenCode 直接执行停止服务、删除服务或原地 `pip install`。这些操作会结束承载当前会话的 Node，更新脚本也会随进程树消失。发布包包含 `deploy/update-node-windows.ps1`，它先由 Windows 计划任务脱离 Node，再准备独立虚拟环境，切换服务并检查本地控制台。失败会恢复旧启动命令。
 
 ```powershell
-.\deploy\update-node-windows.ps1 -PackageDir .\dist\node-package -NodeHome $nodeHome -ServiceName LinkNode -NodeTaskName link-node
+$packageDir = (Resolve-Path .).Path
+.\deploy\update-node-windows.ps1 -PackageDir $packageDir -NodeHome $nodeHome -ServiceName LinkNode -NodeTaskName link-node
 ```
 
 调用后会立即返回一个更新任务编号。Node 会在任务准备完成后短暂重启，Hub 与隧道不需要重启。首次安装仍运行 `deploy\install-node-windows.ps1`，它发现已有服务或名为 `link-node` 的计划任务时会自动采用这个安全流程。
