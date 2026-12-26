@@ -101,6 +101,26 @@ def test_native_user_projection_keeps_request_id_for_reconciliation():
     ]
 
 
+def test_codex_model_projection_includes_reasoning_efforts():
+    model = Codex._model_item(
+        {
+            "id": "gpt-test",
+            "displayName": "测试模型",
+            "defaultReasoningEffort": "medium",
+            "supportedReasoningEfforts": [
+                {"reasoningEffort": "low", "description": "fast"},
+                {"reasoningEffort": "medium", "description": "balanced"},
+            ],
+        }
+    )
+    assert model == {
+        "id": "gpt-test",
+        "title": "测试模型",
+        "efforts": ["low", "medium"],
+        "defaultEffort": "medium",
+    }
+
+
 def test_native_queue_projection_keeps_request_id_without_private_fields():
     items = [
         {

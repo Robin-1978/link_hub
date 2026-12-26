@@ -247,7 +247,8 @@ class Codex:
             return None
         efforts = []
         for value in item.get("supportedReasoningEfforts") or []:
-            value = value.get("effort") if isinstance(value, dict) else value
+            if isinstance(value, dict):
+                value = value.get("reasoningEffort") or value.get("effort")
             if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,31}", value):
                 efforts.append(value)
         result = {

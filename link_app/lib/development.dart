@@ -1235,7 +1235,7 @@ class _DevelopmentState extends State<DevelopmentPage>
                             ),
                             const SizedBox(height: 6),
                             Row(
-                              crossAxisAlignment: CrossAxisAlignment.end,
+                              crossAxisAlignment: CrossAxisAlignment.center,
                               children: [
                                 Expanded(
                                   child: TextField(
