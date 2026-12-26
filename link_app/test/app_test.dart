@@ -54,9 +54,11 @@ class FakeNode implements Channel {
   String? p2p;
   final reads = <Json>[];
   bool writable = true, dropReceipt = false;
+  bool echoNativeMessageOnDevelopmentSend = false;
   String self = 'east/robin';
   int revision = 1;
   List<Json> developmentMessages = const [];
+  List<Json> developmentQueue = const [];
   @override
   Stream<Json> get changes => changed.stream;
   @override
@@ -109,12 +111,20 @@ class FakeNode implements Channel {
         return {
           'state': prompt == null ? 'running' : 'waiting',
           'messages': developmentMessages,
+          'queued': developmentQueue.length,
+          'queue': developmentQueue,
           'prompt': ?prompt,
         };
       case Wire.developmentSend:
       case Wire.developmentReply:
         writes.add(params);
         if (method == Wire.developmentReply) prompt = null;
+        if (method == Wire.developmentSend &&
+            echoNativeMessageOnDevelopmentSend) {
+          developmentMessages = [
+            {'role': 'user', 'text': params['text']},
+          ];
+        }
         return {
           'state': method == Wire.developmentSend ? 'queued' : 'accepted',
         };
@@ -643,6 +653,89 @@ void main() {
     expect(sends.map((item) => item['text']), ['第一条排队指令', '第二条排队指令']);
     expect(find.text('第一条排队指令'), findsOneWidget);
     expect(find.text('第二条排队指令'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('development reconciles the native echo into one visible row', (
+    tester,
+  ) async {
+    final project = <String, dynamic>{
+      'id': 'active',
+      'agent': 'codex',
+      'provider': 'codex',
+      'title': '当前开发',
+    };
+    final fake = FakeNode()
+      ..echoNativeMessageOnDevelopmentSend = true
+      ..admin = {
+        'identities': <Json>[
+          {
+            'name': 'codex',
+            'self': 'east/codex',
+            'human': false,
+            'provider': 'codex',
+            'peers': <Json>[],
+            'rooms': <String>[],
+          },
+        ],
+        'development': [project],
+      };
+    final session = createSession(fake, admin: true);
+    await session.start();
+    await tester.pumpWidget(
+      MaterialApp(theme: linkTheme(), home: DevelopmentPage(session, project)),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '只显示一次');
+    await tester.tap(find.byTooltip('排队'));
+    await tester.pumpAndSettle();
+    expect(find.text('只显示一次'), findsOneWidget);
+    expect(find.textContaining('等待中的指令'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('development removes a queue row already present in history', (
+    tester,
+  ) async {
+    final project = <String, dynamic>{
+      'id': 'active',
+      'agent': 'codex',
+      'provider': 'codex',
+      'title': '当前开发',
+    };
+    final fake = FakeNode()
+      ..developmentMessages = [
+        {'role': 'user', 'text': '已经执行的指令'},
+      ]
+      ..developmentQueue = [
+        {
+          'text': '已经执行的指令',
+          'clientRequestId': 'old-native-id',
+          'delivery': 'queued',
+          'origin': 'native',
+        },
+      ]
+      ..admin = {
+        'identities': <Json>[
+          {
+            'name': 'codex',
+            'self': 'east/codex',
+            'human': false,
+            'provider': 'codex',
+            'peers': <Json>[],
+            'rooms': <String>[],
+          },
+        ],
+        'development': [project],
+      };
+    final session = createSession(fake, admin: true);
+    await session.start();
+    await tester.pumpWidget(
+      MaterialApp(theme: linkTheme(), home: DevelopmentPage(session, project)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('已经执行的指令'), findsOneWidget);
+    expect(find.textContaining('等待中的指令'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 

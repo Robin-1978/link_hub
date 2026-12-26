@@ -109,6 +109,8 @@ class DeviceCache {
   }
 
   List<Json> _mergeDevelopment(List<Json> old, List<Json> incoming) {
+    old = _deduplicateDevelopment(old);
+    incoming = _deduplicateDevelopment(incoming);
     if (old.isEmpty) return incoming;
     if (incoming.isEmpty) return old;
     // A native read can briefly return an older prefix while the watcher is
@@ -152,6 +154,30 @@ class DeviceCache {
       if (matches) return [...old, ...incoming.skip(count)];
     }
     return [...old, ...incoming];
+  }
+
+  List<Json> _deduplicateDevelopment(List<Json> messages) {
+    final result = <Json>[];
+    for (final message in messages) {
+      final id = message['clientRequestId'];
+      if (message['role'] != 'user') {
+        result.add(message);
+        continue;
+      }
+      final index = result.indexWhere(
+        (item) =>
+            item['role'] == 'user' &&
+            ((id is String && id.isNotEmpty && item['clientRequestId'] == id) ||
+                (item['origin'] != message['origin'] &&
+                    item['text'] == message['text'])),
+      );
+      if (index < 0) {
+        result.add(message);
+      } else {
+        result[index] = message;
+      }
+    }
+    return result;
   }
 
   Future<void> mergeDevelopment(String share, Json page) => _enqueue(() async {

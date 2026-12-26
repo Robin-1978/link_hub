@@ -207,6 +207,30 @@ void main() {
     );
   });
 
+  test('development cache keeps one native row per request id', () async {
+    final local = cache();
+    await local.mergeDevelopment('share-1', {
+      'state': 'running',
+      'messages': [
+        {
+          'role': 'user',
+          'text': '同一条指令',
+          'clientRequestId': 'dev-1',
+          'origin': 'app',
+        },
+        {
+          'role': 'user',
+          'text': '同一条指令',
+          'clientRequestId': 'dev-1',
+          'origin': 'native',
+        },
+      ],
+    });
+    final rows = local.development('share-1')!['messages'] as List;
+    expect(rows, hasLength(1));
+    expect(rows.single['clientRequestId'], 'dev-1');
+  });
+
   test('read items disappear, approvals only leave after a decision', () async {
     final s = session(SyncNode(), cache());
     await s.start();

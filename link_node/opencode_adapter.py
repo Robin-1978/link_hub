@@ -157,73 +157,111 @@ class OpenCode:
                 **({"current": self.current_model} if self.current_model else {}),
             }
         payload = await self.get("/api/model")
-        if isinstance(payload, dict) and isinstance(payload.get("data"), list):
-            payload = payload["data"]
-        models = []
-        if isinstance(payload, list) and all(
-            isinstance(item, dict) and item.get("providerID") for item in payload
-        ):
-            for item in payload:
-                provider_id = item["providerID"]
-                ident = item.get("modelID") or item.get("id")
-                if not isinstance(ident, str):
-                    continue
-                variants = item.get("variants") or []
-                if isinstance(variants, dict):
-                    variants = list(variants)
-                variants = [str(v.get("id") if isinstance(v, dict) else v) for v in variants]
+        models_by_id = {}
+        order = []
+
+        def variants(item):
+            values = (
+                item.get("variants")
+                or item.get("reasoningEfforts")
+                or item.get("efforts")
+                or []
+            )
+            if isinstance(values, dict):
+                values = [
+                    value.get("id") if isinstance(value, dict) and value.get("id") else key
+                    for key, value in values.items()
+                ]
+            elif not isinstance(values, list):
+                values = [values]
+            result = []
+            for value in values:
+                if isinstance(value, dict):
+                    value = value.get("id") or value.get("name")
+                if isinstance(value, str) and re.fullmatch(
+                    r"[A-Za-z0-9][A-Za-z0-9._-]{0,31}", value
+                ) and value not in result:
+                    result.append(value)
+            return result
+
+        def add(item, provider_hint=None, model_hint=None):
+            if not isinstance(item, dict):
+                return
+            provider = item.get("providerID") or item.get("provider") or provider_hint
+            ident = item.get("modelID") or item.get("id") or model_hint
+            if isinstance(provider, dict):
+                provider = provider.get("id") or provider.get("name")
+            if not isinstance(provider, str) and isinstance(ident, str) and "/" in ident:
+                provider, ident = ident.split("/", 1)
+            elif isinstance(provider, str) and isinstance(ident, str) and ident.startswith(
+                provider + "/"
+            ):
+                ident = ident[len(provider) + 1 :]
+            if not isinstance(provider, str) or not isinstance(ident, str):
+                return
+            selector = f"{provider}/{ident}"
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/#-]{0,191}", selector):
+                return
+            effort_values = variants(item)
+            default = item.get("defaultVariant") or item.get("defaultReasoningEffort")
+            experimental = item.get("experimental")
+            if not default and isinstance(experimental, dict):
+                default = experimental.get("defaultVariant")
+            result = models_by_id.get(selector)
+            if result is None:
                 result = {
-                    "id": f"{provider_id}/{ident}",
-                    "title": str(item.get("name") or ident)[:120],
-                    "provider": str(provider_id),
+                    "id": selector,
+                    "title": str(item.get("name") or item.get("displayName") or ident)[:120],
+                    "provider": provider,
                 }
-                if variants:
-                    result["efforts"] = variants[:16]
-                models.append(result)
-            self._models = models[:200]
-            return {
-                "models": self._models,
-                **({"current": self.current_model} if self.current_model else {}),
-            }
-        if isinstance(payload, dict):
-            providers = payload.get("all") or payload.get("providers") or payload
-        else:
-            providers = payload or []
-        if isinstance(providers, list):
-            providers = {p.get("id"): p for p in providers if isinstance(p, dict) and p.get("id")}
-        if isinstance(providers, dict):
-            for provider_id, provider in providers.items():
-                if not isinstance(provider, dict):
-                    continue
-                catalog = provider.get("models") or provider.get("data") or {}
+                models_by_id[selector] = result
+                order.append(selector)
+            if effort_values:
+                merged = list(result.get("efforts", []))
+                for value in effort_values:
+                    if value not in merged:
+                        merged.append(value)
+                result["efforts"] = merged
+            if isinstance(default, str) and default in result.get("efforts", []):
+                result["defaultEffort"] = default
+
+        def visit(value, provider_hint=None, model_hint=None):
+            if isinstance(value, list):
+                for item in value:
+                    visit(item, provider_hint)
+                return
+            if not isinstance(value, dict):
+                return
+            if value.get("providerID"):
+                add(value, provider_hint, model_hint)
+                return
+            if "data" in value:
+                visit(value["data"], provider_hint)
+                return
+            if "all" in value:
+                visit(value["all"])
+                return
+            if "providers" in value:
+                visit(value["providers"])
+                return
+            if "models" in value:
+                provider = value.get("providerID") or value.get("id") or provider_hint
+                catalog = value["models"]
                 if isinstance(catalog, list):
-                    catalog = {
-                        item.get("id") or item.get("modelID"): item
-                        for item in catalog
-                        if isinstance(item, dict)
-                    }
-                if not isinstance(catalog, dict):
-                    continue
-                for model_id, item in catalog.items():
-                    if not isinstance(model_id, str) or not isinstance(item, dict):
-                        continue
-                    ident = item.get("id") or model_id
-                    if not isinstance(ident, str):
-                        continue
-                    selector = f"{provider_id}/{ident}"
-                    variants = item.get("variants") or []
-                    if isinstance(variants, dict):
-                        variants = list(variants)
-                    variants = [str(v.get("id") if isinstance(v, dict) else v) for v in variants]
-                    result = {
-                        "id": selector,
-                        "title": str(item.get("name") or ident)[:120],
-                        "provider": str(provider_id),
-                    }
-                    if variants:
-                        result["efforts"] = variants[:16]
-                    models.append(result)
-        self._models = models[:200]
+                    visit(catalog, provider)
+                elif isinstance(catalog, dict):
+                    for ident, item in catalog.items():
+                        visit(item, provider, ident)
+                return
+            if provider_hint is not None and model_hint is not None:
+                add(value, provider_hint, model_hint)
+                return
+            for provider, item in value.items():
+                if isinstance(item, dict):
+                    visit(item, provider)
+
+        visit(payload)
+        self._models = [models_by_id[ident] for ident in order]
         return {
             "models": self._models,
             **({"current": self.current_model} if self.current_model else {}),
@@ -285,13 +323,24 @@ class OpenCode:
 
     async def send(self, state, text, key, check, model=None, effort=None):
         check()
-        if model is not None:
-            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/#-]{0,191}", model):
+        if effort is not None and not re.fullmatch(
+            r"[A-Za-z0-9][A-Za-z0-9._-]{0,31}", effort
+        ):
+            raise ValueError("invalid reasoning effort")
+        selected_model = model
+        if selected_model is None and effort is not None:
+            selected_model = self.current_model
+        if selected_model is not None:
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/#-]{0,191}", selected_model):
                 raise ValueError("invalid model")
-            provider, selected = model.split("/", 1)
+            if "/" not in selected_model:
+                raise ValueError("invalid model")
+            provider, selected = selected_model.split("/", 1)
             variant = effort
             if "#" in selected:
-                selected, variant = selected.split("#", 1)
+                selected, current_variant = selected.split("#", 1)
+                if variant is None:
+                    variant = current_variant
             choices = {item["id"] for item in (await self.models())["models"]}
             if choices and f"{provider}/{selected}" not in choices:
                 raise ValueError("model unavailable")

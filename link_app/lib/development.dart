@@ -178,15 +178,40 @@ class _DevelopmentState extends State<DevelopmentPage>
     return value is String && value.isNotEmpty ? value : null;
   }
 
+  String? _messageText(Json entry) {
+    final value = entry['text'];
+    return value is String && value.trim().isNotEmpty ? value : null;
+  }
+
   List<Json> _withoutConfirmed(List<Json> current, List<Json> messages) {
+    final currentIds = {
+      for (final item in current)
+        if (_requestId(item) case final id) id,
+    };
     final confirmed = {
       for (final message in messages)
-        if (_requestId(message) case final id) id,
+        if (_requestId(message) case final id when currentIds.contains(id)) id,
     };
-    if (confirmed.isEmpty) return current;
+    // Older Node versions sent a receipt hash to the native client.  Those
+    // native rows cannot carry the app's request id back.  Reconcile them by
+    // text as a compatibility fallback, so an already accepted instruction
+    // does not stay in the waiting card forever.
+    final confirmedText = <String, int>{};
+    for (final message in messages) {
+      final id = _requestId(message);
+      if (id != null && currentIds.contains(id)) continue;
+      final text = _messageText(message);
+      if (text != null) confirmedText[text] = (confirmedText[text] ?? 0) + 1;
+    }
     return current.where((item) {
       final id = _requestId(item);
-      return id == null || !confirmed.contains(id);
+      if (id != null && confirmed.contains(id)) return false;
+      final text = _messageText(item);
+      if (text != null && (confirmedText[text] ?? 0) > 0) {
+        confirmedText[text] = confirmedText[text]! - 1;
+        return false;
+      }
+      return true;
     }).toList();
   }
 
@@ -200,13 +225,84 @@ class _DevelopmentState extends State<DevelopmentPage>
       final id = _requestId(item);
       if (id != null) local[id] = item;
     }
-    return [
+    final pendingByText = <String, List<Json>>{};
+    for (final item in pending) {
+      final text = _messageText(item);
+      if (text != null) pendingByText.putIfAbsent(text, () => []).add(item);
+    }
+    final result = <Json>[];
+    for (final message in messages) {
+      final id = _requestId(message);
+      if (local.containsKey(id)) {
+        result.add({...message, 'origin': 'app'});
+        continue;
+      }
+      final text = _messageText(message);
+      final candidates = text == null ? null : pendingByText[text];
+      if (candidates != null && candidates.isNotEmpty) {
+        final item = candidates.removeAt(0);
+        final pendingId = _requestId(item);
+        result.add({
+          ...message,
+          if (pendingId != null) 'clientRequestId': pendingId,
+          'origin': 'app',
+        });
+        continue;
+      }
+      result.add(message);
+    }
+    return result;
+  }
+
+  List<Json> _withoutConfirmedQueue(List<Json> current, List<Json> messages) {
+    final messageIds = {
       for (final message in messages)
-        if (local.containsKey(_requestId(message)))
-          {...message, 'origin': 'app'}
-        else
-          message,
-    ];
+        if (_requestId(message) case final id) id,
+    };
+    final messageTexts = <String, int>{};
+    for (final message in messages) {
+      final text = _messageText(message);
+      if (text != null) messageTexts[text] = (messageTexts[text] ?? 0) + 1;
+    }
+    final result = <Json>[];
+    for (final item in current) {
+      final id = _requestId(item);
+      if (id != null && messageIds.contains(id)) continue;
+      final text = _messageText(item);
+      if (text != null && (messageTexts[text] ?? 0) > 0) {
+        messageTexts[text] = messageTexts[text]! - 1;
+        continue;
+      }
+      result.add(item);
+    }
+    return result;
+  }
+
+  List<Json> _deduplicateMessages(List<Json> messages) {
+    final result = <Json>[];
+    for (final message in messages) {
+      final id = _requestId(message);
+      if (message['role'] != 'user') {
+        result.add(message);
+        continue;
+      }
+      final index = result.indexWhere(
+        (item) =>
+            item['role'] == 'user' &&
+            ((id != null && _requestId(item) == id) ||
+                (item['origin'] != message['origin'] &&
+                    _messageText(item) == _messageText(message))),
+      );
+      if (index < 0) {
+        result.add(message);
+      } else {
+        // The native row is authoritative. It already carries origin=app
+        // when it belongs to this phone, so replacing the older copy keeps
+        // one visible message without losing its ownership marker.
+        result[index] = message;
+      }
+    }
+    return result;
   }
 
   List<Json> _waitingEntries() {
@@ -218,16 +314,41 @@ class _DevelopmentState extends State<DevelopmentPage>
       for (final item in queue)
         if (_requestId(item) case final id) id,
     };
+    final messageTexts = <String, int>{};
+    for (final item in entries) {
+      final text = _messageText(item);
+      if (text != null) messageTexts[text] = (messageTexts[text] ?? 0) + 1;
+    }
+    final serverTexts = <String, int>{};
+    for (final item in queue) {
+      final text = _messageText(item);
+      if (text != null) serverTexts[text] = (serverTexts[text] ?? 0) + 1;
+    }
     final result = <Json>[];
     for (final item in pending) {
       final id = _requestId(item);
-      if (id == null || (!serverIds.contains(id) && !messageIds.contains(id))) {
-        result.add(item);
+      final text = _messageText(item);
+      if (id != null && (serverIds.contains(id) || messageIds.contains(id)))
+        continue;
+      if (text != null &&
+          ((serverTexts[text] ?? 0) > 0 || (messageTexts[text] ?? 0) > 0)) {
+        if ((serverTexts[text] ?? 0) > 0) {
+          serverTexts[text] = serverTexts[text]! - 1;
+        } else {
+          messageTexts[text] = messageTexts[text]! - 1;
+        }
+        continue;
       }
+      result.add(item);
     }
     for (final item in queue) {
       final id = _requestId(item);
       if (id == null || !messageIds.contains(id)) {
+        final text = _messageText(item);
+        if (text != null && (messageTexts[text] ?? 0) > 0) {
+          messageTexts[text] = messageTexts[text]! - 1;
+          continue;
+        }
         result.add(item);
       }
     }
@@ -237,6 +358,14 @@ class _DevelopmentState extends State<DevelopmentPage>
   bool _isPrefix(List<Json> prefix, List<Json> full) {
     if (prefix.length > full.length) return false;
     for (var i = 0; i < prefix.length; i++) {
+      final prefixId = _requestId(prefix[i]);
+      final fullId = _requestId(full[i]);
+      // A local app row and a native row with the same text are not the same
+      // prefix when their request identities differ.  Treating them as a
+      // prefix preserved the old local row and rendered both copies.
+      if ((prefixId != null || fullId != null) && prefixId != fullId) {
+        return false;
+      }
       if (prefix[i]['role'] != full[i]['role'] ||
           prefix[i]['text'] is! String ||
           full[i]['text'] is! String ||
@@ -274,22 +403,24 @@ class _DevelopmentState extends State<DevelopmentPage>
       }
       final reply = await node.project(share, allowCachedShare: true);
       if (!mounted || !known || token != refreshToken) return;
-      final fetched = _markLocalMessages(
-        (reply['messages'] as List).cast<Json>(),
+      final fetched = _deduplicateMessages(
+        _markLocalMessages((reply['messages'] as List).cast<Json>()),
       );
+      final previous = _deduplicateMessages(entries);
       // A model lookup and a snapshot notification can race with a live
       // native turn. Never let an older or empty page erase output already
       // shown in this open conversation.
       final next =
-          fetched.isEmpty && entries.isNotEmpty || _isPrefix(fetched, entries)
-          ? entries
+          fetched.isEmpty && previous.isNotEmpty || _isPrefix(fetched, previous)
+          ? previous
           : fetched;
       final nextState = reply['state'] as String? ?? 'offline';
-      final nextQueued = reply['queued'] as int? ?? 0;
       final nextReason = reply['reason'] as String?;
-      final nextQueue = (reply['queue'] as List? ?? const [])
+      final rawQueue = (reply['queue'] as List? ?? const [])
           .whereType<Json>()
           .toList();
+      final nextQueue = _withoutConfirmedQueue(rawQueue, next);
+      final nextQueued = nextQueue.length;
       final candidatePrompt = reply['prompt'] as Json?;
       final nextPrompt = candidatePrompt?['id'] == node.pendingPrompt(share)
           ? candidatePrompt
@@ -657,7 +788,10 @@ class _DevelopmentState extends State<DevelopmentPage>
 
   Future<void> chooseEffort() async {
     if (!await _loadModels() || !mounted) return;
-    final modelId = selectedModel ?? currentModel;
+    final rawModelId = selectedModel ?? currentModel;
+    // OpenCode reports the active variant as provider/model#variant.  The
+    // model catalog stores variants in the model row, so compare its base id.
+    final modelId = rawModelId?.split('#').first;
     final model = modelChoices
         .where((item) => item['id'] == modelId)
         .firstOrNull;
@@ -972,6 +1106,7 @@ class _DevelopmentState extends State<DevelopmentPage>
                                 waiting[i]['text'] as String? ?? '未命名指令',
                                 maxLines: 3,
                                 overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 13),
                               ),
                               subtitle: Text(switch (waiting[i]['delivery']) {
                                 'sending' => '正在发送到原生 Agent',
@@ -979,7 +1114,7 @@ class _DevelopmentState extends State<DevelopmentPage>
                                 'queued' => '原生队列中',
                                 'unknown' => '提交结果待核对',
                                 _ => '等待会话确认',
-                              }),
+                              }, style: const TextStyle(fontSize: 11)),
                             ),
                         ],
                       ),

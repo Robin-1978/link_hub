@@ -121,6 +121,96 @@ def test_codex_model_projection_includes_reasoning_efforts():
     }
 
 
+@pytest.mark.asyncio
+async def test_opencode_models_include_all_variants_and_do_not_truncate():
+    client = OpenCode(dict(native="ses_123"))
+
+    async def get(path):
+        assert path == "/api/model"
+        return {
+            "all": {
+                "openai": {
+                    "models": {
+                        "gpt-map": {
+                            "name": "映射模型",
+                            "variants": {"low": {}, "high": {"settings": {}}},
+                            "experimental": {"defaultVariant": "high"},
+                        }
+                    }
+                }
+            }
+        }
+
+    client.get = get
+    result = await client.models()
+    assert result["models"] == [
+        {
+            "id": "openai/gpt-map",
+            "title": "映射模型",
+            "provider": "openai",
+            "efforts": ["low", "high"],
+            "defaultEffort": "high",
+        }
+    ]
+
+    client = OpenCode(dict(native="ses_123"))
+
+    async def get_many(path):
+        return [
+            {
+                "providerID": "openai",
+                "modelID": f"model-{i}",
+                "name": f"模型 {i}",
+                "variants": [{"id": "medium"}],
+            }
+            for i in range(205)
+        ]
+
+    client.get = get_many
+    result = await client.models()
+    assert len(result["models"]) == 205
+    assert result["models"][-1]["id"] == "openai/model-204"
+
+
+@pytest.mark.asyncio
+async def test_opencode_effort_only_updates_the_current_model(tmp_path):
+    client = OpenCode(dict(native="ses_123"))
+    posted = []
+    project = tmp_path / "project"
+    project.mkdir()
+
+    async def get(path):
+        if path == client.path:
+            return {
+                "id": client.ident,
+                    "location": {"directory": str(project)},
+                "model": {"providerID": "openai", "id": "gpt-test", "variant": "low"},
+            }
+        if path == "/api/model":
+            return [
+                {
+                    "providerID": "openai",
+                    "modelID": "gpt-test",
+                    "variants": [{"id": "low"}, {"id": "high"}],
+                }
+            ]
+        return []
+
+    async def post(path, data):
+        posted.append((path, data))
+        return {"data": {"sessionID": client.ident}}
+
+    client.get = get
+    client.post = post
+    client.grant["directory"] = str(project)
+    await client.verify_project()
+    assert await client.send("idle", "继续", "request-1", lambda: None, effort="high") == "accepted"
+    assert posted[0] == (
+        client.path + "/model",
+        {"model": {"providerID": "openai", "id": "gpt-test", "variant": "high"}},
+    )
+
+
 def test_native_queue_projection_keeps_request_id_without_private_fields():
     items = [
         {
@@ -192,6 +282,7 @@ def client(machine, monkeypatch, tmp_path):
 @pytest.fixture
 async def shared(machine, monkeypatch):
     calls = []
+    machine.last_native_key = None
 
     class Fake:
         def __init__(self, grant):
@@ -212,6 +303,7 @@ async def shared(machine, monkeypatch):
 
         async def send(self, state, text, key, check):
             check()
+            machine.last_native_key = key
             calls.append(text)
             if text == "uncertain":
                 raise OSError()
@@ -268,6 +360,7 @@ async def test_scope_receipts_and_revocation(machine, shared, remove_binding):
         await other.dispatch(req)
     for _ in range(2):
         assert await phone.dispatch(req) == dict(state="queued")
+    assert machine.last_native_key == "r"
     req.params["text"] = "uncertain"
     with pytest.raises(ValueError):
         await phone.dispatch(req)

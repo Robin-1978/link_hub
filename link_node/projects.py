@@ -218,13 +218,20 @@ async def dispatch(node, device, query):
             text += "\n\n附件已保存到项目目录，请使用原生工具查看或处理：\n" + "\n".join(
                 f"- {path}" for path in paths
             )
+        # ``key`` is an internal receipt key and intentionally changes the
+        # request id into a non-reversible database scope.  The native
+        # adapters must receive the original client id so that a later read
+        # can match the authoritative user message to the phone's pending
+        # row.  Sending the receipt hash here made every native message look
+        # like a second, unrelated message in the app.
+        native_key = query.clientRequestId
         if query.model is None and query.effort is None:
-            result = await adapter.send(state, text, key, check)
+            result = await adapter.send(state, text, native_key, check)
         else:
             result = await adapter.send(
                 state,
                 text,
-                key,
+                native_key,
                 check,
                 model=query.model,
                 effort=query.effort,
