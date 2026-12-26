@@ -608,7 +608,7 @@ void main() {
     await tester.enterText(find.byType(TextField), '手机指令立即显示');
     await tester.tap(find.byTooltip('排队'));
     await tester.pumpAndSettle();
-    expect(find.text('手机指令立即显示'), findsOneWidget);
+    expect(find.textContaining('手机指令立即显示'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -651,8 +651,9 @@ void main() {
 
     final sends = fake.writes.where((item) => item['text'] != null).toList();
     expect(sends.map((item) => item['text']), ['第一条排队指令', '第二条排队指令']);
-    expect(find.text('第一条排队指令'), findsOneWidget);
-    expect(find.text('第二条排队指令'), findsOneWidget);
+    expect(find.textContaining('第一条排队指令'), findsOneWidget);
+    expect(find.textContaining('等待队列'), findsOneWidget);
+    expect(find.textContaining('等待中的指令'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 

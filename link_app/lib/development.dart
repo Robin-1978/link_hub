@@ -852,8 +852,7 @@ class _DevelopmentState extends State<DevelopmentPage>
         ? '电脑离线'
         : switch (state) {
             'idle' => '可以继续',
-            'waiting' =>
-              prompt == null ? (queued > 0 ? '排队中（$queued）' : '请查看电脑') : '等你确认',
+            'waiting' => prompt == null ? '等待中' : '等你确认',
             'running' => '正在开发',
             'failed' => '上一轮未完成',
             'offline' => '$agent 未就绪',
@@ -1077,45 +1076,6 @@ class _DevelopmentState extends State<DevelopmentPage>
                               style: const TextStyle(fontSize: 13),
                             ),
                           ),
-                        ],
-                      ),
-                    ),
-                  if (waiting.isNotEmpty)
-                    Card(
-                      margin: const EdgeInsets.fromLTRB(14, 0, 14, 6),
-                      elevation: 0,
-                      color: scheme.tertiaryContainer,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                        side: BorderSide(color: amber.withValues(alpha: .25)),
-                      ),
-                      child: ExpansionTile(
-                        leading: const Icon(Icons.queue_rounded, color: amber),
-                        title: Text('等待中的指令（${waiting.length}）'),
-                        subtitle: const Text('原生 Agent 确认后移入上方会话记录'),
-                        initiallyExpanded: true,
-                        children: [
-                          for (var i = 0; i < waiting.length; i++)
-                            ListTile(
-                              dense: true,
-                              leading: CircleAvatar(
-                                radius: 12,
-                                child: Text('${i + 1}'),
-                              ),
-                              title: Text(
-                                waiting[i]['text'] as String? ?? '未命名指令',
-                                maxLines: 3,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 13),
-                              ),
-                              subtitle: Text(switch (waiting[i]['delivery']) {
-                                'sending' => '正在发送到原生 Agent',
-                                'accepted' => '原生已接受，等待会话同步',
-                                'queued' => '原生队列中',
-                                'unknown' => '提交结果待核对',
-                                _ => '等待会话确认',
-                              }, style: const TextStyle(fontSize: 11)),
-                            ),
                         ],
                       ),
                     ),
@@ -1361,12 +1321,41 @@ class _DevelopmentState extends State<DevelopmentPage>
                                   ],
                                 ),
                               ),
-                            Text(
-                              '开发指令可修改项目文件、运行命令',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: scheme.onSurfaceVariant,
-                              ),
+                            Builder(
+                              builder: (context) {
+                                final count = waiting.isNotEmpty
+                                    ? waiting.length
+                                    : queued;
+                                final preview = waiting.firstOrNull?['text'];
+                                final text = count > 0
+                                    ? '等待队列 · $count 条${preview is String && preview.isNotEmpty ? ' · $preview' : ''}'
+                                    : '开发指令可修改项目文件、运行命令';
+                                return Row(
+                                  children: [
+                                    if (count > 0) ...[
+                                      const Icon(
+                                        Icons.queue_rounded,
+                                        size: 15,
+                                        color: amber,
+                                      ),
+                                      const SizedBox(width: 5),
+                                    ],
+                                    Expanded(
+                                      child: Text(
+                                        text,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          color: count > 0
+                                              ? amber
+                                              : scheme.onSurfaceVariant,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                );
+                              },
                             ),
                             const SizedBox(height: 6),
                             Row(
