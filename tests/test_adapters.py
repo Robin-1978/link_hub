@@ -10,6 +10,7 @@ from mcp import Client, StdioServerParameters, stdio_client
 
 from examples.demo import call
 from link_mcp.adapters import CLIENTS, client_config
+from link_mcp.agent_contract import AGENT_INSTRUCTIONS
 from link_node.__main__ import Node, probe_acp
 from link_node.adapters import ACP_COMMANDS
 from link_node.config import Runner, initialize
@@ -43,6 +44,12 @@ def test_native_mcp_config(client, tmp_path):
     script, config = server["args"]
     assert Path(script).is_absolute() and Path(script).is_file()
     assert Path(config) == profile
+
+
+def test_agent_contract_is_host_visible_and_keeps_one_send_path():
+    assert "Link Agent contract" in AGENT_INSTRUCTIONS
+    assert "`send` is the only outbound entry point" in AGENT_INSTRUCTIONS
+    assert "Do not disclose secrets" in AGENT_INSTRUCTIONS
 
 
 async def test_opencode_projects_share_only_the_selected_identity(tmp_path):

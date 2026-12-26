@@ -124,6 +124,7 @@ GitHub Actions runs protocol, Python, Dart and Android ARM64 checks. Signing key
 |---|---|
 | Product design and identity model | [DESIGN.md](DESIGN.md) |
 | Node, sessions and Agent integration | [docs/link-node.md](docs/link-node.md) |
+| Agent operation contract | [docs/agent-operation.md](docs/agent-operation.md) |
 | Foreground and background collaboration | [docs/agent-duplex.md](docs/agent-duplex.md) |
 | P2P, STUN and Hub relay | [docs/connectivity.md](docs/connectivity.md) |
 | Device protocol | [protocol/device/v1/README.md](protocol/device/v1/README.md) |
