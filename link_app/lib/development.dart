@@ -1023,11 +1023,9 @@ class _DevelopmentState extends State<DevelopmentPage>
                                   ? null
                                   : interrupt,
                               style: IconButton.styleFrom(
-                                foregroundColor: amber,
-                                backgroundColor: amber.withValues(alpha: .1),
-                                side: BorderSide(
-                                  color: amber.withValues(alpha: .5),
-                                ),
+                                foregroundColor: scheme.primary,
+                                backgroundColor: scheme.primaryContainer,
+                                side: BorderSide(color: scheme.outlineVariant),
                               ),
                               icon: interrupting
                                   ? const SizedBox.square(
@@ -1047,10 +1045,9 @@ class _DevelopmentState extends State<DevelopmentPage>
                         const SizedBox(width: 2),
                         BadgeText(
                           status,
-                          color:
-                              state == 'offline' ||
-                                  !available ||
-                                  state == 'waiting'
+                          color: state == 'waiting'
+                              ? teal
+                              : state == 'offline' || !available
                               ? amber
                               : teal,
                         ),
@@ -1336,10 +1333,10 @@ class _DevelopmentState extends State<DevelopmentPage>
                                       '等待队列 · $count 条${preview is String && preview.isNotEmpty ? ' · $preview' : ''}';
                                   return Row(
                                     children: [
-                                      const Icon(
+                                      Icon(
                                         Icons.queue_rounded,
                                         size: 15,
-                                        color: amber,
+                                        color: scheme.primary,
                                       ),
                                       const SizedBox(width: 5),
                                       Expanded(
@@ -1347,9 +1344,9 @@ class _DevelopmentState extends State<DevelopmentPage>
                                           text,
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
+                                          style: TextStyle(
                                             fontSize: 11.5,
-                                            color: amber,
+                                            color: scheme.primary,
                                           ),
                                         ),
                                       ),

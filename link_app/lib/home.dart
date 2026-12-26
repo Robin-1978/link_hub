@@ -88,6 +88,14 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> toggleNodePin(NodeGroup group) async {
+    try {
+      await workspace.togglePinned(group.key);
+    } catch (_) {
+      if (mounted) notice(context, '无法保存节点排序，请重试');
+    }
+  }
+
   Future<void> cacheSettings() async {
     final selection = await showModalBottomSheet<int>(
       context: context,
@@ -296,8 +304,13 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     final scheme = Theme.of(context).colorScheme;
     final sessions = workspace.sessions;
     final inbox = current ?? Inbox(sessions);
-
-    final agents = groups.expand(agentCardsForGroup).toList();
+    final orderedGroups = _orderedGroups(groups, inbox);
+    final groupCards = <(NodeGroup, List<Widget>)>[];
+    for (final group in orderedGroups) {
+      final cards = agentCardsForGroup(group);
+      if (cards.isNotEmpty) groupCards.add((group, cards));
+    }
+    final agents = groupCards.expand((entry) => entry.$2).toList();
     final needsAction = inbox.pending > 0 || inbox.newCount > 0;
     return [
       _DeskSummary(
@@ -321,10 +334,15 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           ),
         ),
       if (inbox.recent.isNotEmpty) LinkInboxCard(sessions, inbox),
-      if (agents.isNotEmpty) ...[
-        const Section('Agent'),
-        ...agents,
-      ] else if (groups.any((g) => g.online))
+      if (agents.isNotEmpty)
+        for (final entry in groupCards)
+          NodeSection(
+            entry.$1,
+            pinned: workspace.isPinned(entry.$1.key),
+            onTogglePin: () => toggleNodePin(entry.$1),
+            children: entry.$2,
+          )
+      else if (groups.any((g) => g.online))
         ListTile(
           title: const Text('查看会话'),
           trailing: const Icon(Icons.chevron_right_rounded),
@@ -346,6 +364,66 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           ],
         ),
     ];
+  }
+
+  List<NodeGroup> _orderedGroups(List<NodeGroup> groups, Inbox inbox) {
+    final result = [...groups];
+    result.sort((a, b) {
+      final aPin = workspace.pinnedIndex(a.key);
+      final bPin = workspace.pinnedIndex(b.key);
+      if (aPin != bPin) return aPin.compareTo(bPin);
+      final aPriority = _groupPriority(a, inbox);
+      final bPriority = _groupPriority(b, inbox);
+      if (aPriority != bPriority) return bPriority.compareTo(aPriority);
+      final aActivity = _groupActivity(a, inbox);
+      final bActivity = _groupActivity(b, inbox);
+      if (aActivity != bActivity) return bActivity.compareTo(aActivity);
+      final label = a.label.toLowerCase().compareTo(b.label.toLowerCase());
+      return label != 0 ? label : a.key.compareTo(b.key);
+    });
+    return result;
+  }
+
+  bool _belongs(NodeGroup group, NodeSession session) =>
+      group.sessions.contains(session);
+
+  int _groupPriority(NodeGroup group, Inbox inbox) {
+    if (inbox.approvals.any(group.sessions.contains) ||
+        inbox.requests.any((item) => _belongs(group, item.$1)) ||
+        inbox.collaborations.any((item) => _belongs(group, item.$1)) ||
+        inbox.attention.any((item) => _belongs(group, item.$1))) {
+      return 4;
+    }
+    if (inbox.unread.any((item) => _belongs(group, item.$1))) return 3;
+    if (group.sessions.any(
+      (session) => session.projects.any(
+        (project) =>
+            project['state'] == 'running' || project['state'] == 'waiting',
+      ),
+    )) {
+      return 2;
+    }
+    if (inbox.recent.any((item) => _belongs(group, item.$1))) return 1;
+    return 0;
+  }
+
+  int _groupActivity(NodeGroup group, Inbox inbox) {
+    var latest = 0;
+    for (final item in [...inbox.recent, ...inbox.unread, ...inbox.attention]) {
+      if (_belongs(group, item.$1)) {
+        final created = item.$3['createdAt'];
+        if (created is int && created > latest) latest = created;
+      }
+    }
+    for (final session in group.sessions) {
+      final synced = session.synced?.millisecondsSinceEpoch ?? 0;
+      if (synced ~/ 1000 > latest) latest = synced ~/ 1000;
+      for (final project in session.projects) {
+        final updated = project['updatedAt'];
+        if (updated is int && updated > latest) latest = updated;
+      }
+    }
+    return latest;
   }
 }
 

@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:collection';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -42,6 +42,26 @@ class NodeGroup {
   bool get connecting => sessions.any((session) => session.connecting);
   bool get writable => sessions.any((session) => session.writable);
 
+  /// Prefer an online binding when showing the transport for this physical
+  /// Node. The offline fallback keeps the last known label useful after a
+  /// phone restart.
+  NodeSession get statusSession =>
+      sessions.where((session) => session.online).firstOrNull ?? primary;
+
+  String get connectionPath => statusSession.connectionPath;
+
+  int get agentCount {
+    final identities = <String>{};
+    for (final session in sessions) {
+      for (final identity in session.visibleIdentities) {
+        if (identity['human'] != true && identity['self'] is String) {
+          identities.add(identity['self'] as String);
+        }
+      }
+    }
+    return identities.length;
+  }
+
   /// True when an older identity-scoped credential is stored alongside the
   /// Node-level administrator credential.
   bool get hasLegacyIdentityBinding =>
@@ -49,7 +69,9 @@ class NodeGroup {
 
   List<String> get bindingLabels => {
     for (final session in sessions)
-      session.device.endpoint.admin ? '完整 Node 管理' : session.device.endpoint.owner,
+      session.device.endpoint.admin
+          ? '完整 Node 管理'
+          : session.device.endpoint.owner,
   }.toList();
 }
 
@@ -57,18 +79,46 @@ class Workspace extends ChangeNotifier {
   Workspace({this.storage = const FlutterSecureStorage()});
   final FlutterSecureStorage storage;
   static const _prefix = 'link.device.';
+  static const _pinnedNodesKey = 'link.workbench.pinnedNodes';
   final sessions = <NodeSession>[];
+  final _pinnedNodes = <String>[];
   bool loading = true;
   String? warning;
   bool _disposed = false;
   int retention = 30;
 
   List<NodeGroup> get groups {
-    final grouped = LinkedHashMap<String, List<NodeSession>>();
+    final grouped = <String, List<NodeSession>>{};
     for (final session in sessions) {
       grouped.putIfAbsent(session.nodeKey, () => []).add(session);
     }
-    return [for (final members in grouped.values) NodeGroup(members)];
+    final result = [for (final members in grouped.values) NodeGroup(members)];
+    result.sort((a, b) {
+      final aPin = pinnedIndex(a.key);
+      final bPin = pinnedIndex(b.key);
+      if (aPin != bPin) return aPin.compareTo(bPin);
+      final label = a.label.toLowerCase().compareTo(b.label.toLowerCase());
+      return label != 0 ? label : a.key.compareTo(b.key);
+    });
+    return result;
+  }
+
+  bool isPinned(String key) => _pinnedNodes.contains(key);
+
+  int pinnedIndex(String key) {
+    final index = _pinnedNodes.indexOf(key);
+    return index < 0 ? 1 << 30 : index;
+  }
+
+  Future<void> togglePinned(String key) async {
+    final index = _pinnedNodes.indexOf(key);
+    if (index < 0) {
+      _pinnedNodes.add(key);
+    } else {
+      _pinnedNodes.removeAt(index);
+    }
+    await storage.write(key: _pinnedNodesKey, value: jsonEncode(_pinnedNodes));
+    if (!_disposed) notifyListeners();
   }
 
   NodeSession _add(Device device) {
@@ -87,6 +137,16 @@ class Workspace extends ChangeNotifier {
     try {
       final records = Map<String, String>.of(await storage.readAll());
       if (_disposed) return;
+      try {
+        final saved = records[_pinnedNodesKey];
+        if (saved != null) {
+          _pinnedNodes
+            ..clear()
+            ..addAll((jsonDecode(saved) as List).whereType<String>());
+        }
+      } catch (_) {
+        _pinnedNodes.clear();
+      }
       final days = int.tryParse(records[retentionKey] ?? '');
       if (retentionOptions.contains(days)) retention = days!;
       for (final record in records.entries.where(

@@ -7,6 +7,75 @@ import 'session.dart';
 import 'ui.dart';
 import 'workspace.dart';
 
+/// A compact physical-Node boundary for the Workbench. Agent cards stay
+/// underneath this header so similarly named agents on different machines
+/// cannot look like one flat list.
+class NodeSection extends StatelessWidget {
+  const NodeSection(
+    this.group, {
+    required this.children,
+    required this.pinned,
+    required this.onTogglePin,
+    super.key,
+  });
+
+  final NodeGroup group;
+  final List<Widget> children;
+  final bool pinned;
+  final VoidCallback onTogglePin;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final statusColor = group.connecting
+        ? scheme.tertiary
+        : group.online
+        ? scheme.primary
+        : scheme.outline;
+    final transport = group.online ? group.connectionPath : '离线';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Divider(height: 1, color: scheme.outlineVariant),
+        ListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+          dense: true,
+          leading: Icon(Icons.dns_outlined, color: statusColor),
+          title: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  group.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
+              if (pinned)
+                Icon(Icons.push_pin_rounded, size: 16, color: scheme.primary),
+            ],
+          ),
+          subtitle: Text('$transport · ${group.agentCount} Agent'),
+          trailing: PopupMenuButton<String>(
+            tooltip: '节点排序',
+            onSelected: (_) => onTogglePin(),
+            itemBuilder: (context) => [
+              PopupMenuItem(
+                value: 'pin',
+                child: Text(pinned ? '取消置顶' : '置顶节点'),
+              ),
+            ],
+          ),
+        ),
+        for (var i = 0; i < children.length; i++) ...[
+          if (i > 0) const SizedBox(height: 8),
+          Padding(padding: const EdgeInsets.only(left: 12), child: children[i]),
+        ],
+      ],
+    );
+  }
+}
+
 /// The owner is always the sender here. Agent-to-agent roles are managed separately.
 List<Widget> agentCards(NodeSession node) {
   return agentCardsForGroup(NodeGroup([node]));
