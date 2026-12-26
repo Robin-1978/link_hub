@@ -3,6 +3,7 @@ param(
     [string]$NodeHome = (Join-Path $HOME '.link\node'),
     [string]$Python = 'python',
     [string]$ServiceName = 'LinkNode',
+    [string]$NodeTaskName = 'link-node',
     [switch]$Apply,
     [string]$TaskName,
     [string]$ScriptCopy
@@ -55,21 +56,42 @@ function Enable-ServiceRecovery {
     & sc.exe failureflag $ServiceName 1 | Out-Null
 }
 
+function Get-NodeTask {
+    foreach ($name in @($NodeTaskName, 'LinkNode', 'Link Node') | Select-Object -Unique) {
+        if ([string]::IsNullOrWhiteSpace($name)) { continue }
+        $task = Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
+        if ($task) { return $task }
+    }
+    return $null
+}
+
+function Set-NodeTaskCommand($Task, [string]$Executable, [string]$Arguments) {
+    $action = New-ScheduledTaskAction -Execute $Executable -Argument $Arguments
+    Set-ScheduledTask -TaskName $Task.TaskName -Action $action | Out-Null
+}
+
 function Apply-Update {
     $service = Get-CimInstance Win32_Service -Filter "Name='$ServiceName'"
-    if ($null -eq $service) {
-        throw "找不到 Windows 服务 $ServiceName。首次安装请运行 install-node-windows.ps1"
+    $nodeTask = if ($null -eq $service) { Get-NodeTask } else { $null }
+    if ($null -eq $service -and $null -eq $nodeTask) {
+        throw "找不到 Windows 服务 $ServiceName 或计划任务 $NodeTaskName。请先安装 Node"
     }
     if (!(Test-Path -LiteralPath (Join-Path $NodeHome 'node.json'))) {
         throw "找不到 Node 配置 $NodeHome\node.json"
     }
-    $oldCommand = [string]$service.PathName
+    $oldCommand = if ($service) { [string]$service.PathName } else { $nodeTask.Actions[0] }
     $newExecutable = New-NodeRelease
     $newCommand = '"{0}" serve "{1}" --web 8787' -f $newExecutable, $NodeHome
     try {
-        Enable-ServiceRecovery
-        Set-ServiceCommand $newCommand
-        Restart-Service -Name $ServiceName -Force
+        if ($service) {
+            Enable-ServiceRecovery
+            Set-ServiceCommand $newCommand
+            Restart-Service -Name $ServiceName -Force
+        } else {
+            Set-NodeTaskCommand $nodeTask $newExecutable ('serve "{0}" --web 8787' -f $NodeHome)
+            Stop-ScheduledTask -TaskName $nodeTask.TaskName -ErrorAction SilentlyContinue
+            Start-ScheduledTask -TaskName $nodeTask.TaskName
+        }
         if (Wait-NodeReady) {
             Write-Output "Link Node 已更新并恢复运行：$newExecutable"
             return
@@ -78,8 +100,14 @@ function Apply-Update {
     } catch {
         Write-Warning "更新失败，正在恢复旧版本：$($_.Exception.Message)"
         try {
-            Set-ServiceCommand $oldCommand
-            Restart-Service -Name $ServiceName -Force
+            if ($service) {
+                Set-ServiceCommand $oldCommand
+                Restart-Service -Name $ServiceName -Force
+            } else {
+                Set-NodeTaskCommand $nodeTask $oldCommand.Execute $oldCommand.Arguments
+                Stop-ScheduledTask -TaskName $nodeTask.TaskName -ErrorAction SilentlyContinue
+                Start-ScheduledTask -TaskName $nodeTask.TaskName
+            }
             if (!(Wait-NodeReady)) {
                 Write-Warning '旧版本也没有就绪，请在本机检查服务日志'
             }
@@ -107,7 +135,8 @@ if ($Apply) {
 $task = 'LinkNode-Update-' + ([guid]::NewGuid().ToString('N'))
 $copy = Join-Path $env:TEMP ($task + '.ps1')
 Copy-Item -LiteralPath $PSCommandPath -Destination $copy -Force
-$argument = '-NoProfile -ExecutionPolicy Bypass -File "{0}" -Apply -PackageDir "{1}" -NodeHome "{2}" -Python "{3}" -ServiceName "{4}" -TaskName "{5}" -ScriptCopy "{0}"' -f $copy, $PackageDir, $NodeHome, $Python, $ServiceName, $task
+$resolvedPython = (Get-Command $Python -ErrorAction Stop).Source
+$argument = '-NoProfile -ExecutionPolicy Bypass -File "{0}" -Apply -PackageDir "{1}" -NodeHome "{2}" -Python "{3}" -ServiceName "{4}" -NodeTaskName "{5}" -TaskName "{6}" -ScriptCopy "{0}"' -f $copy, $PackageDir, $NodeHome, $resolvedPython, $ServiceName, $NodeTaskName, $task
 $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $argument
 $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddSeconds(15)
 Register-ScheduledTask -TaskName $task -Action $action -Trigger $trigger -Description 'Link Node staged update with health check and rollback' -Force | Out-Null
