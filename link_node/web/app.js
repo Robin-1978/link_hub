@@ -13,7 +13,7 @@ let snapshot,
   lastDevices,
   lastMessages,
   serial = 0;
-const active = () => snapshot.identities.find((i) => i.name === name);
+const active = () => snapshot.identities.find((i) => !i.human && i.name === name);
 const actor = () => ({ name });
 const route = { direct: "P2P 直连", relay: "Hub 中继", local: "本机", offline: "离线" };
 const kind = {
@@ -125,7 +125,7 @@ async function refresh() {
   sessionStorage.setItem("owner", key);
   $("shell").hidden = false;
   $("locked").hidden = true;
-  if (!active()) name = (snapshot.identities.find((i) => i.human) || snapshot.identities[0]).name;
+  if (!active()) name = snapshot.identities.find((i) => !i.human)?.name;
   if (!targets().find((p) => p.address === peer)) peer = null;
   threadId = peer ? result.threadId : null;
   const membership = snapshot.membership;
@@ -190,7 +190,7 @@ function item(title, subtitle, cls, choose) {
 }
 function identityLabel(identity) {
   if (!identity) return "未知身份";
-  return identity.human ? "节点管理员" : identity.name;
+  return identity.human ? "Node" : identity.name;
 }
 function localIdentityLabel(address) {
   const identity = snapshot.identities.find((i) => i.self === address || i.name === address.split("/").pop());
@@ -206,25 +206,30 @@ function addressLabel(address) {
   return identity === "owner" ? node : node + " · " + identity;
 }
 function renderActors() {
-  const actors = [
-    ...snapshot.identities.filter((i) => !i.human),
-    ...snapshot.identities.filter((i) => i.human),
-  ];
+  const actors = snapshot.identities.filter((i) => !i.human);
   $("actors").replaceChildren(
     ...actors.map((i) =>
       item(
         identityLabel(i),
-        i.human ? "Node 管理员" : i.runner ? "Agent · " + i.runner.toUpperCase() : "Agent · MCP",
-        "actor" + (i.human ? " human" : "") + (i.name === name ? " selected" : ""),
+        i.runner ? "Agent · " + i.runner.toUpperCase() : "Agent · MCP",
+        "actor" + (i.name === name ? " selected" : ""),
         () => select(i.name, null),
       ),
     ),
   );
 }
 function targets() {
-  return [...active().peers, ...active().rooms.map((room) => ({ address: "#" + room, path: "room" }))];
+  const identity = active();
+  return identity
+    ? [...identity.peers, ...identity.rooms.map((room) => ({ address: "#" + room, path: "room" }))]
+    : [];
 }
 function renderContacts() {
+  if (!active()) {
+    $("count").textContent = "请先添加 Agent";
+    $("peers").replaceChildren(el("p", "还没有 Agent，请先添加 Agent", "blank"));
+    return;
+  }
   const all = targets();
   const query = $("query").value.trim().toLowerCase();
   const filtered = all.filter((p) =>
@@ -413,6 +418,7 @@ function action(text, run, cls = "primary") {
   $("actions").append(button(text, run, cls));
 }
 function newPair() {
+  if (!active()) return addIdentity();
   if (pending(snapshot.pairing)) return renderPair();
   if (!snapshot.hub) return joinHub();
   openDialog("options", "添加联系人");
@@ -507,8 +513,8 @@ function renderPair() {
   if (p.note) info("验证消息", p.note);
   let recipient;
   if (p.status === "confirm" && p.selectable) {
-    recipient = field("接收申请的 Node 身份", "", "", "select");
-    for (const actor of snapshot.identities)
+    recipient = field("接收申请的 Agent", "", "", "select");
+    for (const actor of snapshot.identities.filter((i) => !i.human))
       recipient.add(new Option(identityLabel(actor), actor.name));
     recipient.value = name;
   }
@@ -634,7 +640,7 @@ function permissions() {
 function addIdentity() {
   openDialog("add", "添加 Agent");
   const newName = field("Agent 名称", "小写字母开头，可包含数字和连字符");
-  explain("节点管理员是固定的默认身份。每个 Agent 有独立的联系人和收件箱，MCP 配置会保存在节点目录中，默认不启动后台程序。");
+  explain("每个 Agent 有独立的联系人和收件箱。MCP 配置会保存在节点目录中，默认不启动后台程序。");
   action("添加", async () => {
     const next = newName.value.trim();
     await modify("identity", { name: next, human: false });
@@ -644,8 +650,12 @@ function addIdentity() {
 }
 function localChat() {
   openDialog("local", "本机会话");
+  if (!active()) {
+    explain("当前节点还没有 Agent。");
+    return action("添加 Agent", addIdentity);
+  }
   info("当前身份", active().self);
-  const contacts = snapshot.identities.filter((i) => i.name !== name);
+  const contacts = snapshot.identities.filter((i) => !i.human && i.name !== name);
   if (!contacts.length) {
     explain("当前节点还没有其他身份。");
     return action("添加 Agent", addIdentity);
@@ -660,7 +670,7 @@ function localChat() {
     await select(name, target);
   });
 }
-const deviceAccess = (item) => item.admin ? "节点管理员" : item.writable ? "收发消息与发起任务" : "只读";
+const deviceAccess = (item) => item.admin ? "完整 Node 管理" : item.writable ? "收发消息与发起任务" : "只读";
 function renderDevices() {
   openDialog("devices", "绑定 App");
   const { bindings, pending: p } = snapshot.devices;
@@ -692,7 +702,7 @@ function renderDevices() {
           "small",
           row.development?.length
             ? "开发访问已自动开启 · " + row.development.join(" · ")
-            : "开发访问随节点管理员绑定",
+            : "开发访问随 Node 绑定",
         ),
       );
     }
@@ -712,11 +722,11 @@ function renderDevices() {
   if (!snapshot.hub) return explain("添加设备前，请为节点配置 Hub。");
   info("节点", snapshot.nodeId);
   explain("用 Link App 扫码并核对指纹。绑定后手机可以管理整个 Node、使用所有 Agent 和开发会话。只在首次绑定时扫码。");
-  action("生成管理员二维码", async () => {
+  action("生成 Node 绑定二维码", async () => {
     const issue = await (await request("app-invite", {})).json();
     if (dialogKind !== "devices") return;
     openDialog("device-code", "用 Link App 扫码");
-    info("节点管理员", snapshot.nodeId);
+    info("Node", snapshot.nodeId);
     $("content").append(el("label", "节点证书 SHA-256 指纹"), el("code", snapshot.fingerprint));
     const canvas = el("canvas");
     canvas.width = canvas.height = issue.qr.length * 4;

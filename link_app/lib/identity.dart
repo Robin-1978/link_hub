@@ -42,7 +42,7 @@ String fingerprint(List<int> der) => sha256
 class Endpoint {
   final String hub, node, owner, pin;
   final bool writable, admin;
-  String get access => admin ? '节点管理员' : (writable ? '可收发' : '只读');
+  String get access => admin ? '完整 Node 管理' : (writable ? '可收发' : '只读');
   String get address => '$node/$owner';
 
   Endpoint(Json data)

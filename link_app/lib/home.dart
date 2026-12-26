@@ -570,7 +570,7 @@ class _NodeCard extends StatelessWidget {
               style: TextStyle(color: scheme.onSurfaceVariant),
             ),
             Text(
-              '${manager == null ? d.endpoint.access : '节点管理员'} · '
+              '${manager == null ? d.endpoint.access : '完整 Node 管理'} · '
               '${group.sessions.length} 个本机绑定 · ${stamp(statusSession.synced)}',
               style: TextStyle(color: scheme.onSurfaceVariant),
             ),
@@ -620,7 +620,7 @@ class _NodeCard extends StatelessWidget {
                       contentPadding: EdgeInsets.zero,
                       title: Text(
                         session.device.endpoint.admin
-                            ? '节点管理员绑定'
+                            ? '完整 Node 管理绑定'
                             : '旧身份绑定 · ${peerLabel(session.address)}',
                       ),
                       subtitle: Text(

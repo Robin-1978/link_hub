@@ -46,40 +46,37 @@ Future<bool> _confirm(BuildContext context, String title, String text) async =>
     false;
 
 class IdentitySwitch extends StatelessWidget {
-  const IdentitySwitch(this.node, {super.key});
-  final NodeSession node;
+  const IdentitySwitch({
+    required this.identities,
+    required this.value,
+    required this.onChanged,
+    super.key,
+  });
+  final List<Json> identities;
+  final String? value;
+  final ValueChanged<String> onChanged;
 
   @override
   Widget build(BuildContext context) => DropdownButtonFormField<String>(
-    key: ValueKey(node.address),
+    key: ValueKey(value),
     decoration: InputDecoration(
-      labelText: '当前 Agent',
-      helperText: node.awaitingReceipt ? '请先确认当前身份的发送结果' : null,
+      labelText: '选择 Agent',
     ),
     isExpanded: true,
-    initialValue: node.actor,
+    initialValue: value,
     items: [
-      for (final identity in node.identities)
+      for (final identity in identities)
         DropdownMenuItem(
           value: identity['name'],
           child: Text(
-            identity['human'] == true
-                ? '节点管理员'
-                : '${identity["self"]} · ${identity["runner"] ?? "MCP"}',
+            agentName(identity['name']),
             overflow: TextOverflow.ellipsis,
           ),
         ),
     ],
-    onChanged: !node.online || node.awaitingReceipt
-        ? null
-        : (value) async {
-            if (value == null) return;
-            try {
-              await node.selectIdentity(value);
-            } catch (e) {
-              if (context.mounted) notice(context, e);
-            }
-          },
+    onChanged: (value) {
+      if (value != null) onChanged(value);
+    },
   );
 }
 
@@ -94,6 +91,15 @@ class _AdminPageState extends State<AdminPage> {
   NodeSession get node => widget.node;
   bool busy = false;
   bool get ready => !busy && node.online;
+  String? selectedAgent;
+
+  List<Json> get agents => node.visibleIdentities
+      .where((identity) => identity['human'] != true)
+      .toList(growable: false);
+
+  String? get activeAgent => agents.any((identity) => identity['name'] == selectedAgent)
+      ? selectedAgent
+      : agents.firstOrNull?['name'] as String?;
 
   Future<void> perform(String operation, Json data) async {
     if (!ready) return;
@@ -133,8 +139,12 @@ class _AdminPageState extends State<AdminPage> {
   }
 
   Future<void> edit(String operation, {Json? contact}) async {
-    final actor = node.actor;
-    final address = node.address;
+    final actor = activeAgent;
+    if (actor == null) {
+      notice(context, '请先添加 Agent');
+      return;
+    }
+    final address = '${node.label}/$actor';
     final fields = switch (operation) {
       'request' => ('添加联系人', '识别号或地址', '3821-9654 或 alpha/project-a'),
       'identity' => ('添加 Agent', 'Agent 名称', '以小写字母开头，可包含数字和连字符'),
@@ -245,7 +255,7 @@ class _AdminPageState extends State<AdminPage> {
         builder: (context) => SimpleDialog(
           title: const Text('选择接收申请的身份'),
           children: [
-            for (final i in node.identities)
+            for (final i in agents)
               SimpleDialogOption(
                 onPressed: () => Navigator.pop(context, i['name']),
                 child: Text(i['self']),
@@ -260,103 +270,63 @@ class _AdminPageState extends State<AdminPage> {
 
   List<Widget> replies() {
     final mutedColor = Theme.of(context).colorScheme.onSurfaceVariant;
-    final settings = <Widget>[];
-    for (final a in node.identities) {
-      if (a['human'] == true) continue;
-      final contact = (a['peers'] as List)
-          .cast<Json>()
-          .where((p) => p['address'] == node.device.endpoint.address)
-          .firstOrNull;
-      final enabled = contact?['autoReply'];
-      if (enabled is! bool) continue;
-      settings.add(
-        Card(
-          child: SwitchListTile(
-            title: Text(agentName(a['name'])),
-            subtitle: Text(enabled ? '收到我的消息后自动回复' : '只接收我的消息'),
-            value: enabled,
-            onChanged: !ready
-                ? null
-                : (value) => perform('contact', {
-                    'name': a['name'],
-                    'address': contact!['address'],
-                    'allowed': contact['allowedIncomingTasks'],
-                    'autoReply': value,
-                  }),
-          ),
+    final identity = agents.where((i) => i['name'] == activeAgent).firstOrNull;
+    final contact = (identity?['peers'] as List?)
+        ?.cast<Json>()
+        .where((p) => p['address'] == node.device.endpoint.address)
+        .firstOrNull;
+    final enabled = contact?['autoReply'];
+    if (identity == null || enabled is! bool) return [];
+    return [
+      const Section('自动回复'),
+      Card(
+        child: SwitchListTile(
+          title: Text(agentName(identity['name'])),
+          subtitle: Text(enabled ? '收到我的消息后自动回复' : '只接收我的消息'),
+          value: enabled,
+          onChanged: !ready
+              ? null
+              : (value) => perform('contact', {
+                  'name': identity['name'],
+                  'address': contact!['address'],
+                  'allowed': contact['allowedIncomingTasks'],
+                  'autoReply': value,
+                }),
         ),
-      );
-    }
-    return settings.isEmpty
-        ? []
-        : [
-            const Section('自动回复'),
-            ...settings,
-            Text(
-              '仅影响你与这些 Agent 的聊天。回复会使用电脑上的模型额度。',
-              style: TextStyle(color: mutedColor, fontSize: 13),
-            ),
-          ];
+      ),
+      Text(
+        '回复会使用电脑上的模型额度。',
+        style: TextStyle(color: mutedColor, fontSize: 13),
+      ),
+    ];
   }
 
   Future<void> editContact(String identity, Json peer) async {
-    if (node.actor != identity) {
-      try {
-        await node.selectIdentity(identity);
-      } catch (e) {
-        if (mounted) notice(context, e);
-        return;
-      }
+    selectedAgent = identity;
+    if (mounted) {
+      setState(() {});
+      await edit('contact', contact: peer);
     }
-    if (mounted) await edit('contact', contact: peer);
   }
 
   List<Widget> contactCards() {
-    final identities = node.admin != null
-        ? node.visibleIdentities
-        : node.visibleIdentities.where((i) => i['name'] == node.actor);
-    final grouped = <String, List<(String, Json)>>{};
-    for (final identity in identities) {
-      final peers = (identity['peers'] as List?)?.cast<Json>() ?? const [];
-      for (final peer in peers) {
-        final address = peer['address'];
-        if (address is String) {
-          grouped.putIfAbsent(address, () => []).add((identity['name'], peer));
-        }
-      }
-    }
+    final identity = agents.where((i) => i['name'] == activeAgent).firstOrNull;
+    final peers = (identity?['peers'] as List?)?.cast<Json>() ?? const [];
     final result = <Widget>[];
-    for (final entry in grouped.entries) {
-      final records = entry.value;
-      final selected =
-          records.where((record) => record.$1 == node.actor).firstOrNull ??
-          records.first;
-      final labels = records
-          .map(
-            (record) => node.visibleIdentities
-                .where((identity) => identity['name'] == record.$1)
-                .firstOrNull,
-          )
-          .whereType<Json>()
-          .map(
-            (identity) => identity['human'] == true
-                ? '节点管理员'
-                : agentName(identity['name']),
-          )
-          .toSet()
-          .join(' · ');
-      final autoReply = selected.$2['autoReply'];
+    for (final peer in peers) {
+      final address = peer['address'];
+      if (address is! String) continue;
+      final autoReply = peer['autoReply'];
       final details = [
-        if (records.length > 1) labels,
         if (autoReply is bool) autoReply ? '自动回复已开' : '自动回复已关',
       ].where((text) => text.isNotEmpty).join(' · ');
       result.add(
         Card(
           child: ListTile(
-            title: Text(peerLabel(entry.key)),
+            title: Text(peerLabel(address)),
             subtitle: details.isEmpty ? null : Text(details),
             trailing: const Icon(Icons.tune),
-            onTap: ready ? () => editContact(selected.$1, selected.$2) : null,
+            onTap: ready ? () => editContact(activeAgent!, peer) : null,
           ),
         ),
       );
@@ -434,9 +404,9 @@ class _AdminPageState extends State<AdminPage> {
       }
       final membership = admin['membership'] as Json;
       final number = membership['number'];
-      final others = node.identities.where((i) => i['name'] != node.actor);
+      final others = agents.where((i) => i['name'] != activeAgent);
       return Scaffold(
-        appBar: AppBar(title: Text('${node.label} · 节点管理')),
+        appBar: AppBar(title: Text('${node.label} · Node 管理')),
         body: SafeArea(
           child: RefreshIndicator(
             onRefresh: node.refresh,
@@ -529,15 +499,17 @@ class _AdminPageState extends State<AdminPage> {
                   child: ExpansionTile(
                     title: const Text('管理联系人'),
                     subtitle: Text(
-                      node.personal
-                          ? '管理 Node 与 Agent'
-                          : '正在以 ${peerLabel(node.address)} 发送',
+                      activeAgent == null ? '请先添加 Agent' : '管理所选 Agent',
                     ),
-                    initiallyExpanded: !node.personal,
+                    initiallyExpanded: true,
                     childrenPadding: const EdgeInsets.fromLTRB(10, 2, 10, 10),
                     children: [
-                      IdentitySwitch(node),
-                      const Section('Node 联系人'),
+                      IdentitySwitch(
+                        identities: agents,
+                        value: activeAgent,
+                        onChanged: (value) => setState(() => selectedAgent = value),
+                      ),
+                      const Section('Agent 联系人'),
                       ...contactCards(),
                       if (others.isNotEmpty)
                         Card(
@@ -553,7 +525,7 @@ class _AdminPageState extends State<AdminPage> {
                                   onTap: !ready
                                       ? null
                                       : () => perform('local', {
-                                          'name': node.actor,
+                                          'name': activeAgent!,
                                           'other': i['name'],
                                         }),
                                 ),
@@ -571,7 +543,7 @@ class _AdminPageState extends State<AdminPage> {
                         d['id'] == node.device.id
                             ? '这台手机'
                             : d['admin']
-                            ? '管理员'
+                            ? '完整 Node 管理'
                             : '个人设备',
                       ),
                       subtitle: Text(

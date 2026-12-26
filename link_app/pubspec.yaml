@@ -1,7 +1,7 @@
 name: link_app
 description: Android client for personal Link node identities.
 publish_to: none
-version: 0.0.43+47
+version: 0.0.44+48
 environment:
   sdk: '>=3.8.0 <4.0.0'
 dependencies:

@@ -49,7 +49,7 @@ class NodeGroup {
 
   List<String> get bindingLabels => {
     for (final session in sessions)
-      session.device.endpoint.admin ? '节点管理员' : session.device.endpoint.owner,
+      session.device.endpoint.admin ? '完整 Node 管理' : session.device.endpoint.owner,
   }.toList();
 }
 

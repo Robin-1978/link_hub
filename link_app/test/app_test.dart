@@ -259,7 +259,7 @@ void main() {
     expect(group.sessions, [owner, legacy]);
     expect(group.label, 'east');
     expect(group.hasLegacyIdentityBinding, isTrue);
-    expect(group.bindingLabels, ['节点管理员', 'opencode']);
+    expect(group.bindingLabels, ['完整 Node 管理', 'opencode']);
   });
 
   for (final mode in ['resume', 'create', 'folder']) {
@@ -978,6 +978,9 @@ void main() {
         MaterialApp(theme: linkTheme(), home: AdminPage(session)),
       );
       await tester.pumpAndSettle();
+      expect(find.text('节点管理员'), findsNothing);
+      expect(find.text('选择 Agent'), findsOneWidget);
+      expect(find.text('Agent 联系人'), findsOneWidget);
       await tester.tap(find.text('选择身份并同意'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('east/bot'));

@@ -481,7 +481,7 @@ class NodeSession extends ChangeNotifier {
     _ownerSnapshot = snapshot;
     admin = device.endpoint.admin ? snapshot['admin'] as Json? : null;
     if (device.endpoint.admin && admin == null) {
-      throw const LinkError('节点未确认管理员绑定，请检查授权');
+      throw const LinkError('Node 管理权限尚未确认，请检查授权');
     }
     if (_identity == null) {
       _selected = null;
@@ -509,7 +509,7 @@ class NodeSession extends ChangeNotifier {
   }
 
   Future<void> selectIdentity(String name) async {
-    if (!online || admin == null) throw const LinkError('需要在线管理员绑定');
+    if (!online || admin == null) throw const LinkError('需要在线 Node 管理绑定');
     if (name == actor) return;
     if (awaitingReceipt) throw const LinkError('请先核对上次提交的结果');
     final identity = identities.firstWhere((i) => i['name'] == name);
@@ -523,7 +523,7 @@ class NodeSession extends ChangeNotifier {
   Future<Json> manage(String operation, Json data) async {
     final channel = _channel;
     if (channel == null || !online || admin == null) {
-      throw const LinkError('需要在线管理员绑定');
+      throw const LinkError('需要在线 Node 管理绑定');
     }
     final result = await channel.call(Wire.adminAction, {
       'operation': operation,
@@ -536,7 +536,7 @@ class NodeSession extends ChangeNotifier {
 
   Future<Json> clearConversation(String peer, String threadId) {
     if (!canSend || admin == null) {
-      throw const LinkError('需要在线管理员绑定');
+      throw const LinkError('需要在线 Node 管理绑定');
     }
     return manage('conversation-clear', {
       'name': actor,
