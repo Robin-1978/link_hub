@@ -150,6 +150,24 @@
           "data": "YWJj"
         }
       }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": "status-1",
+        "method": "NodeStatus",
+        "params": {"agent": "bot"}
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": "status-1",
+        "result": {
+          "nodeId": "west",
+          "version": "0.19.2",
+          "healthy": true,
+          "agents": {"bot": {"runner": "acp", "state": "idle"}}
+        }
+      }
     }
   ],
   "errors": [

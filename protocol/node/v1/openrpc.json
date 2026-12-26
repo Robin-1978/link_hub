@@ -12,6 +12,17 @@
   "x-alpn": {"direct": "link.direct.v1", "resume": "link.resume.v1"},
   "methods": [
     {
+      "name": "NodeStatus",
+      "summary": "查询已认证对端节点的版本和指定 Agent 的运行状态。",
+      "x-direction": "bidirectional",
+      "paramStructure": "by-name",
+      "params": [
+        {"name": "agent", "required": false, "schema": {"$ref": "../../common/v1/types.json#/definitions/Name"}}
+      ],
+      "result": {"name": "status", "schema": {"type": "object"}},
+      "errors": [{"$ref": "#/components/errors/InvalidEvent"}]
+    },
+    {
       "name": "attachment.read",
       "summary": "节点间按偏移读取已发送到对端节点的附件分片。",
       "x-direction": "bidirectional",

@@ -213,7 +213,14 @@ def accept_attachment(store: Store, peer: str, packet):
         return {"jsonrpc": rpc.RPC_VERSION, "id": ident, "error": rpc.INVALID_EVENT.copy()}
 
 
-async def exchange(channel: Channel, store: Store, peer: str, signals=None, rpc_client=None):
+async def exchange(
+    channel: Channel,
+    store: Store,
+    peer: str,
+    signals=None,
+    rpc_client=None,
+    control=None,
+):
     # At most one unacknowledged outbound event. Incoming work never waits on its receipt.
     incoming = asyncio.create_task(channel.read())
     loop = asyncio.get_running_loop()
@@ -252,6 +259,30 @@ async def exchange(channel: Channel, store: Store, peer: str, signals=None, rpc_
                     await channel.send(response)
                 elif msg.get("method") == rpc.ATTACHMENT_READ:
                     await channel.send(accept_attachment(store, peer, msg))
+                elif msg.get("method") == rpc.NODE_STATUS:
+                    if control:
+                        try:
+                            result = await control(peer, msg["method"], msg.get("params") or {})
+                            response = {
+                                "jsonrpc": rpc.RPC_VERSION,
+                                "id": msg["id"],
+                                "result": result,
+                            }
+                        except (ValueError, KeyError, TypeError):
+                            response = {
+                                "jsonrpc": rpc.RPC_VERSION,
+                                "id": msg["id"],
+                                "error": rpc.INVALID_EVENT.copy(),
+                            }
+                    else:
+                        # Let a newer caller detect an older peer without dropping
+                        # the authenticated channel.
+                        response = {
+                            "jsonrpc": rpc.RPC_VERSION,
+                            "id": msg["id"],
+                            "error": rpc.METHOD_NOT_FOUND.copy(),
+                        }
+                    await channel.send(response)
                 elif rpc_client and "method" not in msg and rpc_client.resolve(msg):
                     pass
                 elif pending and msg["id"] == e.eventId and "method" not in msg:
@@ -286,10 +317,10 @@ async def authenticate(stream, home, local, peer, upgrade=None):
     return channel
 
 
-async def prefer_direct(relay, store, home, peer, paths, direct, resume, rpc_client):
+async def prefer_direct(relay, store, home, peer, paths, direct, resume, rpc_client, control):
     local = store.cfg.nodeId
     signals = asyncio.Queue(maxsize=2)
-    forwarding = asyncio.create_task(exchange(relay, store, peer, signals, rpc_client))
+    forwarding = asyncio.create_task(exchange(relay, store, peer, signals, rpc_client, control))
     upgrade = asyncio.create_task(
         direct.probe(
             relay,
@@ -311,7 +342,7 @@ async def prefer_direct(relay, store, home, peer, paths, direct, resume, rpc_cli
         resume.remember(store, home, peer, pipe, channel)
         paths[peer] = "direct"
         log.info("peer authenticated: %s via direct", peer)
-        await exchange(channel, store, peer, rpc_client=rpc_client)
+        await exchange(channel, store, peer, rpc_client=rpc_client, control=control)
     finally:
         forwarding.cancel()
         upgrade.cancel()
@@ -336,7 +367,15 @@ def connect_hub(cfg, route, limit=LIMIT):
     )
 
 
-async def link(store: Store, home: Path, peer: str, online: set[str], paths=None, calls=None):
+async def link(
+    store: Store,
+    home: Path,
+    peer: str,
+    online: set[str],
+    paths=None,
+    calls=None,
+    control=None,
+):
     cfg = store.cfg
     if paths is None:
         paths = {}
@@ -367,7 +406,7 @@ async def link(store: Store, home: Path, peer: str, online: set[str], paths=None
                         online.add(peer)
                         paths[peer] = "direct"
                         log.info("peer reconnected: %s via cached direct path", peer)
-                        await exchange(channel, store, peer, rpc_client=rpc_client)
+                        await exchange(channel, store, peer, rpc_client=rpc_client, control=control)
                     finally:
                         await pipe.close()
                     continue
@@ -381,13 +420,13 @@ async def link(store: Store, home: Path, peer: str, online: set[str], paths=None
                 log.info("peer authenticated: %s via relay", peer)
                 if direct and channel.tls.selected_alpn_protocol() == direct.METHOD:
                     await prefer_direct(
-                        channel, store, home, peer, paths, direct, resume, rpc_client
+                        channel, store, home, peer, paths, direct, resume, rpc_client, control
                     )
                 else:
                     if direct:
                         # A verified peer has disabled direct mode or downgraded.
                         resume.forget(store, peer)
-                    await exchange(channel, store, peer, rpc_client=rpc_client)
+                    await exchange(channel, store, peer, rpc_client=rpc_client, control=control)
         except ConnectionClosedOK:
             log.debug("peer %s closed the connection", peer)
         except (

@@ -169,6 +169,9 @@ def test_node_round_trip(tmp_path, monkeypatch):
         store.attachments.bind_outgoing("west/bot", "east/agent", [attachment], "att-event")
         for pair in examples["exchanges"]:
             packet = pair["request"]
+            if packet["method"] == rpc.NODE_STATUS:
+                Contract("node").exchange(packet, pair["response"])
+                continue
             if packet["method"] == rpc.ATTACHMENT_READ:
                 assert accept_attachment(store, "east", packet) == pair["response"]
                 Contract("node").request(packet)

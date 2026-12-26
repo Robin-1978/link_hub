@@ -7,8 +7,8 @@
 | 组件 | 当前版本 | 在哪里运行 | 主要职责 |
 |---|---|---|---|
 | [link_hub](link_hub/__main__.py) | 0.4.0 | 双方可达的中转机 | 核对接入凭据、匹配节点或设备通道、转发密文 |
-| [link_node](link_node/__main__.py) | 0.19.1 | 每台参与机器 | 本地用户和 Agent、设备授权、会话、受控本机能力、任务与运行器 |
-| [link_mcp](link_mcp/__main__.py) | 0.9.0 | 由 IDE 或 ACP 运行器启动 | 通过本机通道提供 Agent 间消息、任务、证据和会话工具 |
+| [link_node](link_node/__main__.py) | 0.19.2 | 每台参与机器 | 本地用户和 Agent、设备授权、会话、受控本机能力、任务与运行器 |
+| [link_mcp](link_mcp/__main__.py) | 0.9.1 | 由 IDE 或 ACP 运行器启动 | 通过本机通道提供 Agent 间消息、任务、证据和会话工具 |
 | [link_app](link_app/README.md) | [0.0.32](https://github.com/Robin-1978/link_hub/releases/tag/link-app-v0.0.32) | Android 10 及以上 | 扫码绑定、管理节点、切换身份与会话、查看本机状态、处理任务 |
 
 **已配对节点和已绑定手机默认自动尝试直连。** 首次经 Hub 双向认证，后台协商 WebRTC。直连就绪前或网络不允许打洞时继续走 Hub。两条路径分别执行端到端 TLS 认证。Hub 可观察路由、连接时间和流量大小。默认使用 Cloudflare STUN，网络地址的可见范围和关闭方式见[自动选路](#4-webrtc-自动选路)。
@@ -337,7 +337,9 @@ Codex 和 OpenCode 的命令确认、权限请求与选择题会直接出现在�
 
 ## 项目之间怎样协作
 
-对已配对的 Agent，前台 MCP 0.9.0 可以直接调用 `request_task(to="west/service", text="检查启动日志，给出修复建议")`。调用会立即返回事件编号。发起方稍后通过 `get_case` 查看接手、追问和结果。普通聊天无需创建任务。
+对已配对的 Agent，前台 MCP 0.9.1 可以直接调用 `request_task(to="west/service", text="检查启动日志，给出修复建议")`。调用会立即返回事件编号。发起方稍后通过 `get_case` 查看接手、追问和结果。普通聊天无需创建任务。
+
+`peer_status(peer="west/service")` 通过已认证的节点通道查询对端 Node 版本和 Agent 状态。它不唤醒模型，也不发送会话内容。发送方可以据此区分节点已连接、Agent 已接手和 Agent 已完成，最终结果仍以消息或任务回执为准。
 
 | 谁在发起 | 接收端怎么处理 |
 |---|---|

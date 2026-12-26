@@ -14,6 +14,7 @@ NODE_PROFILE = 'linkhub.case.v1'
 HELLO_VERSION = '1.0'
 DIRECT_ALPN = 'link.direct.v1'
 RESUME_ALPN = 'link.resume.v1'
+NODE_STATUS = 'NodeStatus'
 ATTACHMENT_READ = 'attachment.read'
 SEND_MESSAGE = 'SendMessage'
 INVALID_EVENT = {'code': -32602, 'message': 'invalid or unauthorized event'}

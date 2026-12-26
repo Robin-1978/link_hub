@@ -17,6 +17,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
+from . import _protocol as rpc
 from . import owner_cli
 from .adapters import ACP_COMMANDS, adapter_command
 from .config import Config, Hub, Runner, initialize
@@ -29,6 +30,9 @@ from .project_requests import Requests
 from .runners import invoke, worker
 from .store import Store
 from .transport import link
+
+
+NODE_VERSION = "0.19.2"
 
 
 class Node:
@@ -68,6 +72,14 @@ class Node:
             if method == "download_attachment":
                 return await self.turns[token].download_attachment(params)
             return self.turns[token].call(method, params)
+        if method == "peer_status":
+            name = next(
+                (n for n, a in self.cfg.agents.items() if hmac.compare_digest(token, a.token)),
+                None,
+            )
+            if not name or self.cfg.agents[name].human:
+                raise ValueError("unauthorized")
+            return await self.peer_status(name, params)
         if method == "download_attachment":
             name = next(
                 (n for n, a in self.cfg.agents.items() if hmac.compare_digest(token, a.token)),
@@ -77,6 +89,56 @@ class Node:
                 raise ValueError("unauthorized")
             return await self.read_attachment(f"{self.cfg.nodeId}/{name}", **params)
         return self.call(token, method, params)
+
+    def node_status(self, agent=None):
+        active = {
+            row["owner"].split("/", 1)[1]
+            for row in self.store.db.execute(
+                "SELECT owner FROM events WHERE chat='running'"
+            ).fetchall()
+        }
+        active.update(
+            row["owner"].split("/", 1)[1]
+            for row in self.store.db.execute(
+                "SELECT owner FROM tasks WHERE status='running'"
+            ).fetchall()
+        )
+        names = [agent] if agent else list(self.cfg.agents)
+        if any(name not in self.cfg.agents for name in names):
+            raise ValueError("unknown agent")
+        return {
+            "nodeId": self.cfg.nodeId,
+            "version": NODE_VERSION,
+            "healthy": True,
+            "agents": {
+                name: {
+                    "runner": self.cfg.agents[name].runner.kind
+                    if self.cfg.agents[name].runner
+                    else None,
+                    "state": "running" if name in active else "idle",
+                }
+                for name in names
+            },
+        }
+
+    async def handle_peer_rpc(self, peer, method, params):
+        if method != rpc.NODE_STATUS or not isinstance(params, dict):
+            raise ValueError("unsupported peer control method")
+        return self.node_status(params.get("agent"))
+
+    async def peer_status(self, name, params):
+        if not isinstance(params, dict) or not isinstance(params.get("peer"), str):
+            raise ValueError("peer is required")
+        address = params["peer"]
+        if address not in self.cfg.agents[name].contacts:
+            raise ValueError("unknown contact")
+        remote, target = address.split("/", 1)
+        if remote == self.cfg.nodeId:
+            return self.node_status(target)
+        client = self.peer_calls.get(remote)
+        if client is None:
+            raise ValueError("peer offline")
+        return await client.call(rpc.NODE_STATUS, {"agent": target})
 
     async def read_attachment(self, owner, id, offset=0, limit=49152):
         row = self.store.attachments.row(owner, id)
@@ -204,7 +266,15 @@ class Node:
                 task.cancel()
         for peer in peers - self.links.keys():
             self.links[peer] = asyncio.create_task(
-                link(self.store, self.home, peer, self.online, self.paths, self.peer_calls)
+                link(
+                    self.store,
+                    self.home,
+                    peer,
+                    self.online,
+                    self.paths,
+                    self.peer_calls,
+                    self.handle_peer_rpc,
+                )
             )
 
     async def run(self, web_port=None):
