@@ -14,7 +14,9 @@ import android.provider.Settings;
 import androidx.core.content.FileProvider;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.InputStream;
 import java.io.OutputStream;
+import java.security.MessageDigest;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
@@ -24,6 +26,23 @@ import io.flutter.plugin.common.MethodChannel;
 
 public class MainActivity extends FlutterActivity {
     private static final String CHANNEL = "dev.linkhub.link_app/updates";
+
+    private static boolean matchesSha256(ContentResolver resolver, Uri uri, String expected)
+        throws Exception {
+        if (expected == null || expected.isEmpty()) return true;
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        try (InputStream in = resolver.openInputStream(uri)) {
+            if (in == null) return false;
+            byte[] buffer = new byte[64 * 1024];
+            int count;
+            while ((count = in.read(buffer)) != -1) digest.update(buffer, 0, count);
+        }
+        StringBuilder actual = new StringBuilder();
+        for (byte value : digest.digest()) {
+            actual.append(String.format("%02x", value & 0xff));
+        }
+        return actual.toString().equalsIgnoreCase(expected);
+    }
 
     @Override
     public void configureFlutterEngine(FlutterEngine engine) {
@@ -106,6 +125,7 @@ public class MainActivity extends FlutterActivity {
                     String id = call.argument("id");
                     String name = call.argument("name");
                     String mime = call.argument("mime");
+                    String sha256 = call.argument("sha256");
                     if (source == null || name == null) {
                         result.error("files", "Attachment path is missing", null);
                         return;
@@ -149,8 +169,13 @@ public class MainActivity extends FlutterActivity {
                             collection, projection, byId,
                             new String[] {"link-" + id, relativePath}, null)) {
                             if (cursor != null && cursor.moveToFirst()) {
-                                result.success("下载/Link/" + safeName);
-                                return;
+                                long rowId = cursor.getLong(0);
+                                Uri existing = Uri.withAppendedPath(collection,
+                                    Long.toString(rowId));
+                                if (matchesSha256(resolver, existing, sha256)) {
+                                    result.success("下载/Link/" + safeName);
+                                    return;
+                                }
                             }
                         }
                     }
@@ -159,8 +184,13 @@ public class MainActivity extends FlutterActivity {
                     try (android.database.Cursor cursor = resolver.query(
                         collection, projection, selection, selectionArgs, null)) {
                         if (cursor != null && cursor.moveToFirst()) {
-                            result.success("下载/Link/" + safeName);
-                            return;
+                            long rowId = cursor.getLong(0);
+                            Uri existing = Uri.withAppendedPath(collection,
+                                Long.toString(rowId));
+                            if (matchesSha256(resolver, existing, sha256)) {
+                                result.success("下载/Link/" + safeName);
+                                return;
+                            }
                         }
                     }
                     Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);

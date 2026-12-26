@@ -781,6 +781,7 @@ class NodeSession extends ChangeNotifier {
           'id': id,
           'name': name,
           'mime': attachment['mime'] as String? ?? 'application/octet-stream',
+          'sha256': attachment['sha256'],
         });
         if (location == null || location.isEmpty) {
           throw const LinkError('无法确认系统下载目录中的附件');
@@ -823,6 +824,7 @@ class NodeSession extends ChangeNotifier {
           'id': id,
           'name': name,
           'mime': attachment['mime'] as String? ?? 'application/octet-stream',
+          'sha256': attachment['sha256'],
         });
         if (location == null || location.isEmpty) {
           throw const LinkError('无法保存到系统下载目录，请稍后重试');
