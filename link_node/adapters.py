@@ -1,17 +1,55 @@
-"""ACP stdio commands and shared ACP v1 session handling for all supported agents."""
+"""Generic ACP transport plus the local adapter registry.
 
+Codex and OpenCode also have provider-specific project projections in
+``codex_adapter.py`` and ``opencode_adapter.py``. Those files handle native
+session listings, queues and diffs. This module stays provider-neutral and
+only knows how to launch and speak ACP.
+"""
+
+from dataclasses import dataclass
 import json
 
-ACP_COMMANDS = {
-    "codex": ("codex-acp",),
-    "claude": ("claude-agent-acp",),
-    "cursor": ("cursor-agent", "acp"),
-    "opencode": ("opencode", "acp"),
+
+@dataclass(frozen=True)
+class AdapterSpec:
+    """A launch recipe and metadata for one local Agent runtime."""
+
+    name: str
+    label: str
+    command: tuple[str, ...]
+    protocol: str = "acp"
+    project_provider: str | None = None
+
+
+ADAPTER_REGISTRY = {
+    "codex": AdapterSpec(
+        "codex", "Codex", ("codex-acp",), project_provider="codex"
+    ),
+    "opencode": AdapterSpec(
+        "opencode", "OpenCode", ("opencode", "acp"), project_provider="opencode"
+    ),
+    "claude": AdapterSpec("claude", "Claude Code", ("claude-agent-acp",)),
+    "pi": AdapterSpec("pi", "Pi", ("pi-acp",)),
+    "cursor": AdapterSpec("cursor", "Cursor Agent", ("cursor-agent", "acp")),
+    "grok-build": AdapterSpec(
+        "grok-build", "Grok Build", ("grok", "agent", "stdio")
+    ),
 }
+
+# Keep a simple command view for configuration validation and CLI choices.
+# AdapterSpec is the source of truth for all new code.
+ACP_COMMANDS = {name: spec.command for name, spec in ADAPTER_REGISTRY.items()}
+
+
+def adapter_spec(adapter):
+    try:
+        return ADAPTER_REGISTRY[adapter]
+    except KeyError as exc:
+        raise ValueError(f"unknown ACP adapter: {adapter}") from exc
 
 
 def adapter_command(adapter, executable=None):
-    command = list(ACP_COMMANDS[adapter])
+    command = list(adapter_spec(adapter).command)
     if executable:
         command[0] = executable
     return command

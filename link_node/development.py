@@ -4,6 +4,7 @@ import os
 import shutil
 from pathlib import Path
 
+from .adapters import adapter_spec
 from .events import new_id
 from .projects import _device
 
@@ -17,7 +18,7 @@ def provider(agent):
     if runner.kind != "acp":
         return None
     if runner.adapter:
-        return runner.adapter if runner.adapter in ("codex", "opencode") else None
+        return adapter_spec(runner.adapter).project_provider
     return {"codex-acp": "codex", "opencode": "opencode", "opencode-cli": "opencode"}.get(
         Path(runner.argv[0]).stem.lower()
     )

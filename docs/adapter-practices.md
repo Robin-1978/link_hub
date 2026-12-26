@@ -6,6 +6,8 @@
 
 本文区分协议规定、厂商实现和本机实测。下文的开发优先级是 Link Hub 的工程选择，厂商声明支持的功能仍要按部署版本验收。
 
+当前 Node 的实现细节见[本地 Agent Adapter Registry](adapter-registry.md)。其中 `adapters.py` 是通用 ACP 通道，Codex 和 OpenCode 的原生项目列表、队列、模型和 Diff 仍由各自的项目适配器处理。
+
 ## 哪个接口解决哪个问题
 
 | 调用方向 | 当前规范及其边界 | Link Hub 的选择 |

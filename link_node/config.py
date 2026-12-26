@@ -14,7 +14,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from pydantic import Field, model_validator
 
 from ._protocol import NAME, Address, Name, Skill
-from .adapters import ACP_COMMANDS, adapter_command
+from .adapters import ADAPTER_REGISTRY, adapter_command
 from .local import create_home, save
 from .model import Model
 
@@ -53,7 +53,11 @@ class Runner(Model):
     @model_validator(mode="after")
     def check_mcp(self):
         if self.adapter is not None:
-            if self.kind != "acp" or self.adapter not in ACP_COMMANDS or self.argv is not None:
+            if (
+                self.kind != "acp"
+                or self.adapter not in ADAPTER_REGISTRY
+                or self.argv is not None
+            ):
                 raise ValueError("use a known ACP adapter or an explicit argv")
         elif not self.argv or self.executable is not None:
             raise ValueError("runner needs argv or an ACP adapter")

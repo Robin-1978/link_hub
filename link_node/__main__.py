@@ -19,7 +19,7 @@ from pydantic import ValidationError
 
 from . import _protocol as rpc
 from . import owner_cli
-from .adapters import ACP_COMMANDS, adapter_command
+from .adapters import ADAPTER_REGISTRY, adapter_command
 from .config import Config, Hub, Runner, initialize
 from .capabilities import system_snapshot
 from .devices import Devices
@@ -378,7 +378,7 @@ def main():
     parser = argparse.ArgumentParser(description="Local Link Hub node")
     commands = parser.add_subparsers(required=True, dest="operation")
     probe = commands.add_parser("probe-acp", help="check ACP initialization without a prompt")
-    probe.add_argument("client", choices=ACP_COMMANDS)
+    probe.add_argument("client", choices=ADAPTER_REGISTRY)
     probe.add_argument("--executable", help="override the local adapter executable")
     init = commands.add_parser("init", help="create a private directory and a new node certificate")
     init.add_argument("home", type=Path)

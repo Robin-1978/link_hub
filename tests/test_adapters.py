@@ -1,4 +1,4 @@
-"""Vendor-specific configuration and ACP launch contracts use the same four names."""
+"""Vendor-specific configuration and ACP launch contracts share one registry."""
 
 import json
 import sys
@@ -12,7 +12,7 @@ from examples.demo import call
 from link_mcp.adapters import CLIENTS, client_config
 from link_mcp.agent_contract import AGENT_INSTRUCTIONS
 from link_node.__main__ import Node, probe_acp
-from link_node.adapters import ACP_COMMANDS
+from link_node.adapters import ACP_COMMANDS, ADAPTER_REGISTRY
 from link_node.config import Runner, initialize
 from link_node.contacts import connect_local
 from link_node.local import local_server
@@ -91,14 +91,24 @@ async def test_opencode_projects_share_only_the_selected_identity(tmp_path):
         ("claude", ["claude-agent-acp"]),
         ("cursor", ["cursor-agent", "acp"]),
         ("opencode", ["opencode", "acp"]),
+        ("pi", ["pi-acp"]),
+        ("grok-build", ["grok", "agent", "stdio"]),
     ],
 )
 def test_acp_presets(client, command):
-    assert set(CLIENTS) == set(ACP_COMMANDS)
+    assert set(CLIENTS) <= set(ACP_COMMANDS)
+    assert set(ADAPTER_REGISTRY) == set(ACP_COMMANDS)
     runner = Runner(kind="acp", adapter=client, auto=["check"])
     assert runner.command() == command
     runner.executable = "/opt/custom"
     assert runner.command() == ["/opt/custom", *command[1:]]
+
+
+def test_registry_keeps_native_project_adapters_separate_from_generic_acp():
+    assert ADAPTER_REGISTRY["codex"].project_provider == "codex"
+    assert ADAPTER_REGISTRY["opencode"].project_provider == "opencode"
+    assert ADAPTER_REGISTRY["claude"].project_provider is None
+    assert ADAPTER_REGISTRY["pi"].protocol == "acp"
 
 
 def test_bad_acp_configuration_fails_locally():

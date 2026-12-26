@@ -1023,8 +1023,8 @@ class _DevelopmentState extends State<DevelopmentPage>
                                   ? null
                                   : interrupt,
                               style: IconButton.styleFrom(
-                                foregroundColor: scheme.primary,
-                                backgroundColor: scheme.primaryContainer,
+                                foregroundColor: scheme.onSurfaceVariant,
+                                backgroundColor: scheme.surfaceContainerHighest,
                                 side: BorderSide(color: scheme.outlineVariant),
                               ),
                               icon: interrupting
