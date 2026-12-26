@@ -339,7 +339,7 @@ Codex 和 OpenCode 的命令确认、权限请求与选择题会直接出现在�
 
 对已配对的 Agent，前台 MCP 0.9.1 可以直接调用 `request_task(to="west/service", text="检查启动日志，给出修复建议")`。调用会立即返回事件编号。发起方稍后通过 `get_case` 查看接手、追问和结果。普通聊天无需创建任务。
 
-`peer_status(peer="west/service")` 通过已认证的节点通道查询对端 Node 版本和 Agent 状态。它不唤醒模型，也不发送会话内容。发送方可以据此区分节点已连接、Agent 已接手和 Agent 已完成，最终结果仍以消息或任务回执为准。
+`peer_status(peer="west/service")` 通过已认证的节点通道查询对端 Node 版本和 Agent 状态。它不唤醒模型，也不发送会话内容。结合消息投递状态、Node 的 `started` 回执和最终消息，发送方可以区分节点已收到、Agent 已接手和 Agent 已完成，最终结果仍以消息或任务回执为准。
 
 | 谁在发起 | 接收端怎么处理 |
 |---|---|
