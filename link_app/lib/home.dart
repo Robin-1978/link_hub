@@ -10,7 +10,6 @@ import 'brand.dart';
 import 'cache.dart';
 import 'inbox.dart';
 import 'conversation.dart';
-import 'chats.dart';
 import 'development.dart';
 import 'project_prompt.dart';
 import 'identity.dart';
@@ -29,7 +28,7 @@ class Home extends StatefulWidget {
 class _HomeState extends State<Home> with WidgetsBindingObserver {
   final workspace = Workspace();
   int tab = 0;
-  static const titles = ['工作台', '消息', '节点'];
+  static const titles = ['工作台', '节点'];
 
   @override
   void initState() {
@@ -57,7 +56,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       context,
     ).push<bool>(MaterialPageRoute(builder: (_) => BindingPage(workspace)));
     if (!mounted || ok == null) return;
-    setState(() => tab = ok ? 0 : 2);
+    setState(() => tab = ok ? 0 : 1);
     if (ok) notice(context, '绑定成功');
   }
 
@@ -176,7 +175,6 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       final empty = sessions.isEmpty;
       final inbox = empty ? null : Inbox(sessions);
       final workCount = inbox?.pending ?? 0;
-      final chatCount = inbox?.unread.length ?? 0;
       return Scaffold(
         appBar: AppBar(
           title: Row(
@@ -233,8 +231,6 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                         ),
                       ] else if (tab == 0)
                         ..._desk(sessions, inbox)
-                      else if (tab == 1)
-                        ..._chats(sessions)
                       else ...[
                         for (final s in sessions) _NodeCard(s, () => forget(s)),
                         Card(
@@ -282,17 +278,6 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                     icon: _NavIcon(Icons.dashboard_outlined, workCount),
                     selectedIcon: _NavIcon(Icons.dashboard, workCount),
                     label: '工作台',
-                  ),
-                  NavigationDestination(
-                    icon: _NavIcon(
-                      Icons.chat_bubble_outline_rounded,
-                      chatCount,
-                    ),
-                    selectedIcon: _NavIcon(
-                      Icons.chat_bubble_rounded,
-                      chatCount,
-                    ),
-                    label: '消息',
                   ),
                   const NavigationDestination(
                     icon: Icon(Icons.dns_outlined),
@@ -388,10 +373,6 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         ),
     ];
   }
-
-  List<Widget> _chats(List<NodeSession> sessions) => [
-    for (final s in sessions) ...[ChatHeader(s), ...recentChats(s)],
-  ];
 }
 
 class _DeskSummary extends StatelessWidget {
