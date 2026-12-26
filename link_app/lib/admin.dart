@@ -276,19 +276,34 @@ class _AdminPageState extends State<AdminPage> {
         .where((p) => p['address'] == node.device.endpoint.address)
         .firstOrNull;
     final enabled = contact?['autoReply'];
-    if (identity == null || enabled is! bool) return [];
+    if (identity == null) return [];
+    if (contact == null || enabled is! bool) {
+      return [
+        const Section('自动回复'),
+        Card(
+          child: ListTile(
+            title: const Text('手机消息自动回复'),
+            subtitle: Text('${agentName(identity['name'])} 尚未建立手机联系人关系'),
+          ),
+        ),
+      ];
+    }
     return [
       const Section('自动回复'),
       Card(
         child: SwitchListTile(
-          title: Text(agentName(identity['name'])),
-          subtitle: Text(enabled ? '收到我的消息后自动回复' : '只接收我的消息'),
+          title: const Text('手机消息自动回复'),
+          subtitle: Text(
+            enabled
+                ? '发给 ${agentName(identity['name'])} 的消息会自动回复'
+                : '发给 ${agentName(identity['name'])} 的消息只进入收件箱',
+          ),
           value: enabled,
           onChanged: !ready
               ? null
               : (value) => perform('contact', {
                   'name': identity['name'],
-                  'address': contact!['address'],
+                  'address': contact['address'],
                   'allowed': contact['allowedIncomingTasks'],
                   'autoReply': value,
                 }),
@@ -300,6 +315,24 @@ class _AdminPageState extends State<AdminPage> {
       ),
     ];
   }
+
+  Widget agentScope() => Card(
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('当前 Agent', style: TextStyle(fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          IdentitySwitch(
+            identities: agents,
+            value: activeAgent,
+            onChanged: (value) => setState(() => selectedAgent = value),
+          ),
+        ],
+      ),
+    ),
+  );
 
   Future<void> editContact(String identity, Json peer) async {
     selectedAgent = identity;
@@ -477,6 +510,7 @@ class _AdminPageState extends State<AdminPage> {
                           ),
                   ),
                 ),
+                agentScope(),
                 ...replies(),
                 Wrap(
                   spacing: 8,
@@ -497,18 +531,13 @@ class _AdminPageState extends State<AdminPage> {
                 ),
                 Card(
                   child: ExpansionTile(
-                    title: const Text('管理联系人'),
+                    title: const Text('联系人'),
                     subtitle: Text(
                       activeAgent == null ? '请先添加 Agent' : '管理所选 Agent',
                     ),
                     initiallyExpanded: true,
                     childrenPadding: const EdgeInsets.fromLTRB(10, 2, 10, 10),
                     children: [
-                      IdentitySwitch(
-                        identities: agents,
-                        value: activeAgent,
-                        onChanged: (value) => setState(() => selectedAgent = value),
-                      ),
                       const Section('Agent 联系人'),
                       ...contactCards(),
                       if (others.isNotEmpty)

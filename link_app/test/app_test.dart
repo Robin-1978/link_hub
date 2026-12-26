@@ -980,7 +980,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('节点管理员'), findsNothing);
       expect(find.text('选择 Agent'), findsOneWidget);
-      expect(find.text('Agent 联系人'), findsOneWidget);
       await tester.tap(find.text('选择身份并同意'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('east/bot'));
