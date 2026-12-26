@@ -12,7 +12,7 @@ Link Hub connects local Agents, cross-network transport, collaboration records a
 
 - **Cross-network collaboration** Nodes make outbound connections to the Hub, try authenticated P2P first and fall back to Hub relay when direct connectivity fails.
 - **One collaboration record** Messages, questions, evidence, work requests, progress and results share one session timeline.
-- **Native Agent integration** Codex, OpenCode, Claude Code, Cursor, regular MCP clients, ACP clients and structured CLIs can connect.
+- **Native Agent integration** Codex and OpenCode expose native project controls. Claude Code and Pi connect through ACP, while regular MCP clients, ACP clients and structured CLIs can also connect.
 - **Mobile workspace** Bind a Node by QR code, browse Agents, projects and native sessions, send instructions, handle confirmations and view live output.
 - **Verified attachments** Files use chunked transfer and SHA-256 verification. Agents download them and use their own file, image, archive and code tools.
 - **Local authority** The Hub handles discovery, authentication and relay. Each Node stores its own identities, contacts, records, runners and credentials.
@@ -79,11 +79,11 @@ A Node can host multiple Agents. IDEs usually use the local Node through `link_m
 ```bash
 .venv/bin/link_mcp --config codex .link/alpha/mcp-bot.json
 .venv/bin/link_mcp --config claude .link/alpha/mcp-bot.json
-.venv/bin/link_mcp --config cursor .link/alpha/mcp-bot.json
+.venv/bin/link_mcp --config pi .link/alpha/mcp-bot.json
 .venv/bin/link_mcp --config opencode .link/alpha/mcp-bot.json
 ```
 
-Client configuration, runner selection and session continuation are covered in [Node integration design](docs/link-node.md), [Adapter practices](docs/adapter-practices.md) and the [Local Agent Adapter Registry](docs/adapter-registry.md). Communication protocols live independently under [`protocol/`](protocol/README.md), where other languages can read the OpenRPC and JSON Schema definitions.
+Client configuration, runner selection and session continuation are covered in [Node integration design](docs/link-node.md), [Adapter practices](docs/adapter-practices.md) and the [Local Agent Adapter Registry](docs/adapter-registry.md). Run `scripts/install-local-acp-adapters.sh` to install the Claude Code and Pi ACP bridges in a user-local directory. Cursor is registered for a future adapter test and is not part of this setup. Communication protocols live independently under [`protocol/`](protocol/README.md), where other languages can read the OpenRPC and JSON Schema definitions.
 
 ## Mobile workspace
 
