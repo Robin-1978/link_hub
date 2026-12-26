@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import 'conversation.dart';
 import 'development.dart';
 import 'identity.dart';
 import 'project_picker.dart';
@@ -41,7 +40,7 @@ class _AgentUpgradeHint extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Text(
-    '请将 $label 的 Node 升级到 0.14.0，再打开开发项目',
+    '$label 需要升级 Node 才能打开工作区',
     style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
   );
 }
@@ -59,26 +58,24 @@ class _AgentCard extends StatefulWidget {
 class _AgentCardState extends State<_AgentCard> {
   bool opening = false;
   NodeSession get node => widget.node;
-  String get address => '${node.label}/${widget.name}';
-
-  Future<void> chat() async {
+  Future<void> develop() async {
     if (opening) return;
     setState(() => opening = true);
     try {
-      if (!node.personal) await node.selectIdentity(node.device.endpoint.owner);
-      if (!mounted || !node.personal) return;
-      if (!node.conversations.contains(address)) {
-        if (!node.canSend) return notice(context, '节点离线，暂时无法联系');
-        await node.manage('local', {
-          'name': node.device.endpoint.owner,
-          'other': widget.name,
-        });
+      if (!node.canSend) {
+        notice(context, '节点离线，暂时无法打开工作区');
+        return;
       }
-      if (!mounted) return;
-      if (!node.personal || !node.conversations.contains(address)) {
-        return notice(context, '正在同步联系人，请稍后再试');
+      final source = widget.source;
+      if (source == null) {
+        notice(context, '在 ${node.label} 本机管理页打开「绑定 App」，为这台手机选择「开放开发项目」');
+        return;
       }
-      openConversation(context, node, address);
+      if (mounted) {
+        await Navigator.of(
+          context,
+        ).push(MaterialPageRoute(builder: (_) => ProjectPicker(node, source)));
+      }
     } catch (e) {
       if (mounted) notice(context, e);
     } finally {
@@ -93,20 +90,19 @@ class _AgentCardState extends State<_AgentCard> {
     final source = widget.source;
     final String? provider = source?['provider'] ?? widget.agent['provider'];
     final isOpenCode = (provider ?? widget.name) == 'opencode';
-    final hasChat =
-        !opening &&
-        (node.canSend ||
-            (node.personal && node.conversations.contains(address)));
-    final direct = (widget.agent['peers'] as List?)
-        ?.where((p) => p['address'] == node.device.endpoint.address)
-        .firstOrNull;
-    final detail = !node.online
+    final canDevelop = !opening && node.canSend && provider != null;
+    final linkLabel = node.connecting
+        ? '连接中'
+        : !node.online
         ? '离线'
-        : direct?['autoReply'] == false
-        ? '自动回复已关'
-        : widget.agent['automatic'] == false
-        ? '仅收信'
-        : '在线';
+        : '${node.connectionPath}${node.writable ? '' : ' · 只读'}';
+    final linkColor = node.connecting
+        ? amber
+        : !node.online
+        ? scheme.outline
+        : node.connectionPath == 'P2P 直连'
+        ? teal
+        : scheme.primary;
     return Card(
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -143,57 +139,19 @@ class _AgentCardState extends State<_AgentCard> {
                 node.label,
                 if (provider != null && provider != widget.name)
                   agentName(provider),
-                detail,
               ].join(' · '),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
-            onTap: hasChat ? chat : null,
-            trailing: FilledButton.tonal(
-              onPressed: hasChat ? chat : null,
-              style: FilledButton.styleFrom(
-                backgroundColor: scheme.primaryContainer,
-                foregroundColor: scheme.onPrimaryContainer,
-                minimumSize: const Size(68, 42),
+            onTap: canDevelop ? develop : null,
+            trailing: Tooltip(
+              message: linkLabel,
+              child: Semantics(
+                label: linkLabel,
+                child: Icon(Icons.circle, size: 11, color: linkColor),
               ),
-              child: const Text('聊天'),
             ),
           ),
-          if (provider != null) ...[
-            const Divider(indent: 16, endIndent: 16, height: 1),
-            ListTile(
-              leading: const Icon(Icons.folder_open_rounded, color: teal),
-              title: const Text(
-                '继续开发',
-                style: TextStyle(color: teal, fontWeight: FontWeight.w600),
-              ),
-              subtitle: source == null
-                  ? const Text('在电脑的「绑定 App」中开放开发项目')
-                  : null,
-              trailing: Icon(
-                source == null
-                    ? Icons.lock_outline_rounded
-                    : Icons.chevron_right_rounded,
-                color: scheme.onSurfaceVariant,
-              ),
-              onTap: !node.canSend
-                  ? null
-                  : () {
-                      if (source == null) {
-                        notice(
-                          context,
-                          '在 ${node.label} 本机管理页打开「绑定 App」，为这台手机选择「开放开发项目」',
-                        );
-                        return;
-                      }
-                      Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => ProjectPicker(node, source),
-                        ),
-                      );
-                    },
-            ),
-          ],
         ],
       ),
     );

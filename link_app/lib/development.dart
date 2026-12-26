@@ -853,7 +853,7 @@ class _DevelopmentState extends State<DevelopmentPage>
         : switch (state) {
             'idle' => '可以继续',
             'waiting' => prompt == null ? '等待中' : '等你确认',
-            'running' => '正在开发',
+            'running' => '进行中',
             'failed' => '上一轮未完成',
             'offline' => '$agent 未就绪',
             _ => '正在连接',
@@ -1089,7 +1089,7 @@ class _DevelopmentState extends State<DevelopmentPage>
                             child: SingleChildScrollView(
                               child: Hint(
                                 Icons.terminal_rounded,
-                                '继续开发',
+                                '开始工作',
                                 state == 'offline'
                                     ? reason
                                     : '描述下一步要做的事，$agent 会在这台电脑的原会话中继续。这里显示分享后的进度。',

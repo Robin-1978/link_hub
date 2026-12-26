@@ -334,10 +334,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           onTap: () => setState(() => tab = 1),
         ),
       if (sessions.any((s) => !s.online))
-        const StatusBanner(
-          '离线节点仅显示上次同步的消息。重新连接后会自动增量同步。',
-          icon: Icons.cloud_off_outlined,
-        ),
+        const StatusBanner('有节点离线，当前显示最近同步内容。', icon: Icons.cloud_off_outlined),
       if (inbox.attention.isNotEmpty || inbox.unread.isNotEmpty)
         Row(
           children: [
@@ -388,120 +385,43 @@ class _DeskSummary extends StatelessWidget {
   Widget build(BuildContext context) {
     final ready = online > 0;
     final scheme = Theme.of(context).colorScheme;
-    final dark = Theme.of(context).brightness == Brightness.dark;
     return Card(
-      clipBehavior: Clip.antiAlias,
-      child: Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: ready
-                ? (dark
-                      ? const [Color(0xff173c37), Color(0xff1b2c2f)]
-                      : const [Color(0xffe4f7f0), Color(0xfff7fbfa)])
-                : (dark
-                      ? const [Color(0xff3a2a18), Color(0xff2a2020)]
-                      : const [Color(0xfffff4e7), Color(0xfffffbf6)]),
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-        ),
-        padding: const EdgeInsets.fromLTRB(18, 17, 18, 15),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+        child: Row(
           children: [
-            Row(
-              children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: ready
-                        ? scheme.primary.withValues(alpha: .16)
-                        : scheme.tertiary.withValues(alpha: .16),
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Icon(
-                    ready ? Icons.bolt_rounded : Icons.cloud_off_outlined,
-                    color: ready ? scheme.primary : scheme.tertiary,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        ready ? '工作台已就绪' : '等待节点连接',
-                        style: const TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        ready ? '消息和开发进度会自动同步到这里' : '连接后会自动恢复会话和开发进度',
-                        style: TextStyle(
-                          color: scheme.onSurfaceVariant,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                StatusPill(
-                  ready ? '在线' : '离线',
-                  color: ready ? teal : amber,
-                  icon: ready ? Icons.circle : Icons.cloud_off_outlined,
-                ),
-              ],
+            Icon(
+              ready ? Icons.bolt_rounded : Icons.cloud_off_outlined,
+              size: 22,
+              color: ready ? scheme.primary : scheme.tertiary,
             ),
-            const SizedBox(height: 15),
-            Wrap(
-              spacing: 18,
-              runSpacing: 8,
-              children: [
-                _SummaryMetric(Icons.dns_outlined, '$online/$nodes 个节点在线'),
-                _SummaryMetric(Icons.smart_toy_outlined, '$agents 个 Agent'),
-                if (attention > 0)
-                  _SummaryMetric(
-                    Icons.notifications_active_outlined,
-                    '$attention 项待处理',
-                    color: amber,
-                  )
-                else
-                  const _SummaryMetric(Icons.done_all_rounded, '没有待处理项'),
-              ],
+            const SizedBox(width: 9),
+            Expanded(
+              child: Text(
+                '${ready ? "在线" : "离线"} · $online/$nodes 节点 · $agents Agent',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
             ),
+            if (attention > 0)
+              StatusPill(
+                '$attention 待处理',
+                color: amber,
+                icon: Icons.notifications_active_outlined,
+              )
+            else
+              Icon(
+                Icons.done_all_rounded,
+                size: 19,
+                color: scheme.onSurfaceVariant,
+              ),
           ],
         ),
       ),
-    );
-  }
-}
-
-class _SummaryMetric extends StatelessWidget {
-  const _SummaryMetric(this.icon, this.label, {this.color});
-  final IconData icon;
-  final String label;
-  final Color? color;
-
-  @override
-  Widget build(BuildContext context) {
-    final metricColor = color ?? Theme.of(context).colorScheme.onSurfaceVariant;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 16, color: metricColor),
-        const SizedBox(width: 5),
-        Text(
-          label,
-          style: TextStyle(
-            color: metricColor,
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      ],
     );
   }
 }

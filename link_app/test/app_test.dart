@@ -278,14 +278,16 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(Card), findsOneWidget);
       expect(find.text('project-a'), findsOneWidget);
-      expect(find.text('聊天'), findsOneWidget);
+      expect(find.byTooltip('Hub 中继'), findsOneWidget);
+      expect(find.text('在线'), findsNothing);
       expect(fake.methods, isNot(contains(Wire.developmentList)));
       Future<void> tap(String name) async {
         await tester.tap(find.text(name));
         await tester.pumpAndSettle();
       }
 
-      await tap('继续开发');
+      await tester.tap(find.text('project-a'));
+      await tester.pumpAndSettle();
       if (mode == 'folder') {
         await tap('打开其他目录');
         await tap('新建文件夹和会话');
@@ -483,7 +485,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(fake.methods, contains(Wire.syncSnapshot));
     expect(fake.methods, contains(Wire.developmentRead));
-    expect(find.text('正在开发'), findsOneWidget);
+    expect(find.text('进行中'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -519,7 +521,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('正在开发'), findsOneWidget);
+      expect(find.text('进行中'), findsOneWidget);
 
       fake.developmentMessages = [
         {'role': 'assistant', 'text': '新的 Codex 输出'},

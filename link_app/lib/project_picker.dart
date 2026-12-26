@@ -190,7 +190,7 @@ class _PickerState extends State<ProjectPicker> {
                 [
                   node.label,
                   agentName(widget.source['provider']),
-                  if (folders) '工作区' else if (sessions) '开发会话',
+                  if (folders) '工作区' else if (sessions) '会话',
                 ].join('  /  '),
                 style: TextStyle(
                   color: scheme.onSurfaceVariant,
@@ -198,7 +198,7 @@ class _PickerState extends State<ProjectPicker> {
                 ),
               ),
               if (!available)
-                const Text('节点已离线或开发访问已关闭')
+                const Text('节点已离线或工作区访问已关闭')
               else ...[
                 if (folders && directory != null && !failed)
                   Column(
@@ -310,7 +310,7 @@ class _PickerState extends State<ProjectPicker> {
                         folders
                             ? '没有子目录'
                             : sessions
-                            ? '还没有会话，发条指令开始开发'
+                            ? '还没有会话，发条指令开始工作'
                             : '尚未发现项目',
                         style: TextStyle(color: scheme.onSurfaceVariant),
                       ),
