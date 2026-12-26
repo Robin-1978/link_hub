@@ -51,7 +51,7 @@ class ChatHeader extends StatelessWidget {
               for (final p in contacts)
                 ListTile(
                   leading: _Avatar(p),
-                  title: Text(p),
+                  title: Text(peerLabel(p)),
                   subtitle: Text(_path(s, p)),
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: () => Navigator.pop(context, p),
@@ -119,7 +119,7 @@ class ChatHeader extends StatelessWidget {
                       const SizedBox(width: 7),
                       Flexible(
                         child: Text(
-                          s.personal ? s.label : s.address,
+                          s.personal ? s.label : peerLabel(s.address),
                           style: const TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w700,
@@ -336,7 +336,7 @@ class _PeerTile extends StatelessWidget {
                           children: [
                             Expanded(
                               child: Text(
-                                peer,
+                                peerLabel(peer),
                                 style: const TextStyle(
                                   fontSize: 16,
                                   fontWeight: FontWeight.w700,

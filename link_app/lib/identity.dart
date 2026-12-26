@@ -9,6 +9,15 @@ import 'wire.dart';
 
 typedef Json = Map<String, dynamic>;
 
+/// `owner` is an internal routing identity. Keep the protocol address intact
+/// while presenting it as the Node itself in user-facing contact lists.
+String peerLabel(String address) {
+  if (address.startsWith('#')) return address;
+  final parts = address.split('/');
+  if (parts.length == 2 && parts[1] == 'owner') return parts[0];
+  return address;
+}
+
 class LinkError implements Exception {
   final String message;
   final bool retry;

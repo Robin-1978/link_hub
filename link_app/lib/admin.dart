@@ -53,7 +53,7 @@ class IdentitySwitch extends StatelessWidget {
   Widget build(BuildContext context) => DropdownButtonFormField<String>(
     key: ValueKey(node.address),
     decoration: InputDecoration(
-      labelText: '当前操作身份',
+      labelText: '当前 Agent',
       helperText: node.awaitingReceipt ? '请先确认当前身份的发送结果' : null,
     ),
     isExpanded: true,
@@ -63,7 +63,9 @@ class IdentitySwitch extends StatelessWidget {
         DropdownMenuItem(
           value: identity['name'],
           child: Text(
-            '${identity["self"]} · ${identity["human"] ? "个人" : identity["runner"] ?? "MCP"}',
+            identity['human'] == true
+                ? '节点管理员'
+                : '${identity["self"]} · ${identity["runner"] ?? "MCP"}',
             overflow: TextOverflow.ellipsis,
           ),
         ),
@@ -151,7 +153,9 @@ class _AdminPageState extends State<AdminPage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                contact == null ? address : '${contact["address"]} → $address',
+                contact == null
+                    ? peerLabel(address)
+                    : '${peerLabel(contact["address"])} → ${peerLabel(address)}',
               ),
               if (autoReply != null)
                 StatefulBuilder(
@@ -211,7 +215,7 @@ class _AdminPageState extends State<AdminPage> {
           !await _confirm(
             context,
             '移除联系人？',
-            '将从 $address 移除 ${contact!["address"]}，保留历史记录。',
+            '将从 ${peerLabel(address)} 移除 ${peerLabel(contact!["address"])}，保留历史记录。',
           )) {
         return;
       }
@@ -295,6 +299,71 @@ class _AdminPageState extends State<AdminPage> {
           ];
   }
 
+  Future<void> editContact(String identity, Json peer) async {
+    if (node.actor != identity) {
+      try {
+        await node.selectIdentity(identity);
+      } catch (e) {
+        if (mounted) notice(context, e);
+        return;
+      }
+    }
+    if (mounted) await edit('contact', contact: peer);
+  }
+
+  List<Widget> contactCards() {
+    final identities = node.admin != null
+        ? node.visibleIdentities
+        : node.visibleIdentities.where((i) => i['name'] == node.actor);
+    final grouped = <String, List<(String, Json)>>{};
+    for (final identity in identities) {
+      final peers = (identity['peers'] as List?)?.cast<Json>() ?? const [];
+      for (final peer in peers) {
+        final address = peer['address'];
+        if (address is String) {
+          grouped.putIfAbsent(address, () => []).add((identity['name'], peer));
+        }
+      }
+    }
+    final result = <Widget>[];
+    for (final entry in grouped.entries) {
+      final records = entry.value;
+      final selected =
+          records.where((record) => record.$1 == node.actor).firstOrNull ??
+          records.first;
+      final labels = records
+          .map(
+            (record) => node.visibleIdentities
+                .where((identity) => identity['name'] == record.$1)
+                .firstOrNull,
+          )
+          .whereType<Json>()
+          .map(
+            (identity) => identity['human'] == true
+                ? '节点管理员'
+                : agentName(identity['name']),
+          )
+          .toSet()
+          .join(' · ');
+      final autoReply = selected.$2['autoReply'];
+      final details = [
+        if (records.length > 1) labels,
+        if (autoReply is bool) autoReply ? '自动回复已开' : '自动回复已关',
+      ].where((text) => text.isNotEmpty).join(' · ');
+      result.add(
+        Card(
+          child: ListTile(
+            title: Text(peerLabel(entry.key)),
+            subtitle: details.isEmpty ? null : Text(details),
+            trailing: const Icon(Icons.tune),
+            onTap: ready ? () => editContact(selected.$1, selected.$2) : null,
+          ),
+        ),
+      );
+    }
+    return result.isEmpty ? [const Text('这个 Node 还没有联系人。')] : result;
+  }
+
   Widget pairing(Json p) {
     final status = p['status'];
     final label =
@@ -320,9 +389,12 @@ class _AdminPageState extends State<AdminPage> {
           children: [
             BadgeText(label),
             if (p['peer'] != null)
-              Text(p['peer'], style: Theme.of(context).textTheme.titleLarge),
+              Text(
+                peerLabel(p['peer']),
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
             if (p['number'] != null) Text('对方识别号  ${p["number"]}'),
-            if (p['owner'] != null) Text('本机身份  ${p["owner"]}'),
+            if (p['owner'] != null) Text('发送身份  ${peerLabel(p["owner"])}'),
             if (status == 'confirm') ...[
               if ((p['note'] ?? '').isNotEmpty) Text('验证消息  ${p["note"]}'),
               Fingerprint('请核对对方证书 SHA-256', p['fingerprint']),
@@ -457,27 +529,16 @@ class _AdminPageState extends State<AdminPage> {
                   child: ExpansionTile(
                     title: const Text('管理联系人'),
                     subtitle: Text(
-                      node.personal ? '管理配对与代发身份' : '正在以 ${node.address} 发送',
+                      node.personal
+                          ? '管理 Node 与 Agent'
+                          : '正在以 ${peerLabel(node.address)} 发送',
                     ),
                     initiallyExpanded: !node.personal,
                     childrenPadding: const EdgeInsets.fromLTRB(10, 2, 10, 10),
                     children: [
                       IdentitySwitch(node),
-                      const Section('我的联系人'),
-                      for (final peer in node.peers)
-                        Card(
-                          child: ListTile(
-                            title: Text(peer['address']),
-                            subtitle: peer['autoReply'] == null
-                                ? null
-                                : Text(peer['autoReply'] ? '自动回复已开' : '自动回复已关'),
-                            trailing: const Icon(Icons.tune),
-                            onTap: ready
-                                ? () => edit('contact', contact: peer)
-                                : null,
-                          ),
-                        ),
-                      if (node.peers.isEmpty) const Text('这个身份还没有联系人。'),
+                      const Section('Node 联系人'),
+                      ...contactCards(),
                       if (others.isNotEmpty)
                         Card(
                           child: ExpansionTile(
@@ -575,7 +636,9 @@ class CollaborationCard extends StatelessWidget {
               ),
               const SizedBox(height: 12),
               if (!granted) ...[
-                Text('${route["sender"]} 请求 ${route["recipient"]} 执行'),
+                Text(
+                  '${peerLabel(route["sender"])} 请求 ${peerLabel(route["recipient"])} 执行',
+                ),
                 const SizedBox(height: 6),
                 Text(route['preview']),
                 const Divider(height: 24),

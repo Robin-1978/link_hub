@@ -5,33 +5,79 @@ import 'identity.dart';
 import 'project_picker.dart';
 import 'session.dart';
 import 'ui.dart';
+import 'workspace.dart';
 
 /// The owner is always the sender here. Agent-to-agent roles are managed separately.
 List<Widget> agentCards(NodeSession node) {
-  final agents = {
-    for (final a in node.identities)
-      if (a['human'] == false) a['name'] as String: a,
-  };
+  return agentCardsForGroup(NodeGroup([node]));
+}
+
+/// Render one card per Agent identity while keeping all credentials belonging
+/// to the same physical Node under one Node group. An administrator binding is
+/// preferred because it can open every shared development source.
+List<Widget> agentCardsForGroup(NodeGroup group) {
+  final identities = <String, (NodeSession, Json)>{};
+  for (final session in group.sessions) {
+    for (final identity in session.visibleIdentities) {
+      if (identity['human'] == true) continue;
+      final address = identity['self'];
+      if (address is! String) continue;
+      final current = identities[address];
+      if (current == null || _sessionRank(session) > _sessionRank(current.$1)) {
+        identities[address] = (session, identity);
+      }
+    }
+  }
+
+  final entries = <(String, NodeSession, Json, Json?)>[];
+  for (final entry in identities.entries) {
+    final name = entry.value.$2['name'] as String;
+    final sourceSession = group.sessions
+        .where(
+          (s) => s.online && s.sources.any((source) => source['agent'] == name),
+        )
+        .firstOrNull;
+    final session =
+        sourceSession ??
+        group.sessions.where((s) => s.online).firstOrNull ??
+        entry.value.$1;
+    entries.add((
+      name,
+      session,
+      entry.value.$2,
+      session.sources.where((source) => source['agent'] == name).firstOrNull,
+    ));
+  }
+
   return [
-    if (node.canSend &&
-        node.admin != null &&
-        !node.admin!.containsKey('developmentSources') &&
-        agents.values.any(
-          (a) => a['runner'] == 'acp' || a['runner'] == 'codex',
+    if (group.primary.canSend &&
+        group.primary.admin != null &&
+        !group.primary.admin!.containsKey('developmentSources') &&
+        identities.values.any(
+          (entry) =>
+              entry.$2['runner'] == 'acp' || entry.$2['runner'] == 'codex',
         ))
       Padding(
         padding: const EdgeInsets.only(bottom: 8),
-        child: _AgentUpgradeHint(node.label),
+        child: _AgentUpgradeHint(group.label),
       ),
-    for (final entry in agents.entries)
+    for (final (name, session, identity, source) in entries)
       _AgentCard(
-        node,
-        entry.key,
-        entry.value,
-        node.sources.where((s) => s['agent'] == entry.key).firstOrNull,
-        key: ValueKey((node, entry.key)),
+        session,
+        name,
+        identity,
+        source,
+        key: ValueKey((group.key, name)),
       ),
   ];
+}
+
+int _sessionRank(NodeSession session) {
+  var rank = 0;
+  if (session.online) rank += 1000;
+  if (session.device.endpoint.admin) rank += 100;
+  if (session.writable) rank += 10;
+  return rank;
 }
 
 class _AgentUpgradeHint extends StatelessWidget {
@@ -40,7 +86,7 @@ class _AgentUpgradeHint extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Text(
-    '$label 需要升级 Node 才能打开工作区',
+    '$label 尚未发现可用的 Codex 或 OpenCode 客户端',
     style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
   );
 }
@@ -68,7 +114,7 @@ class _AgentCardState extends State<_AgentCard> {
       }
       final source = widget.source;
       if (source == null) {
-        notice(context, '在 ${node.label} 本机管理页打开「绑定 App」，为这台手机选择「开放开发项目」');
+        notice(context, '请先在 ${node.label} 所在电脑配置并启动 Codex 或 OpenCode');
         return;
       }
       if (mounted) {

@@ -85,6 +85,30 @@ def configure(node, device, enabled, workspace=None):
     return {"providers": list(selected)}
 
 
+def ensure_admin_sources(node, device):
+    """Give a writable administrator binding the Node's native sources.
+
+    The phone is a Node administrator, so it should not need a second
+    identity-scoped "open development" switch. Existing explicit workspace
+    grants are preserved. When no grant exists yet, discover the configured
+    Codex and OpenCode clients with the default workspace policy.
+    """
+    db = node.store.db
+    if db.execute(
+        "SELECT 1 FROM development_sources WHERE device=? LIMIT 1", (device,)
+    ).fetchone():
+        return True
+    try:
+        configure(node, device, True)
+    except (OSError, ValueError):
+        return False
+    return bool(
+        db.execute(
+            "SELECT 1 FROM development_sources WHERE device=? LIMIT 1", (device,)
+        ).fetchone()
+    )
+
+
 def sources(db, device):
     result = []
     for row in db.execute(

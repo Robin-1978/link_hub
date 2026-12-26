@@ -198,6 +198,28 @@ class NodeSession extends ChangeNotifier {
 
   List<Json> get identities =>
       (admin?['identities'] as List?)?.cast<Json>() ?? const [];
+
+  /// The Node-level view includes the currently bound identity. Admin bindings
+  /// additionally expose every identity that can be selected on this Node.
+  /// Keeping this view here lets the App group several legacy credentials for
+  /// one Node without treating each credential as a separate Node.
+  List<Json> get visibleIdentities {
+    final result = <String, Json>{};
+    if (_ownerSnapshot case final current?) {
+      final self = current['self'];
+      if (self is String) result[self] = current;
+    }
+    for (final identity in identities) {
+      final self = identity['self'];
+      if (self is String) result[self] = identity;
+    }
+    return result.values.toList(growable: false);
+  }
+
+  /// Stable physical Node key. The certificate pin prevents two Nodes that
+  /// happen to use the same display name from being merged in the App.
+  String get nodeKey =>
+      '${device.endpoint.hub}\u0000${device.endpoint.node}\u0000${device.endpoint.pin}';
   Json get pairing => admin?['pairing'] ?? const <String, dynamic>{};
   Json get _scope => {if (_selected != null) 'asIdentity': _selected};
   String get label => device.endpoint.node;

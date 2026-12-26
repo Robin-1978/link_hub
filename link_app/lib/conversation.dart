@@ -601,7 +601,7 @@ class _ConversationState extends State<Conversation> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  peer,
+                  peerLabel(peer),
                   style: const TextStyle(fontSize: 18),
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -839,7 +839,7 @@ class _ConversationState extends State<Conversation> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    '回复 ${event['sender']} · ${event['text']}',
+                    '回复 ${peerLabel(event['sender'])} · ${event['text']}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),

@@ -91,7 +91,7 @@ function lock() {
   $("shell").hidden = true;
   $("dialog").close();
   $("locked").hidden = false;
-  $("locked-title").textContent = "需要本机所有者链接";
+  $("locked-title").textContent = "需要本机节点控制台链接";
   sessionStorage.removeItem("owner");
 }
 async function request(path, data) {
@@ -174,7 +174,7 @@ async function listen() {
       }
     } catch {
       if (!sessionStorage.getItem("owner") && snapshot) return;
-      if ($("locked-title").textContent === "需要本机所有者链接") return;
+      if ($("locked-title").textContent === "需要本机节点控制台链接") return;
     }
     $("connection").textContent = "连接中断，正在重试";
     document.querySelector("#local .dot").classList.remove("online");
@@ -188,12 +188,33 @@ function item(title, subtitle, cls, choose) {
   b.append(el("span", title.slice(0, 2).toUpperCase(), "avatar"), label);
   return b;
 }
+function identityLabel(identity) {
+  if (!identity) return "未知身份";
+  return identity.human ? "节点管理员" : identity.name;
+}
+function localIdentityLabel(address) {
+  const identity = snapshot.identities.find((i) => i.self === address || i.name === address.split("/").pop());
+  return identity ? identityLabel(identity) : address;
+}
+function addressLabel(address) {
+  if (!address || address.startsWith("#")) return address;
+  const parts = address.split("/");
+  if (parts.length !== 2) return address;
+  const [node, identity] = parts;
+  const local = snapshot.identities.find((i) => i.self === address);
+  if (local) return local.human ? node : node + " · " + local.name;
+  return identity === "owner" ? node : node + " · " + identity;
+}
 function renderActors() {
+  const actors = [
+    ...snapshot.identities.filter((i) => !i.human),
+    ...snapshot.identities.filter((i) => i.human),
+  ];
   $("actors").replaceChildren(
-    ...snapshot.identities.map((i) =>
+    ...actors.map((i) =>
       item(
-        i.name,
-        i.human ? "个人" : i.runner ? "Agent · " + i.runner.toUpperCase() : "Agent · MCP",
+        identityLabel(i),
+        i.human ? "Node 管理员" : i.runner ? "Agent · " + i.runner.toUpperCase() : "Agent · MCP",
         "actor" + (i.human ? " human" : "") + (i.name === name ? " selected" : ""),
         () => select(i.name, null),
       ),
@@ -205,13 +226,16 @@ function targets() {
 }
 function renderContacts() {
   const all = targets();
-  const filtered = all.filter((p) => p.address.includes($("query").value.trim().toLowerCase()));
+  const query = $("query").value.trim().toLowerCase();
+  const filtered = all.filter((p) =>
+    p.address.toLowerCase().includes(query) || addressLabel(p.address).toLowerCase().includes(query),
+  );
   $("count").textContent =
     active().peers.filter((p) => p.connected).length + " 位在线 · " + active().rooms.length + " 个房间";
   $("peers").replaceChildren(
     ...filtered.map((p) => {
       const b = item(
-        p.address,
+        addressLabel(p.address),
         route[p.path] || "多人房间",
         "contact" + (p.address === peer ? " selected" : ""),
         () => select(name, p.address),
@@ -236,7 +260,7 @@ async function select(identity, target) {
   await refresh();
 }
 async function showThreads() {
-  openDialog("threads", "与 " + peer + " 的会话");
+  openDialog("threads", "与 " + addressLabel(peer) + " 的会话");
   const target = peer, identity = name;
   const list = el("div");
   $("content").append(list);
@@ -283,7 +307,7 @@ function setReply(e) {
   reply = e;
   $("mode").hidden = !!e || !!peer?.startsWith("#") || active().human;
   $("reply-label").hidden = $("clear").hidden = !e;
-  $("reply-label").textContent = e ? "回复 " + e.sender + " · " + e.text.slice(0, 20) : "";
+  $("reply-label").textContent = e ? "回复 " + addressLabel(e.sender) + " · " + e.text.slice(0, 20) : "";
   if (e) $("text").focus();
 }
 function message(e) {
@@ -296,7 +320,7 @@ function message(e) {
     minute: "2-digit",
   });
   const status = [
-    e.sender,
+    addressLabel(e.sender),
     time,
     e.kind !== "message" && kind[e.kind],
     e.capability === "project" ? "" : e.capability,
@@ -325,7 +349,7 @@ function renderChat() {
     $("welcome-title").textContent = targets().length ? "选择一个会话" : "建立第一条连接";
     $("welcome-text").textContent =
       "当前身份为 " +
-      active().self +
+      identityLabel(active()) +
       "。" +
       (snapshot.hub
         ? "输入对方的识别号或地址，等待对方确认。也可以绑定手机，随时管理这个节点。"
@@ -335,7 +359,7 @@ function renderChat() {
     return;
   }
   const contact = targets().find((p) => p.address === peer);
-  $("peer-name").textContent = peer;
+  $("peer-name").textContent = addressLabel(peer);
   const room = peer.startsWith("#");
   const topic = threadId && snapshot.messages?.length ? "#" + threadId.slice(0, 8) : "新会话";
   $("path").textContent = room ? "多人房间" : route[contact.path] + " · " + topic;
@@ -344,7 +368,7 @@ function renderChat() {
   $("threads").classList.toggle("elsewhere", !!elsewhere);
   $("threads").title = elsewhere ? "最新活动在其他会话" : "查看或新建会话";
   $("threads").hidden = $("permissions").hidden = room;
-  $("sender").textContent = "以 " + active().self + " 发送";
+  $("sender").textContent = "以 " + identityLabel(active()) + " 发送";
   const list = snapshot.messages || [];
   const version = JSON.stringify([name, peer, threadId, list]);
   if (version === lastMessages) return;
@@ -392,7 +416,7 @@ function newPair() {
   if (pending(snapshot.pairing)) return renderPair();
   if (!snapshot.hub) return joinHub();
   openDialog("options", "添加联系人");
-  info("本机身份", active().self);
+  info("发送身份", identityLabel(active()));
   const online = snapshot.membership.online;
   let target, note;
   if (online) {
@@ -447,7 +471,7 @@ async function createInvite() {
 function joinDialog() {
   if (pending(snapshot.pairing)) return renderPair();
   openDialog("join", "输入邀请码");
-  info("申请使用的本机身份", active().self);
+  info("申请使用的身份", identityLabel(active()));
   const input = field("收到的一次性邀请码", "lh1.…", "", "textarea");
   input.rows = 3;
   const hint = el("p", "请通过可信渠道核实对方身份。");
@@ -478,17 +502,17 @@ function renderPair() {
     }[p.status] ||
     "正在联系 Hub…";
   openDialog("pair", title);
-  if (p.owner) info("本机身份", p.owner);
+  if (p.owner) info("发送身份", localIdentityLabel(p.owner));
   if (p.number) info("对方识别号", p.number);
   if (p.note) info("验证消息", p.note);
   let recipient;
   if (p.status === "confirm" && p.selectable) {
-    recipient = field("接收申请的本机身份", "", "", "select");
+    recipient = field("接收申请的 Node 身份", "", "", "select");
     for (const actor of snapshot.identities)
-      recipient.add(new Option(actor.self + (actor.human ? " · 个人" : " · Agent"), actor.name));
+      recipient.add(new Option(identityLabel(actor), actor.name));
     recipient.value = name;
   }
-  if (p.peer) info("对方身份", p.peer);
+  if (p.peer) info("对方身份", addressLabel(p.peer));
   const decide = (action) => modify("decision", {
     id: p.id, action, name: action === "approve" ? recipient?.value : undefined,
   });
@@ -608,15 +632,12 @@ function permissions() {
   });
 }
 function addIdentity() {
-  openDialog("add", "添加本机身份");
-  const type = field("身份类型", "", "", "select");
-  type.add(new Option("Agent · MCP", "agent"));
-  type.add(new Option("个人 · 仅本机控制台", "human"));
-  const newName = field("名称", "小写字母开头，可包含数字和连字符");
-  explain("每个身份有独立的联系人和收件箱。新 Agent 的 MCP 配置会保存在节点目录中，默认不启动后台程序。");
+  openDialog("add", "添加 Agent");
+  const newName = field("Agent 名称", "小写字母开头，可包含数字和连字符");
+  explain("节点管理员是固定的默认身份。每个 Agent 有独立的联系人和收件箱，MCP 配置会保存在节点目录中，默认不启动后台程序。");
   action("添加", async () => {
     const next = newName.value.trim();
-    await modify("identity", { name: next, human: type.value === "human" });
+    await modify("identity", { name: next, human: false });
     closeDialog();
     await select(next, null);
   });
@@ -627,10 +648,10 @@ function localChat() {
   const contacts = snapshot.identities.filter((i) => i.name !== name);
   if (!contacts.length) {
     explain("当前节点还没有其他身份。");
-    return action("添加本机身份", addIdentity);
+    return action("添加 Agent", addIdentity);
   }
   const who = field("选择同一节点上的身份", "", "", "select");
-  for (const i of contacts) who.add(new Option(i.self + (i.human ? " · 个人" : " · Agent"), i.name));
+  for (const i of contacts) who.add(new Option(identityLabel(i), i.name));
   explain("这两个身份将互为联系人，消息直接在本机投递。支持聊天的 Agent 会自动回复新好友，已有权限保持不变。");
   action("开始会话", async () => {
     await modify("local", { name, other: who.value });
@@ -640,31 +661,12 @@ function localChat() {
   });
 }
 const deviceAccess = (item) => item.admin ? "节点管理员" : item.writable ? "收发消息与发起任务" : "只读";
-function developmentAccess(row) {
-  const enabled = row.development.length > 0;
-  openDialog("development", enabled ? "关闭开发项目" : "开放开发项目");
-  info("管理员手机", snapshot.nodeId + "/" + row.owner + " · " + row.id.slice(0, 12));
-  if (enabled) {
-    explain("关闭后，这台手机将无法浏览项目。这不会停止已经提交的操作。");
-  } else {
-    explain("这台手机可以查看本机 Codex 和 OpenCode 的项目、会话和近期对话，使用原生会话的权限继续开发。");
-    explain("如需从手机打开或新建其他目录，填写允许使用的工作区。留空只开放已有项目。");
-  }
-  const workspace = enabled ? null : field("工作区绝对路径（可选）", "例如 D:\\work");
-  action("返回", renderDevices, "");
-  action(enabled ? "确认关闭" : "允许访问", async () => {
-    await modify(enabled ? "disable-development" : "enable-development", {
-      device: row.id, workspace: workspace?.value.trim() || null,
-    });
-    renderDevices();
-  }, enabled ? "danger" : "primary");
-}
 function renderDevices() {
   openDialog("devices", "绑定 App");
   const { bindings, pending: p } = snapshot.devices;
   const content = $("content");
   if (p.status === "confirm" || p.status === "waiting") {
-    info("绑定身份", snapshot.nodeId + "/" + p.owner + " · " + deviceAccess(p));
+    info("设备权限", deviceAccess(p));
     const decideDevice = (decision) => modify("device-decision", { id: p.id, action: decision });
     if (p.status === "waiting") {
       explain("等待设备连接。绑定码仅在生成时显示，关闭后可取消并重新生成。");
@@ -682,16 +684,21 @@ function renderDevices() {
   if (!bindings.length) explain("暂无已绑定的手机。");
   for (const row of bindings) {
     const card = el("div", undefined, "binding");
-    const title = el("div", snapshot.nodeId + "/" + row.owner + " · " + (route[row.path] || (row.online ? "在线" : "离线")));
+    const title = el("div", snapshot.nodeId + " · " + (route[row.path] || (row.online ? "在线" : "离线")));
     title.append(el("small", deviceAccess(row) + " · " + row.id.slice(0, 12)));
-    if (row.admin && row.writable && row.development) {
-      const enabled = row.development.length > 0;
-      if (enabled) title.append(el("small", row.development.join(" · ")));
-      title.append(button(enabled ? "关闭开发项目" : "开放开发项目", () => developmentAccess(row)));
+    if (row.admin && row.writable) {
+      title.append(
+        el(
+          "small",
+          row.development?.length
+            ? "开发访问已自动开启 · " + row.development.join(" · ")
+            : "开发访问随节点管理员绑定",
+        ),
+      );
     }
     card.append(title, button("撤销", () => {
       openDialog("revoke", "撤销设备授权");
-      info("绑定身份", snapshot.nodeId + "/" + row.owner);
+      info("设备权限", deviceAccess(row));
       $("content").append(el("code", row.id));
       explain("这台设备将立即断开。已交付的记录仍可能保存在设备上。");
       action("返回", renderDevices, "");
@@ -704,7 +711,7 @@ function renderDevices() {
   }
   if (!snapshot.hub) return explain("添加设备前，请为节点配置 Hub。");
   info("节点", snapshot.nodeId);
-  explain("用 Link App 扫码并核对指纹。绑定后手机可以管理整个节点、使用各本机身份和调整任务权限。只在首次绑定时扫码。");
+  explain("用 Link App 扫码并核对指纹。绑定后手机可以管理整个 Node、使用所有 Agent 和开发会话。只在首次绑定时扫码。");
   action("生成管理员二维码", async () => {
     const issue = await (await request("app-invite", {})).json();
     if (dialogKind !== "devices") return;
@@ -745,13 +752,13 @@ function network() {
   info("中继地址", snapshot.hub || "未配置");
   info("STUN", snapshot.stun || "未配置");
   $("content").append(el("label", "本机证书 SHA-256 指纹"), el("code", snapshot.fingerprint));
-  explain("仅向可信联系人提供证书指纹。请勿分享浏览器控制台的所有者链接。");
+  explain("仅向可信联系人提供证书指纹。请勿分享浏览器控制台的节点控制台链接。");
   action("完成", closeDialog);
 }
 function taskDialog(e, actionName) {
   const complete = actionName === "complete";
   openDialog("task", complete ? "提交任务结果" : "取消任务");
-  info("来自 " + e.sender, e.text);
+  info("来自 " + addressLabel(e.sender), e.text);
   const text = complete ? field("处理结果", "提交后将发给对方", "", "textarea") : null;
   if (!complete) explain("已经产生的外部操作不会自动撤销。");
   action("确认", async () => {

@@ -124,7 +124,7 @@ class MessageBubble extends StatelessWidget {
                   children: [
                     if (kind != 'message' || event['room'] != null || !own)
                       Text(
-                        event['sender'],
+                        peerLabel(event['sender']),
                         style: const TextStyle(
                           color: teal,
                           fontSize: 12,

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -6,6 +7,51 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'cache.dart';
 import 'identity.dart';
 import 'session.dart';
+
+/// A physical Node can have more than one locally stored device credential.
+/// The App presents those credentials as one Node and keeps the credentials
+/// available for failover or migration.
+class NodeGroup {
+  NodeGroup(Iterable<NodeSession> members)
+    : sessions = List.unmodifiable(
+        members.toList()..sort((a, b) => _rank(b).compareTo(_rank(a))),
+      );
+
+  final List<NodeSession> sessions;
+
+  static int _rank(NodeSession session) {
+    var rank = 0;
+    if (session.online) rank += 1000;
+    if (session.device.endpoint.admin) rank += 100;
+    if (session.writable) rank += 10;
+    return rank;
+  }
+
+  NodeSession get primary => sessions.first;
+
+  NodeSession? get adminSession {
+    for (final session in sessions) {
+      if (session.device.endpoint.admin) return session;
+    }
+    return null;
+  }
+
+  String get key => primary.nodeKey;
+  String get label => primary.label;
+  bool get online => sessions.any((session) => session.online);
+  bool get connecting => sessions.any((session) => session.connecting);
+  bool get writable => sessions.any((session) => session.writable);
+
+  /// True when an older identity-scoped credential is stored alongside the
+  /// Node-level administrator credential.
+  bool get hasLegacyIdentityBinding =>
+      sessions.length > 1 && sessions.any((s) => !s.device.endpoint.admin);
+
+  List<String> get bindingLabels => {
+    for (final session in sessions)
+      session.device.endpoint.admin ? '节点管理员' : session.device.endpoint.owner,
+  }.toList();
+}
 
 class Workspace extends ChangeNotifier {
   Workspace({this.storage = const FlutterSecureStorage()});
@@ -16,6 +62,14 @@ class Workspace extends ChangeNotifier {
   String? warning;
   bool _disposed = false;
   int retention = 30;
+
+  List<NodeGroup> get groups {
+    final grouped = LinkedHashMap<String, List<NodeSession>>();
+    for (final session in sessions) {
+      grouped.putIfAbsent(session.nodeKey, () => []).add(session);
+    }
+    return [for (final members in grouped.values) NodeGroup(members)];
+  }
 
   NodeSession _add(Device device) {
     final session = NodeSession(

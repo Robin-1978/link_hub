@@ -59,6 +59,18 @@ def test_only_new_contacts_get_chat_and_never_task_access(machine, tmp_path):
     assert peer not in agent.chatFrom and agent.contacts[peer] == ["review"]
 
 
+def test_node_admin_binding_gets_native_sources_without_extra_phone_permission(machine, monkeypatch, tmp_path):
+    executable = tmp_path / "codex"
+    executable.touch()
+    machine.cfg.agents["bot"].runner = Runner(kind="acp", adapter="codex")
+    monkeypatch.setattr(development, "native_client", lambda *_: str(executable))
+
+    phone = device(machine, "phone")
+    snapshot = phone.version()[1]
+
+    assert snapshot["admin"]["developmentSources"]
+
+
 def test_codex_file_changes_keep_the_native_diff():
     entries = codex_display(
         {

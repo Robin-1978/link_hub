@@ -66,7 +66,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       builder: (context) => AlertDialog(
         title: const Text('移除本机绑定？'),
         content: Text(
-          '将从手机删除 ${session.address} 的设备凭据和本次会话记录。请同时在所属节点控制台撤销授权。',
+          '将从手机删除 ${peerLabel(session.address)} 的设备凭据和本次会话记录。请同时在所属节点控制台撤销授权。',
         ),
         actions: [
           TextButton(
@@ -172,7 +172,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     listenable: workspace,
     builder: (context, _) {
       final sessions = workspace.sessions;
-      final empty = sessions.isEmpty;
+      final groups = workspace.groups;
+      final empty = groups.isEmpty;
       final inbox = empty ? null : Inbox(sessions);
       final workCount = inbox?.pending ?? 0;
       return Scaffold(
@@ -230,9 +231,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                           ),
                         ),
                       ] else if (tab == 0)
-                        ..._desk(sessions, inbox)
+                        ..._desk(groups, inbox)
                       else ...[
-                        for (final s in sessions) _NodeCard(s, () => forget(s)),
+                        for (final group in groups)
+                          _NodeCard(group, (s) => forget(s)),
                         Card(
                           child: ListTile(
                             leading: const Icon(
@@ -290,16 +292,17 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     },
   );
 
-  List<Widget> _desk(List<NodeSession> sessions, [Inbox? current]) {
+  List<Widget> _desk(List<NodeGroup> groups, [Inbox? current]) {
     final scheme = Theme.of(context).colorScheme;
+    final sessions = workspace.sessions;
     final inbox = current ?? Inbox(sessions);
 
-    final agents = sessions.expand(agentCards).toList();
+    final agents = groups.expand(agentCardsForGroup).toList();
     final needsAction = inbox.pending > 0 || inbox.newCount > 0;
     return [
       _DeskSummary(
-        nodes: sessions.length,
-        online: sessions.where((s) => s.online).length,
+        nodes: groups.length,
+        online: groups.where((g) => g.online).length,
         agents: agents.length,
         attention: inbox.pending,
       ),
@@ -321,13 +324,13 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       if (agents.isNotEmpty) ...[
         const Section('Agent'),
         ...agents,
-      ] else if (sessions.any((s) => s.online))
+      ] else if (groups.any((g) => g.online))
         ListTile(
           title: const Text('查看会话'),
           trailing: const Icon(Icons.chevron_right_rounded),
           onTap: () => setState(() => tab = 1),
         ),
-      if (sessions.any((s) => !s.online))
+      if (groups.any((g) => !g.online))
         const StatusBanner('有节点离线，当前显示最近同步内容。', icon: Icons.cloud_off_outlined),
       if (inbox.pending == 0 && inbox.newCount == 0)
         Row(
@@ -515,12 +518,19 @@ class _Welcome extends StatelessWidget {
 }
 
 class _NodeCard extends StatelessWidget {
-  const _NodeCard(this.session, this.remove);
-  final NodeSession session;
-  final VoidCallback remove;
+  const _NodeCard(this.group, this.remove);
+  final NodeGroup group;
+  final void Function(NodeSession) remove;
   @override
   Widget build(BuildContext context) {
-    final d = session.device;
+    final primary = group.primary;
+    final statusSession =
+        group.sessions.where((session) => session.online).firstOrNull ??
+        primary;
+    final manager = group.sessions
+        .where((session) => session.admin != null)
+        .firstOrNull;
+    final d = primary.device;
     final scheme = Theme.of(context).colorScheme;
     return Card(
       child: Padding(
@@ -532,12 +542,12 @@ class _NodeCard extends StatelessWidget {
               children: [
                 Icon(
                   Icons.dns_rounded,
-                  color: session.online ? teal : scheme.onSurfaceVariant,
+                  color: group.online ? teal : scheme.onSurfaceVariant,
                 ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
-                    session.label,
+                    group.label,
                     style: const TextStyle(
                       fontWeight: FontWeight.bold,
                       fontSize: 17,
@@ -545,12 +555,12 @@ class _NodeCard extends StatelessWidget {
                   ),
                 ),
                 BadgeText(
-                  d.pending
+                  statusSession.device.pending
                       ? '待核对'
-                      : session.online
-                      ? session.connectionPath
+                      : group.online
+                      ? statusSession.connectionPath
                       : '离线',
-                  color: session.online ? teal : amber,
+                  color: group.online ? teal : amber,
                 ),
               ],
             ),
@@ -560,48 +570,90 @@ class _NodeCard extends StatelessWidget {
               style: TextStyle(color: scheme.onSurfaceVariant),
             ),
             Text(
-              '${d.endpoint.access} · ${stamp(session.synced)}',
+              '${manager == null ? d.endpoint.access : '节点管理员'} · '
+              '${group.sessions.length} 个本机绑定 · ${stamp(statusSession.synced)}',
               style: TextStyle(color: scheme.onSurfaceVariant),
             ),
-            if (!session.online)
+            if (group.bindingLabels.length > 1)
+              Text(
+                '访问凭据 · ${group.bindingLabels.join(' · ')}',
+                style: TextStyle(color: scheme.onSurfaceVariant),
+              ),
+            if (!group.online)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
                 child: Text(
-                  d.pending ? '请核对节点授权。若已同意绑定，点击重新连接。' : session.status,
+                  d.pending ? '请核对节点授权。若已同意绑定，点击重新连接。' : statusSession.status,
                   style: const TextStyle(color: amber),
                 ),
               ),
-            if (session.admin != null)
+            if (manager != null)
               Padding(
                 padding: const EdgeInsets.only(top: 12),
                 child: FilledButton.icon(
-                  onPressed: () => openAdmin(context, session),
+                  onPressed: () => openAdmin(context, manager),
                   icon: const Icon(Icons.settings_outlined),
                   label: Text(
-                    session.pairing['status'] == 'confirm' ? '处理联系人申请' : '管理节点',
+                    manager.pairing['status'] == 'confirm' ? '处理联系人申请' : '管理节点',
+                  ),
+                ),
+              ),
+            if (group.hasLegacyIdentityBinding)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  '同一个 Node 的旧身份绑定已归并显示，Agent 在节点内切换。',
+                  style: TextStyle(
+                    color: scheme.onSurfaceVariant,
+                    fontSize: 12,
                   ),
                 ),
               ),
             ExpansionTile(
-              title: const Text('核对证书'),
+              title: Text(group.sessions.length > 1 ? '访问凭据与证书' : '核对证书'),
               tilePadding: EdgeInsets.zero,
               children: [
                 Fingerprint('节点指纹', d.endpoint.pin),
-                Fingerprint('设备指纹', d.pin),
+                for (final session in group.sessions) ...[
+                  if (group.sessions.length > 1)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        session.device.endpoint.admin
+                            ? '节点管理员绑定'
+                            : '旧身份绑定 · ${peerLabel(session.address)}',
+                      ),
+                      subtitle: Text(
+                        '${peerLabel(session.address)} · '
+                        '${session.online ? '在线' : '离线'}',
+                      ),
+                      trailing: TextButton(
+                        onPressed: () => remove(session),
+                        child: const Text('移除', style: TextStyle(color: amber)),
+                      ),
+                    ),
+                  Fingerprint(
+                    group.sessions.length > 1
+                        ? '设备指纹 · ${peerLabel(session.address)}'
+                        : '设备指纹',
+                    session.device.pin,
+                  ),
+                ],
               ],
             ),
             Wrap(
               spacing: 12,
               children: [
                 TextButton.icon(
-                  onPressed: session.connecting ? null : session.refresh,
+                  onPressed: group.connecting ? null : primary.refresh,
                   icon: const Icon(Icons.refresh),
-                  label: Text(session.online ? '同步' : '重新连接'),
+                  label: Text(group.online ? '同步' : '重新连接'),
                 ),
-                TextButton(
-                  onPressed: remove,
-                  child: const Text('移除本机绑定', style: TextStyle(color: amber)),
-                ),
+                if (group.sessions.length == 1)
+                  TextButton(
+                    onPressed: () => remove(primary),
+                    child: const Text('移除本机绑定', style: TextStyle(color: amber)),
+                  ),
               ],
             ),
           ],

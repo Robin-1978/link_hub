@@ -131,7 +131,11 @@ class ActivityCard extends StatelessWidget {
             ),
             const SizedBox(width: 8),
             Expanded(
-              child: Text(peer, maxLines: 1, overflow: TextOverflow.ellipsis),
+              child: Text(
+                peerLabel(peer),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
           ],
         ),
@@ -165,7 +169,7 @@ class ActivityCard extends StatelessWidget {
                 ),
               const SizedBox(height: 4),
               Text(
-                '${session.personal ? session.label : session.address} · ${eventTime(event)}',
+                '${session.personal ? session.label : peerLabel(session.address)} · ${eventTime(event)}',
                 style: TextStyle(
                   color: Theme.of(context).colorScheme.onSurfaceVariant,
                   fontSize: 12,

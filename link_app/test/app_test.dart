@@ -234,6 +234,34 @@ NodeSession createSession(FakeNode fake, {bool admin = false}) {
 }
 
 void main() {
+  test('owner contact labels stay at Node level', () {
+    expect(peerLabel('june/owner'), 'june');
+    expect(peerLabel('june/opencode'), 'june/opencode');
+    expect(peerLabel('#team'), '#team');
+  });
+
+  test('same Node credentials are presented as one group', () {
+    final owner = createSession(FakeNode(), admin: true);
+    final legacyInvite = ticket()..['owner'] = 'opencode';
+    final legacy = NodeSession(
+      Device(
+        Endpoint(legacyInvite),
+        'cert-legacy',
+        'key-legacy',
+        'route-legacy',
+        pending: false,
+      ),
+      connect: (_) async => FakeNode(),
+    );
+    addTearDown(legacy.dispose);
+
+    final group = NodeGroup([legacy, owner]);
+    expect(group.sessions, [owner, legacy]);
+    expect(group.label, 'east');
+    expect(group.hasLegacyIdentityBinding, isTrue);
+    expect(group.bindingLabels, ['节点管理员', 'opencode']);
+  });
+
   for (final mode in ['resume', 'create', 'folder']) {
     testWidgets('project-a keeps OpenCode on the same card and can $mode', (
       tester,

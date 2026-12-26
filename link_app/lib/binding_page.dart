@@ -32,6 +32,9 @@ class _BindingPageState extends State<BindingPage> {
   void preview(String data) {
     try {
       final parsed = Invitation.parse(data.trim());
+      if (!parsed.endpoint.admin) {
+        throw const LinkError('请使用节点控制台的「生成管理员二维码」绑定 Node');
+      }
       FocusScope.of(context).unfocus();
       setState(() => invitation = parsed);
     } catch (e) {
@@ -120,8 +123,8 @@ class _BindingPageState extends State<BindingPage> {
                   child: ListTile(
                     contentPadding: const EdgeInsets.all(16),
                     leading: const Icon(Icons.dns_outlined, color: teal),
-                    title: Text(endpoint.address),
-                    subtitle: Text(endpoint.hub),
+                    title: Text(endpoint.node),
+                    subtitle: Text('${endpoint.hub} · 节点管理员'),
                     trailing: BadgeText(endpoint.access),
                   ),
                 ),

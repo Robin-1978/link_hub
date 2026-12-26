@@ -55,6 +55,8 @@ class Session:
 
     def version(self):
         if self.admin:
+            if self.binding["writable"]:
+                development.ensure_admin_sources(self.node, self.binding["id"])
             management = self.node.management
             view = self.identity(self.name)
             view["admin"] = {
