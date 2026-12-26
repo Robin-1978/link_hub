@@ -869,7 +869,11 @@ class _DevelopmentState extends State<DevelopmentPage>
       canPop: !sending && !interrupting,
       child: Scaffold(
         appBar: AppBar(
-          title: Text(widget.share['title'], overflow: TextOverflow.ellipsis),
+          title: Text(
+            widget.share['title'],
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+          ),
           actions: [
             IconButton(
               onPressed: node.connecting ? null : () => refresh(force: true),
@@ -1321,43 +1325,40 @@ class _DevelopmentState extends State<DevelopmentPage>
                                   ],
                                 ),
                               ),
-                            Builder(
-                              builder: (context) {
-                                final count = waiting.isNotEmpty
-                                    ? waiting.length
-                                    : queued;
-                                final preview = waiting.firstOrNull?['text'];
-                                final text = count > 0
-                                    ? '等待队列 · $count 条${preview is String && preview.isNotEmpty ? ' · $preview' : ''}'
-                                    : '开发指令可修改项目文件、运行命令';
-                                return Row(
-                                  children: [
-                                    if (count > 0) ...[
+                            if (waiting.isNotEmpty || queued > 0) ...[
+                              Builder(
+                                builder: (context) {
+                                  final count = waiting.isNotEmpty
+                                      ? waiting.length
+                                      : queued;
+                                  final preview = waiting.firstOrNull?['text'];
+                                  final text =
+                                      '等待队列 · $count 条${preview is String && preview.isNotEmpty ? ' · $preview' : ''}';
+                                  return Row(
+                                    children: [
                                       const Icon(
                                         Icons.queue_rounded,
                                         size: 15,
                                         color: amber,
                                       ),
                                       const SizedBox(width: 5),
-                                    ],
-                                    Expanded(
-                                      child: Text(
-                                        text,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontSize: 11.5,
-                                          color: count > 0
-                                              ? amber
-                                              : scheme.onSurfaceVariant,
+                                      Expanded(
+                                        child: Text(
+                                          text,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 11.5,
+                                            color: amber,
+                                          ),
                                         ),
                                       ),
-                                    ),
-                                  ],
-                                );
-                              },
-                            ),
-                            const SizedBox(height: 6),
+                                    ],
+                                  );
+                                },
+                              ),
+                              const SizedBox(height: 6),
+                            ],
                             Row(
                               crossAxisAlignment: CrossAxisAlignment.center,
                               children: [
