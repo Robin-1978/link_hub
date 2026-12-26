@@ -4,6 +4,7 @@ __pycache__/
 .venv/
 .env
 .env.*
+/AGENTS.md
 *.egg-info/
 build/
 dist/
