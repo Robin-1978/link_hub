@@ -681,7 +681,10 @@ class _ConversationState extends State<Conversation> {
           if (popped) {
             saveDraft();
           } else if (sending) {
-            notice(context, '正在发送，请稍候');
+            notice(
+              context,
+              tr(context, '正在发送，请稍候', 'Sending is still in progress'),
+            );
           }
         },
         child: Scaffold(

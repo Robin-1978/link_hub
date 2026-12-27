@@ -950,7 +950,10 @@ class _NodeCard extends StatelessWidget {
               ),
               tilePadding: EdgeInsets.zero,
               children: [
-                Fingerprint('节点指纹', d.endpoint.pin),
+                Fingerprint(
+                  tr(context, '节点指纹', 'Node fingerprint'),
+                  d.endpoint.pin,
+                ),
                 for (final session in group.sessions) ...[
                   if (group.sessions.length > 1)
                     ListTile(

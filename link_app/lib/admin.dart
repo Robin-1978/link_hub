@@ -847,7 +847,15 @@ class CollaborationCard extends StatelessWidget {
     final action = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(granted ? '撤销项目协作？' : '允许跨项目协作？'),
+        title: Text(
+          tr(
+            context,
+            granted ? '撤销项目协作？' : '允许跨项目协作？',
+            granted
+                ? 'Revoke project collaboration?'
+                : 'Allow cross-project collaboration?',
+          ),
+        ),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -860,7 +868,11 @@ class CollaborationCard extends StatelessWidget {
               const SizedBox(height: 12),
               if (!granted) ...[
                 Text(
-                  '${peerLabel(route["sender"])} 请求 ${peerLabel(route["recipient"])} 执行',
+                  tr(
+                    context,
+                    '${peerLabel(route["sender"])} 请求 ${peerLabel(route["recipient"])} 执行',
+                    '${peerLabel(route["sender"])} asks ${peerLabel(route["recipient"])} to execute',
+                  ),
                 ),
                 const SizedBox(height: 6),
                 Text(route['preview']),
@@ -868,8 +880,16 @@ class CollaborationCard extends StatelessWidget {
               ],
               Text(
                 granted
-                    ? '未完成的工作将取消，已产生的更改会保留。下次请求需重新批准。'
-                    : '允许这两个项目中已配对的 Agent 沿箭头方向协作。本次和后续请求都可以自动执行，可能修改文件或运行命令。可在节点管理中撤销。',
+                    ? tr(
+                        context,
+                        '未完成的工作将取消，已产生的更改会保留。下次请求需重新批准。',
+                        'Incomplete work will be canceled and existing changes will remain. The next request needs approval again.',
+                      )
+                    : tr(
+                        context,
+                        '允许这两个项目中已配对的 Agent 沿箭头方向协作。本次和后续请求都可以自动执行，可能修改文件或运行命令。可在节点管理中撤销。',
+                        'Allow paired Agents in these projects to collaborate in the shown direction. This and later requests may run automatically, modify files or run commands. You can revoke this in Node management.',
+                      ),
               ),
             ],
           ),
@@ -877,12 +897,20 @@ class CollaborationCard extends StatelessWidget {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, granted ? null : 'reject'),
-            child: Text(granted ? '返回' : '拒绝'),
+            child: Text(
+              tr(context, granted ? '返回' : '拒绝', granted ? 'Back' : 'Reject'),
+            ),
           ),
           FilledButton(
             onPressed: () =>
                 Navigator.pop(context, granted ? 'revoke' : 'approve'),
-            child: Text(granted ? '确认撤销' : '允许协作'),
+            child: Text(
+              tr(
+                context,
+                granted ? '确认撤销' : '允许协作',
+                granted ? 'Confirm revoke' : 'Allow collaboration',
+              ),
+            ),
           ),
         ],
       ),
@@ -902,11 +930,21 @@ class CollaborationCard extends StatelessWidget {
         granted ? Icons.link_rounded : Icons.handshake_outlined,
         color: granted ? teal : amber,
       ),
-      title: Text(granted ? '已允许协作' : '跨项目协作申请'),
+      title: Text(
+        tr(
+          context,
+          granted ? '已允许协作' : '跨项目协作申请',
+          granted
+              ? 'Collaboration allowed'
+              : 'Cross-project collaboration request',
+        ),
+      ),
       subtitle: Text(direction),
       trailing: TextButton(
         onPressed: node.canSend ? () => decide(context) : null,
-        child: Text(granted ? '撤销' : '查看'),
+        child: Text(
+          tr(context, granted ? '撤销' : '查看', granted ? 'Revoke' : 'Review'),
+        ),
       ),
     ),
   );
