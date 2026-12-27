@@ -786,9 +786,9 @@ class NodeSession extends ChangeNotifier {
     return metadata;
   }
 
-  Future<String> downloadAttachment(Json attachment) async {
-    final channel = _channel;
-    if (channel == null || !online) throw const LinkError('节点离线');
+  /// Return the verified private copy used by previews and exports. A cached
+  /// copy remains previewable while the Node is temporarily offline.
+  Future<File> ensureAttachmentFile(Json attachment) async {
     final documents = await getApplicationDocumentsDirectory();
     final directory = Directory('${documents.path}/attachments');
     await directory.create(recursive: true);
@@ -797,24 +797,10 @@ class NodeSession extends ChangeNotifier {
     final destination = File('${directory.path}/$id-$name');
     final part = File('${destination.path}.part');
     // Keep the user-visible download idempotent. The private copy is the
-    // verified source for the Android MediaStore export and for desktop
-    // clients. A second tap should not fetch the same bytes again.
-    if (await _validAttachmentCopy(destination, attachment)) {
-      if (Platform.isAndroid) {
-        final location = await _files.invokeMethod<String>('exportAttachment', {
-          'path': destination.path,
-          'id': id,
-          'name': name,
-          'mime': attachment['mime'] as String? ?? 'application/octet-stream',
-          'sha256': attachment['sha256'],
-        });
-        if (location == null || location.isEmpty) {
-          throw const LinkError('无法确认系统下载目录中的附件');
-        }
-        return location;
-      }
-      return destination.path;
-    }
+    // verified source for previews and the Android MediaStore export.
+    if (await _validAttachmentCopy(destination, attachment)) return destination;
+    final channel = _channel;
+    if (channel == null || !online) throw const LinkError('节点离线');
     var offset = 0;
     final bytes = <int>[];
     try {
@@ -843,24 +829,27 @@ class NodeSession extends ChangeNotifier {
       }
       await part.writeAsBytes(bytes, flush: true);
       await part.rename(destination.path);
-      if (Platform.isAndroid) {
-        final location = await _files.invokeMethod<String>('exportAttachment', {
-          'path': destination.path,
-          'id': id,
-          'name': name,
-          'mime': attachment['mime'] as String? ?? 'application/octet-stream',
-          'sha256': attachment['sha256'],
-        });
-        if (location == null || location.isEmpty) {
-          throw const LinkError('无法保存到系统下载目录，请稍后重试');
-        }
-        return location;
-      }
-      return destination.path;
+      return destination;
     } catch (_) {
       await part.delete().catchError((_) => part);
       rethrow;
     }
+  }
+
+  Future<String> downloadAttachment(Json attachment) async {
+    final file = await ensureAttachmentFile(attachment);
+    if (!Platform.isAndroid) return file.path;
+    final location = await _files.invokeMethod<String>('exportAttachment', {
+      'path': file.path,
+      'id': attachment['id'],
+      'name': _safeAttachmentName(attachment['name'] as String? ?? '附件'),
+      'mime': attachment['mime'] as String? ?? 'application/octet-stream',
+      'sha256': attachment['sha256'],
+    });
+    if (location == null || location.isEmpty) {
+      throw const LinkError('无法确认系统下载目录中的附件');
+    }
+    return location;
   }
 
   static Future<bool> _validAttachmentCopy(File file, Json attachment) async {

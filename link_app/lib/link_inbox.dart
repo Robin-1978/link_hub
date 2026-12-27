@@ -16,6 +16,8 @@ class LinkInboxCard extends StatelessWidget {
     final unread = inbox.newCount;
     final subtitle = unread > 0
         ? '$unread 条未读 · ${inbox.recent.length} 个会话'
+        : inbox.recent.isEmpty
+        ? '暂无动态 · 查看收件箱'
         : '${inbox.recent.length} 个会话 · 查看最近动态';
     return Card(
       child: ListTile(

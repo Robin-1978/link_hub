@@ -420,6 +420,48 @@ class _ConversationState extends State<Conversation> {
     }
   }
 
+  Future<void> previewAttachment(Json attachment) async {
+    final mime = attachment['mime'] as String? ?? '';
+    if (!mime.startsWith('image/')) {
+      await downloadAttachment(attachment);
+      return;
+    }
+    final id = attachment['id'] as String?;
+    if (id == null || downloadingAttachments.contains(id)) return;
+    setState(() {
+      downloadingAttachments.add(id);
+      attachmentStatuses[id] = '正在准备预览…';
+    });
+    try {
+      final file = await node.ensureAttachmentFile(attachment);
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (context) => Dialog(
+          child: SafeArea(
+            child: InteractiveViewer(
+              minScale: .5,
+              maxScale: 4,
+              child: Image.file(
+                file,
+                fit: BoxFit.contain,
+                errorBuilder: (_, error, _) => Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text('无法预览图片：$error'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      if (mounted) setState(() => attachmentStatuses[id] = '已准备预览');
+    } catch (e) {
+      if (mounted) setState(() => attachmentStatuses[id] = '保存失败：$e');
+    } finally {
+      if (mounted) setState(() => downloadingAttachments.remove(id));
+    }
+  }
+
   Future<void> more() async {
     setState(() => loading = true);
     try {
@@ -767,6 +809,7 @@ class _ConversationState extends State<Conversation> {
                                       ? null
                                       : () => showCase(event['caseId']),
                                   onAttachment: downloadAttachment,
+                                  onPreviewAttachment: previewAttachment,
                                   downloadingAttachments:
                                       downloadingAttachments,
                                   attachmentStatuses: attachmentStatuses,

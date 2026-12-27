@@ -947,96 +947,59 @@ class _DevelopmentState extends State<DevelopmentPage>
                         ),
                         const SizedBox(width: 8),
                         Expanded(
-                          child: Row(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              Flexible(
-                                flex: 5,
-                                child: Text(
-                                  '$agent · ${node.label}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w700,
-                                  ),
+                              Text(
+                                '$agent · ${node.label}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
                                 ),
                               ),
-                              const SizedBox(width: 4),
-                              Flexible(
-                                flex: 4,
-                                child: Tooltip(
-                                  message: selectedModel == null
-                                      ? '沿用会话模型'
-                                      : '本次使用 $chosenModelLabel',
-                                  child: TextButton.icon(
-                                    onPressed: available && !loadingModels
-                                        ? chooseModel
-                                        : null,
-                                    style: TextButton.styleFrom(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 0,
-                                        vertical: 0,
-                                      ),
-                                      minimumSize: Size.zero,
-                                      tapTargetSize:
-                                          MaterialTapTargetSize.shrinkWrap,
-                                      alignment: Alignment.centerLeft,
-                                    ),
-                                    icon: loadingModels
-                                        ? const SizedBox(
-                                            width: 14,
-                                            height: 14,
-                                            child: CircularProgressIndicator(
-                                              strokeWidth: 2,
-                                            ),
-                                          )
-                                        : const Icon(
-                                            Icons.tune_rounded,
-                                            size: 15,
-                                          ),
-                                    label: Text(
-                                      chosenModelLabel,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(fontSize: 12),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 4),
-                              Flexible(
-                                flex: 3,
-                                child: Tooltip(
-                                  message: '下一条指令的推理强度',
-                                  child: TextButton.icon(
-                                    onPressed: available && !loadingModels
-                                        ? chooseEffort
-                                        : null,
-                                    style: TextButton.styleFrom(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 0,
-                                        vertical: 0,
-                                      ),
-                                      minimumSize: Size.zero,
-                                      tapTargetSize:
-                                          MaterialTapTargetSize.shrinkWrap,
-                                      alignment: Alignment.centerLeft,
-                                    ),
-                                    icon: const Icon(
-                                      Icons.speed_outlined,
-                                      size: 15,
-                                    ),
-                                    label: Text(
-                                      chosenEffortLabel,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(fontSize: 12),
-                                    ),
-                                  ),
+                              Text(
+                                '$chosenModelLabel · $chosenEffortLabel',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: scheme.onSurfaceVariant,
                                 ),
                               ),
                             ],
                           ),
+                        ),
+                        PopupMenuButton<String>(
+                          enabled: available && !loadingModels,
+                          tooltip: '会话设置',
+                          icon: loadingModels
+                              ? const SizedBox.square(
+                                  dimension: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.tune_rounded, size: 20),
+                          onSelected: (value) {
+                            if (value == 'model') {
+                              unawaited(chooseModel());
+                            } else {
+                              unawaited(chooseEffort());
+                            }
+                          },
+                          itemBuilder: (context) => [
+                            PopupMenuItem(
+                              value: 'model',
+                              child: Text('模型 · $chosenModelLabel'),
+                            ),
+                            PopupMenuItem(
+                              value: 'effort',
+                              child: Text('推理强度 · $chosenEffortLabel'),
+                            ),
+                          ],
                         ),
                         if (canStop)
                           Tooltip(
@@ -1066,7 +1029,9 @@ class _DevelopmentState extends State<DevelopmentPage>
                           status,
                           color: state == 'waiting'
                               ? teal
-                              : state == 'offline' || state == 'unknown' || !available
+                              : state == 'offline' ||
+                                    state == 'unknown' ||
+                                    !available
                               ? amber
                               : teal,
                         ),

@@ -18,6 +18,7 @@ class MessageBubble extends StatelessWidget {
     this.onCase,
     this.onTask,
     this.onAttachment,
+    this.onPreviewAttachment,
     this.downloadingAttachments,
     this.attachmentStatuses,
   });
@@ -26,6 +27,7 @@ class MessageBubble extends StatelessWidget {
   final VoidCallback? onReply, onCase;
   final void Function(Json, bool)? onTask;
   final Future<void> Function(Json)? onAttachment;
+  final Future<void> Function(Json)? onPreviewAttachment;
   final Set<String>? downloadingAttachments;
   final Map<String, String>? attachmentStatuses;
 
@@ -156,11 +158,19 @@ class MessageBubble extends StatelessWidget {
                             final attachmentStatus = id == null
                                 ? null
                                 : attachmentStatuses?[id];
+                            final image = (attachment['mime'] as String? ?? '')
+                                .startsWith('image/');
+                            final failed =
+                                attachmentStatus?.startsWith('保存失败') == true;
                             return Material(
                               color: Colors.transparent,
                               child: InkWell(
                                 borderRadius: BorderRadius.circular(12),
-                                onTap: onAttachment == null || downloading
+                                onTap: downloading
+                                    ? null
+                                    : image && onPreviewAttachment != null
+                                    ? () => onPreviewAttachment!(attachment)
+                                    : onAttachment == null
                                     ? null
                                     : () => onAttachment!(attachment),
                                 child: Container(
@@ -177,8 +187,7 @@ class MessageBubble extends StatelessWidget {
                                   child: Row(
                                     children: [
                                       Icon(
-                                        (attachment['mime'] as String? ?? '')
-                                                .startsWith('image/')
+                                        image
                                             ? Icons.image_outlined
                                             : Icons.insert_drive_file_outlined,
                                         color: teal,
@@ -223,6 +232,9 @@ class MessageBubble extends StatelessWidget {
                                                                 )
                                                           ? Icons
                                                                 .check_circle_outline_rounded
+                                                          : failed
+                                                          ? Icons
+                                                                .refresh_rounded
                                                           : Icons
                                                                 .error_outline_rounded,
                                                       size: 14,
@@ -270,7 +282,9 @@ class MessageBubble extends StatelessWidget {
                                                 icon: const Icon(
                                                   Icons.download_outlined,
                                                 ),
-                                                tooltip: '保存附件',
+                                                tooltip: failed
+                                                    ? '重试保存'
+                                                    : '保存附件',
                                                 visualDensity:
                                                     VisualDensity.compact,
                                               ),
@@ -387,6 +401,48 @@ class _CasePageState extends State<CasePage> {
     }
   }
 
+  Future<void> previewAttachment(Json attachment) async {
+    final mime = attachment['mime'] as String? ?? '';
+    if (!mime.startsWith('image/')) {
+      await downloadAttachment(attachment);
+      return;
+    }
+    final id = attachment['id'] as String?;
+    if (id == null || downloadingAttachments.contains(id)) return;
+    setState(() {
+      downloadingAttachments.add(id);
+      attachmentStatuses[id] = '正在准备预览…';
+    });
+    try {
+      final file = await widget.node.ensureAttachmentFile(attachment);
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (context) => Dialog(
+          child: SafeArea(
+            child: InteractiveViewer(
+              minScale: .5,
+              maxScale: 4,
+              child: Image.file(
+                file,
+                fit: BoxFit.contain,
+                errorBuilder: (_, error, _) => Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text('无法预览图片：$error'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      if (mounted) setState(() => attachmentStatuses[id] = '已准备预览');
+    } catch (e) {
+      if (mounted) setState(() => attachmentStatuses[id] = '保存失败：$e');
+    } finally {
+      if (mounted) setState(() => downloadingAttachments.remove(id));
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -480,6 +536,7 @@ class _CasePageState extends State<CasePage> {
                 e,
                 own: e['sender'] == widget.node.address,
                 onAttachment: downloadAttachment,
+                onPreviewAttachment: previewAttachment,
                 downloadingAttachments: downloadingAttachments,
                 attachmentStatuses: attachmentStatuses,
                 onReply:

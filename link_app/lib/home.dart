@@ -310,13 +310,19 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       final cards = agentCardsForGroup(group);
       if (cards.isNotEmpty) groupCards.add((group, cards));
     }
-    final agents = groupCards.expand((entry) => entry.$2).toList();
+    // `agentCardsForGroup` may also return an informational ACP hint. Count
+    // identities from the Node groups so that the summary never calls that
+    // hint an Agent.
+    final agentCount = groups.fold<int>(
+      0,
+      (total, group) => total + group.agentCount,
+    );
     final needsAction = inbox.pending > 0 || inbox.newCount > 0;
     return [
       _DeskSummary(
         nodes: groups.length,
         online: groups.where((g) => g.online).length,
-        agents: agents.length,
+        agents: agentCount,
         attention: inbox.pending,
       ),
       if (needsAction) const Section('需要处理'),
@@ -333,8 +339,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             onTap: () => openAdmin(context, s),
           ),
         ),
-      if (inbox.recent.isNotEmpty) LinkInboxCard(sessions, inbox),
-      if (agents.isNotEmpty)
+      // Keep one stable entry point even after all events have been read. The
+      // inbox still provides the empty state and remains the place to find
+      // newly arrived messages.
+      LinkInboxCard(sessions, inbox),
+      if (groupCards.isNotEmpty)
         for (final entry in groupCards)
           NodeSection(
             entry.$1,
