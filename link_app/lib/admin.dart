@@ -197,7 +197,7 @@ class _AdminPageState extends State<AdminPage> {
                 ),
                 const Text('只填识别号时由对方选择接收身份。申请和验证消息经过 Hub。'),
               ] else if (contact == null)
-                const Text('节点会在本机建立接入配置。新 Agent 只创建身份，不会自动添加联系人。'),
+                const Text('节点会在本机建立接入配置。新 Agent 会自动连接本机管理员，其他联系人需单独添加。'),
             ],
           ),
         ),
@@ -344,7 +344,11 @@ class _AdminPageState extends State<AdminPage> {
 
   List<Widget> contactCards() {
     final identity = agents.where((i) => i['name'] == activeAgent).firstOrNull;
-    final peers = (identity?['peers'] as List?)?.cast<Json>() ?? const [];
+    final peers = (identity?['peers'] as List?)
+            ?.cast<Json>()
+            .where((peer) => peer['internal'] != true)
+            .toList(growable: false) ??
+        const <Json>[];
     final result = <Widget>[];
     for (final peer in peers) {
       final address = peer['address'];

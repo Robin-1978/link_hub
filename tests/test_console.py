@@ -108,8 +108,15 @@ async def test_live_invitation_permissions_and_restart(tmp_path, monkeypatch):
         await phase(a, "paired")
         await phase(b, "paired")
         await wait(lambda: east.paths.get("west") == west.paths.get("east") == "direct")
-        assert east.cfg.agents["owner"].contacts == {"west/bot": []}
-        assert west.cfg.agents["bot"].contacts == {"east/owner": []}
+        assert east.cfg.agents["owner"].contacts == {
+            "east/bot": [],
+            "east/agent": [],
+            "west/bot": [],
+        }
+        assert west.cfg.agents["bot"].contacts == {
+            "west/owner": [],
+            "east/owner": [],
+        }
         assert not west.cfg.agents["agent"].contacts
         assert not (east.home / "mcp-owner.json").exists()
         await post(a, "send", name="owner", to="west/bot", text="hello")
@@ -140,7 +147,10 @@ async def test_live_invitation_permissions_and_restart(tmp_path, monkeypatch):
     assert restored.invites.paired("west", "east")
     restored.invites.db.close()
     restored_node = Node(west.home)
-    assert restored_node.cfg.agents["bot"].contacts == {"east/owner": ["inspect"]}
+    assert restored_node.cfg.agents["bot"].contacts == {
+        "west/owner": [],
+        "east/owner": ["inspect"],
+    }
     restored_node.store.db.close()
 
 
@@ -254,10 +264,12 @@ async def test_console_multi_identity_without_hub(tmp_path):
             await post(
                 c, "task", name="worker", version=1, taskId=record["eventId"], action="cancel"
             )
-            await post(c, "contact", name="robin", address="local/worker", allowed=None)
+            # The local owner route is a system link and cannot be removed.
+            await post(c, "contact", name="robin", address="local/worker", allowed=None, status=400)
             assert not node.links
-            assert not any(a.contacts for a in node.cfg.agents.values())
-            await post(c, "send", name="robin", to="local/worker", text="hello", status=400)
+            assert node.cfg.agents["robin"].contacts == {"local/worker": []}
+            assert node.cfg.agents["worker"].contacts == {"local/robin": ["review"]}
+            await post(c, "send", name="robin", to="local/worker", text="hello")
             for resource in ("/", "/app.js", "/app.css"):
                 async with c.get(resource) as resp:
                     assert resp.status == 200
@@ -268,6 +280,35 @@ async def test_console_multi_identity_without_hub(tmp_path):
         await asyncio.gather(task, return_exceptions=True)
 
 
+def test_new_agents_always_get_the_internal_owner_route(tmp_path):
+    path = tmp_path / "node"
+    initialize(path, "local", ["opencode"], human="owner")
+    raw = json.loads((path / "node.json").read_text())
+    assert raw["agents"]["opencode"]["contacts"] == {"local/owner": []}
+    assert raw["agents"]["owner"]["contacts"] == {"local/opencode": []}
+    # Simulate a node created by the old flow, where an Agent was added without
+    # the reciprocal local owner contact.
+    raw["agents"]["opencode"]["contacts"] = {}
+    raw["agents"]["opencode"]["chatFrom"] = []
+    (path / "node.json").write_text(json.dumps(raw))
+    node = Node(path)
+    try:
+        assert node.cfg.agents["opencode"].contacts == {"local/owner": []}
+        assert node.cfg.agents["opencode"].chatFrom == ["local/owner"]
+        assert node.cfg.agents["owner"].contacts == {"local/opencode": []}
+        info = node.management.identity("opencode")
+        assert info["peers"][0]["address"] == "local/owner"
+        assert info["peers"][0]["internal"] is True
+
+        node.management.owner_action(
+            "identity", json.dumps({"name": "new-agent", "human": False}).encode()
+        )
+        assert node.cfg.agents["new-agent"].contacts == {"local/owner": []}
+        assert node.cfg.agents["owner"].contacts["local/new-agent"] == []
+    finally:
+        node.store.db.close()
+
+
 async def test_contact_change_preserves_external_edits(tmp_path):
     async with lab(tmp_path) as (_, east, _), client(east) as a:
         path = east.home / "node.json"
@@ -275,7 +316,7 @@ async def test_contact_change_preserves_external_edits(tmp_path):
         before["hub"]["token"] = "x" * 40
         path.write_text(json.dumps(before))
         await post(a, "local", name="agent", other="bot", status=400)
-        assert not east.cfg.agents["bot"].contacts
+        assert east.cfg.agents["bot"].contacts == {"east/owner": []}
         assert json.loads(path.read_text()) == before
 
 
@@ -293,7 +334,10 @@ async def test_multiple_agents_share_one_connection_not_permissions(tmp_path):
         assert len(relay.sockets) == 2
         connection = east.links["west"]
         await post(a, "contact", name="bot", address="west/bot", allowed=["review"])
-        assert east.cfg.agents["agent"].contacts == {"west/agent": []}
+        assert east.cfg.agents["agent"].contacts == {
+            "east/owner": [],
+            "west/agent": [],
+        }
         await post(a, "send", name="agent", to="west/bot", text="wrong identity", status=400)
         await post(a, "contact", name="bot", address="west/bot", allowed=None)
         await post(a, "send", name="bot", to="west/bot", text="removed", status=400)

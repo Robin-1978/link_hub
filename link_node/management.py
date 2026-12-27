@@ -121,9 +121,14 @@ class Management:
         info = self.node.operate(name, "list_peers", {})
         for peer in info["peers"]:
             address = peer["address"]
+            node_id, target = address.split("/")
+            if node_id == cfg.nodeId and cfg.agents[target].human:
+                # The local owner is a required protocol route, not a
+                # user-facing contact.  Keep the marker so App and console
+                # views can hide it while MCP still sees the exact address.
+                peer["internal"] = True
             if agent.chat_enabled:
                 peer["autoReply"] = address in agent.chatFrom
-            node_id, target = address.split("/")
             if node_id == cfg.nodeId and not cfg.agents[target].human:
                 local = cfg.agents[target]
                 peer["chatActive"] = local.chat_enabled and info["self"] in local.chatFrom

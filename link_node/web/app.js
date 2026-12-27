@@ -221,7 +221,10 @@ function renderActors() {
 function targets() {
   const identity = active();
   return identity
-    ? [...identity.peers, ...identity.rooms.map((room) => ({ address: "#" + room, path: "room" }))]
+    ? [
+        ...identity.peers.filter((p) => p.internal !== true),
+        ...identity.rooms.map((room) => ({ address: "#" + room, path: "room" })),
+      ]
     : [];
 }
 function renderContacts() {
@@ -236,7 +239,7 @@ function renderContacts() {
     p.address.toLowerCase().includes(query) || addressLabel(p.address).toLowerCase().includes(query),
   );
   $("count").textContent =
-    active().peers.filter((p) => p.connected).length + " 位在线 · " + active().rooms.length + " 个房间";
+    active().peers.filter((p) => p.internal !== true && p.connected).length + " 位在线 · " + active().rooms.length + " 个房间";
   $("peers").replaceChildren(
     ...filtered.map((p) => {
       const b = item(
@@ -640,7 +643,7 @@ function permissions() {
 function addIdentity() {
   openDialog("add", "添加 Agent");
   const newName = field("Agent 名称", "小写字母开头，可包含数字和连字符");
-  explain("每个 Agent 有独立的联系人和收件箱。MCP 配置会保存在节点目录中，默认不启动后台程序。");
+  explain("每个 Agent 有独立的联系人和收件箱。新 Agent 会自动连接本机管理员，其他联系人需单独添加。MCP 配置保存在节点目录中。");
   action("添加", async () => {
     const next = newName.value.trim();
     await modify("identity", { name: next, human: false });

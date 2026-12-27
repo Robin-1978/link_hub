@@ -21,6 +21,7 @@ from . import _protocol as rpc
 from . import owner_cli
 from .adapters import ADAPTER_REGISTRY, adapter_command
 from .config import Config, Hub, Runner, initialize
+from .contacts import ensure_owner_contacts
 from .capabilities import system_snapshot
 from .devices import Devices
 from .local import console_ready, local_server, node_lock, require_private, save
@@ -32,13 +33,17 @@ from .store import Store
 from .transport import link
 
 
-NODE_VERSION = "0.20.5"
+NODE_VERSION = "0.20.6"
 
 
 class Node:
     def __init__(self, home: Path):
         self.home = home
         self.cfg = Config.model_validate_json((home / "node.json").read_bytes())
+        # Older nodes could create an Agent and a human owner independently,
+        # leaving the internal local route absent. Repair that one-way setup
+        # before opening the store or accepting MCP calls.
+        ensure_owner_contacts(self)
         self.online = set()
         self.paths = {}
         self.store = Store(home / "node.sqlite", self.cfg)

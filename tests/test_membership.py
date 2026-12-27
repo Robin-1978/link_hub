@@ -28,8 +28,14 @@ async def test_live_request_number_and_exact_address(tmp_path):
         await phase(a, "paired")
         await phase(b, "paired")
         await wait(lambda: east.online and west.online)
-        assert west.cfg.agents["agent"].contacts == {"east/bot": []}
-        assert east.cfg.agents["bot"].contacts == {"west/agent": []}
+        assert west.cfg.agents["agent"].contacts == {
+            "west/owner": [],
+            "east/bot": [],
+        }
+        assert east.cfg.agents["bot"].contacts == {
+            "east/owner": [],
+            "west/agent": [],
+        }
         assert len(relay.sockets) == 2
         await post(b, "contact", name="agent", address="east/bot", allowed=["review"])
         await post(a, "request", name="bot", target="west/agent")
@@ -39,7 +45,10 @@ async def test_live_request_number_and_exact_address(tmp_path):
         await post(b, "decision", id=exact["id"], action="approve")
         await phase(b, "paired")
         await phase(a, "paired")
-        assert west.cfg.agents["agent"].contacts == {"east/bot": ["review"]}
+        assert west.cfg.agents["agent"].contacts == {
+            "west/owner": [],
+            "east/bot": ["review"],
+        }
         await relay.directory.online["east"].close()
         await wait(lambda: not east.membership.online)
         await wait(lambda: east.membership.online)
@@ -174,10 +183,17 @@ async def test_phone_and_browser_share_contact_approval(tmp_path):
             assert "result" in await manage(
                 "contact", name="bot", address="west/agent", allowed=["review"]
             )
-            assert east.cfg.agents["bot"].contacts == {"west/agent": ["review"]}
+            assert east.cfg.agents["bot"].contacts == {
+                "east/owner": [],
+                "west/agent": ["review"],
+            }
             assert "result" in await manage("request", name="owner", target="west/bot")
             incoming = await phase(b, "confirm")
             assert incoming["peer"] == "east/owner"
             await post(b, "decision", id=incoming["id"], action="approve")
             await phase(a, "paired")
-            assert east.cfg.agents["owner"].contacts == {"west/bot": []}
+            assert east.cfg.agents["owner"].contacts == {
+                "east/bot": [],
+                "east/agent": [],
+                "west/bot": [],
+            }

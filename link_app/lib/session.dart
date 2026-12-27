@@ -501,7 +501,10 @@ class NodeSession extends ChangeNotifier {
   }
 
   void _setContacts(Json identity) {
-    peers = (identity['peers'] as List).cast<Json>();
+    peers = (identity['peers'] as List)
+        .cast<Json>()
+        .where((peer) => peer['internal'] != true)
+        .toList(growable: false);
     rooms = (identity['rooms'] as List).cast<String>();
     final visible = conversations.toSet();
     history.removeWhere((peer, _) => !visible.contains(peer));

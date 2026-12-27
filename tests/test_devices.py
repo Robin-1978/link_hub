@@ -363,8 +363,15 @@ async def test_phone_chat_grant_and_replay_without_task_access(site):
             await post(owner, "contact", **policy, autoReply=False)
             assert not node.store.db.execute("SELECT 1 FROM native_sessions").fetchone()
             await post(owner, "contact", **policy, autoReply=True)
-            await post(owner, "contact", name="robin", address="east/bot", allowed=None)
-            assert node.cfg.agents["bot"].chatFrom == []
+            await post(
+                owner,
+                "contact",
+                name="robin",
+                address="east/bot",
+                allowed=None,
+                status=400,
+            )
+            assert node.cfg.agents["bot"].chatFrom == ["east/robin"]
 
 
 async def test_approval_and_certificate_are_both_required(site):
@@ -503,10 +510,17 @@ async def test_device_sync_pagination_task_updates_and_revoked_contact(site):
                 e["event"].get("task", {}).get("status") == "completed" for e in changed["entries"]
             )
             assert not any(e["event"]["text"].startswith("line ") for e in changed["entries"])
-            await post(owner, "contact", name="bot", address="east/robin", allowed=None)
-            assert (await sync())["error"]["code"] == -32602
+            await post(
+                owner,
+                "contact",
+                name="bot",
+                address="east/robin",
+                allowed=None,
+                status=400,
+            )
+            assert "result" in await sync()
             new = (await call(channel, "sync.snapshot"))["result"]
-            assert new["sync"]["scope"] != initial["sync"]["scope"]
+            assert new["sync"]["scope"] == initial["sync"]["scope"]
 
 
 async def test_only_one_device_binding_needed_to_delegate_to_another_node(site):

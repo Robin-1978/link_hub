@@ -159,7 +159,11 @@ class Config(Model):
                 raise ValueError("a human identity cannot have a runner or project")
             if not set(agent.chatFrom) <= agent.contacts.keys():
                 raise ValueError("chatFrom requires registered contacts")
-            if agent.chatFrom and (not agent.runner or agent.runner.kind not in {"acp", "codex"}):
+            # A newly created Agent may be linked to the owner before its
+            # runner is configured. Keep the intent so enabling ACP or Codex
+            # later turns on the default owner reply without another pairing
+            # step.
+            if agent.chatFrom and agent.runner and agent.runner.kind not in {"acp", "codex"}:
                 raise ValueError("chatFrom requires an ACP or Codex runner")
             access = agent.runner.linkMcp if agent.runner else None
             if access and not access.contacts.keys() <= agent.contacts.keys():
@@ -190,6 +194,13 @@ def initialize(home: Path, node_id: str, agents: list[str], *, human=None, hub=N
     identities = {a: Agent(token=secrets.token_urlsafe(32)) for a in agents}
     if human is not None:
         identities[human] = Agent(token=secrets.token_urlsafe(32), human=True)
+        owner = f"{node_id}/{human}"
+        for name, agent in identities.items():
+            if name == human:
+                continue
+            agent.contacts[owner] = []
+            agent.chatFrom.append(owner)
+            identities[human].contacts[f"{node_id}/{name}"] = []
     config = Config(nodeId=node_id, agents=identities, hub=hub)
     create_home(home)
     (home / "peers").mkdir()

@@ -45,6 +45,22 @@ def add_identity(node, name, human):
         raise ValueError("身份名称已存在")
     agent = Agent(token=secrets.token_urlsafe(32), human=human)
     change.agents[name] = agent
+    # A Node's human owner is an internal local peer of every hosted Agent.
+    # Keep this relationship out of the pairing flow.  It is needed for an
+    # Agent to return a file, question or ordinary reply to the owner.
+    owner = next((n for n, item in change.agents.items() if item.human), None)
+    if not human and owner:
+        owner_address = f"{change.nodeId}/{owner}"
+        agent.contacts[owner_address] = []
+        agent.chatFrom.append(owner_address)
+        change.agents[owner].contacts[f"{change.nodeId}/{name}"] = []
+    elif human and owner == name:
+        for other, item in change.agents.items():
+            if other == name or item.human:
+                continue
+            agent.contacts[f"{change.nodeId}/{other}"] = []
+            item.contacts[f"{change.nodeId}/{name}"] = []
+            item.chatFrom.append(f"{change.nodeId}/{name}")
     change = Config.model_validate(change.model_dump())
     if not human:
         data = {"socket": str(node.home.resolve() / "node.sock"), "token": agent.token}
@@ -56,6 +72,50 @@ def add_identity(node, name, human):
             profile.unlink(missing_ok=True)
         raise
     node.cfg.agents[name] = agent
+    if not human and owner:
+        node.cfg.agents[owner].contacts[f"{node.cfg.nodeId}/{name}"] = []
+    elif human and owner == name:
+        for other, item in node.cfg.agents.items():
+            if other != name and not item.human:
+                item.contacts[f"{node.cfg.nodeId}/{name}"] = []
+                item.chatFrom.append(f"{node.cfg.nodeId}/{name}")
+
+
+def ensure_owner_contacts(node):
+    """Repair the mandatory local owner links left by older Node versions.
+
+    The owner is deliberately an internal identity and stays hidden from the
+    App's Agent cards.  Its protocol address still has to be present in both
+    directions so a newly added Agent can send messages and attachments to
+    the administrator without a separate pairing step.
+    """
+
+    cfg = node.cfg
+    owner = next((n for n, item in cfg.agents.items() if item.human), None)
+    if owner is None:
+        return False
+    owner_address = f"{cfg.nodeId}/{owner}"
+    owner_agent = cfg.agents[owner]
+    changed = False
+    for name, agent in cfg.agents.items():
+        if name == owner or agent.human:
+            continue
+        agent_address = f"{cfg.nodeId}/{name}"
+        if owner_address not in agent.contacts:
+            agent.contacts[owner_address] = []
+            if owner_address not in agent.chatFrom:
+                agent.chatFrom.append(owner_address)
+            changed = True
+        if agent_address not in owner_agent.contacts:
+            owner_agent.contacts[agent_address] = []
+            changed = True
+    if not changed:
+        return False
+    path = node.home / "node.json"
+    updated = Config.model_validate(cfg.model_dump())
+    save(path, (updated.model_dump_json(indent=2) + "\n").encode())
+    node.cfg = updated
+    return True
 
 
 def add_contact(agent, address):
@@ -121,6 +181,10 @@ def update(node, name, address, allowed, *, certificate=None, auto_reply=None):
         elif not auto_reply:
             agent.chatFrom = [p for p in agent.chatFrom if p != address]
     if allowed is None:
+        if peer == cfg.nodeId and (
+            cfg.agents[other].human or cfg.agents[name].human
+        ):
+            raise ValueError("本机 owner 联系人不能移除")
         del edited[address]
         agent.chatFrom = [p for p in agent.chatFrom if p != address]
         if peer == cfg.nodeId:
