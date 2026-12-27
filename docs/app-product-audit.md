@@ -1,6 +1,6 @@
 # Link App 产品审查
 
-审查日期为 2026-12-27，基线为 App 0.0.55、Node 0.20.7。审查依据包括当前 Flutter 页面源码、Android 构建验收、设备互通测试和 Node 的模块边界。
+审查日期为 2026-12-28，基线为 App 0.0.56、Node 0.20.7。审查依据包括当前 Flutter 页面源码、Android 构建验收、设备互通测试和 Node 的模块边界。
 
 ## 结论
 
@@ -110,7 +110,7 @@ App 不再设置独立的会话一级页面。工作台始终提供 Link 收件�
 
 节点页面显示连接状态、Hub、同步时间、证书、缓存和绑定设备，基础信息完整。管理员页集中联系人、身份、自动回复、项目协作、附件、设备撤销和邀请新节点，也便于维护。
 
-管理员页目前是全 App 信息密度最高的页面。建议保持一个管理页，但使用三组折叠区。
+管理员页目前是全 App 信息密度最高的页面。当前保持一个管理页，联系人保持展开，设备安全和附件维护默认折叠。待处理的项目协作申请仍直接显示，避免把需要用户处理的事项藏起来。
 
 1. 联系人与 Agent
 2. 设备与安全
@@ -177,7 +177,7 @@ Node 本身已经是可长期运行的守护进程。仓库现在提供 `deploy/
 ## 推荐的下一轮顺序
 
 1. 把开发项目事件也纳入统一同步协调器，继续解决极端断线场景
-2. 把节点管理页改成三组折叠区，减少普通用户看到的权限和网络术语
+2. 在真实设备上继续验证不同屏幕尺寸和系统语言，保持管理页的低信息密度
 3. 将 Node 服务升级脚本接入正式发布流水线并补充 Windows 实机验收
 4. 增加搜索和归档
 
@@ -188,5 +188,5 @@ Node 本身已经是可长期运行的守护进程。仓库现在提供 `deploy/
 - Node 适配器已拆为 `project_adapters.py`、`codex_adapter.py` 和 `opencode_adapter.py`
 - Linux 和 Windows Node 服务安装入口已经加入 `deploy/`
 - `/ssd/ssd-cache/per-mobile/flutter/bin/flutter analyze` 通过，`flutter test` 通过，48 个 Flutter 测试全部通过
-- 使用 `/ssd/ssd-cache/per-mobile/jdk-17.0.15+6` 构建 Android ARM64 签名 Release。Release 通过 zipalign、单签名和 ARM64 校验，版本为 App 0.0.55，SHA-256 由发布记录提供
+- 使用 `/ssd/ssd-cache/per-mobile/jdk-17.0.15+6` 构建 Android ARM64 签名 Release。Release 通过 zipalign、单签名和 ARM64 校验，版本为 App 0.0.56，SHA-256 由发布记录提供
 - 当前工作区包含协议、同步、开发页和部署入口的实现变更，已提交并推送到 origin/main

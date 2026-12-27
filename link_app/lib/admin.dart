@@ -611,6 +611,7 @@ class _AdminPageState extends State<AdminPage> {
       final membership = admin['membership'] as Json;
       final number = membership['number'];
       final others = agents.where((i) => i['name'] != activeAgent);
+      final devices = (admin['devices'] as List).cast<Json>();
       return Scaffold(
         appBar: AppBar(
           title: Text(
@@ -633,7 +634,7 @@ class _AdminPageState extends State<AdminPage> {
                 ],
                 if (node.attachmentStats.isNotEmpty)
                   Card(
-                    child: ListTile(
+                    child: ExpansionTile(
                       leading: const Icon(
                         Icons.attach_file_rounded,
                         color: teal,
@@ -650,29 +651,43 @@ class _AdminPageState extends State<AdminPage> {
                         '${(node.attachmentStats['evictedCount'] ?? 0) == 0 ? '' : tr(context, ' · 已淘汰 ${node.attachmentStats['evictedCount']} 个超额文件', ' · evicted ${node.attachmentStats['evictedCount']} over-quota files')}'
                         '${(node.attachmentStats['remoteCount'] ?? 0) == 0 ? '' : tr(context, ' · ${node.attachmentStats['remoteCount']} 个远端附件', ' · ${node.attachmentStats['remoteCount']} remote attachments')}',
                       ),
-                      trailing: TextButton(
-                        onPressed: ready
-                            ? () async {
-                                if (!await _confirm(
-                                  context,
-                                  tr(
-                                    context,
-                                    '清理本地附件？',
-                                    'Clear local attachments?',
-                                  ),
-                                  tr(
-                                    context,
-                                    '会删除这个 Node 保存的本地附件文件，聊天记录仍保留，但这些附件不能再次下载。远端附件记录不会删除。',
-                                    'This deletes attachment files stored by this Node. Chat history remains, but these files cannot be downloaded again. Remote attachment records are not deleted.',
-                                  ),
-                                )) {
-                                  return;
-                                }
-                                await perform('attachments-clear', {});
-                              }
-                            : null,
-                        child: const LocalizedText('清理', english: 'Clear'),
-                      ),
+                      children: [
+                        ListTile(
+                          leading: const Icon(Icons.delete_outline_rounded),
+                          title: const LocalizedText(
+                            '清理本地附件',
+                            english: 'Clear local attachments',
+                          ),
+                          subtitle: const LocalizedText(
+                            '只删除这个 Node 保存的附件文件，聊天记录和远端附件记录仍保留。',
+                            english:
+                                'Deletes files stored by this Node. Chat history and remote attachment records remain.',
+                          ),
+                          trailing: TextButton(
+                            onPressed: ready
+                                ? () async {
+                                    if (!await _confirm(
+                                      context,
+                                      tr(
+                                        context,
+                                        '清理本地附件？',
+                                        'Clear local attachments?',
+                                      ),
+                                      tr(
+                                        context,
+                                        '会删除这个 Node 保存的本地附件文件，聊天记录仍保留，但这些附件不能再次下载。远端附件记录不会删除。',
+                                        'This deletes attachment files stored by this Node. Chat history remains, but these files cannot be downloaded again. Remote attachment records are not deleted.',
+                                      ),
+                                    )) {
+                                      return;
+                                    }
+                                    await perform('attachments-clear', {});
+                                  }
+                                : null,
+                            child: const LocalizedText('清理', english: 'Clear'),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 Card(
@@ -776,48 +791,68 @@ class _AdminPageState extends State<AdminPage> {
                     ],
                   ),
                 ),
-                const Section('绑定的设备', english: 'Bound devices'),
-                for (final d in (admin['devices'] as List).cast<Json>())
-                  Card(
-                    child: ListTile(
-                      title: Text(
-                        d['id'] == node.device.id
-                            ? tr(context, '这台手机', 'This phone')
-                            : d['admin']
-                            ? tr(context, '完整 Node 管理', 'Full Node management')
-                            : tr(context, '个人设备', 'Personal device'),
-                      ),
-                      subtitle: Text(
-                        '${d["id"].substring(0, 12)} · ${d["online"] ? tr(context, "在线", "Online") : tr(context, "离线", "Offline")}',
-                      ),
-                      trailing: d['id'] == node.device.id
-                          ? null
-                          : TextButton(
-                              onPressed: !ready
-                                  ? null
-                                  : () async {
-                                      if (await _confirm(
-                                            context,
-                                            tr(
-                                              context,
-                                              '撤销这台设备？',
-                                              'Revoke this device?',
-                                            ),
-                                            '${d["id"]}\n${tr(context, "撤销后需要重新扫码绑定。", "Scan again to bind it after revocation.")}',
-                                          ) &&
-                                          mounted) {
-                                        await perform('device-revoke', {
-                                          'id': d['id'],
-                                        });
-                                      }
-                                    },
-                              child: const LocalizedText(
-                                '撤销',
-                                english: 'Revoke',
-                              ),
-                            ),
+                Card(
+                  child: ExpansionTile(
+                    leading: const Icon(Icons.devices_outlined),
+                    title: const LocalizedText(
+                      '设备与安全',
+                      english: 'Devices and security',
                     ),
+                    subtitle: Text(
+                      tr(
+                        context,
+                        '${devices.length} 台已绑定设备',
+                        '${devices.length} bound device(s)',
+                      ),
+                    ),
+                    initiallyExpanded: false,
+                    children: [
+                      for (final d in devices)
+                        ListTile(
+                          title: Text(
+                            d['id'] == node.device.id
+                                ? tr(context, '这台手机', 'This phone')
+                                : d['admin']
+                                ? tr(
+                                    context,
+                                    '完整 Node 管理',
+                                    'Full Node management',
+                                  )
+                                : tr(context, '个人设备', 'Personal device'),
+                          ),
+                          subtitle: Text(
+                            '${d["id"].substring(0, 12)} · ${d["online"] ? tr(context, "在线", "Online") : tr(context, "离线", "Offline")}',
+                          ),
+                          trailing: d['id'] == node.device.id
+                              ? null
+                              : TextButton(
+                                  onPressed: !ready
+                                      ? null
+                                      : () async {
+                                          if (await _confirm(
+                                                context,
+                                                tr(
+                                                  context,
+                                                  '撤销这台设备？',
+                                                  'Revoke this device?',
+                                                ),
+                                                '${d["id"]}\n${tr(context, "撤销后需要重新扫码绑定。", "Scan again to bind it after revocation.")}',
+                                              ) &&
+                                              mounted) {
+                                            await perform('device-revoke', {
+                                              'id': d['id'],
+                                            });
+                                          }
+                                        },
+                                  child: const LocalizedText(
+                                    '撤销',
+                                    english: 'Revoke',
+                                  ),
+                                ),
+                        ),
+                    ],
                   ),
+                ),
                 if (membership['sponsor'] == true)
                   OutlinedButton(
                     onPressed: ready ? () => perform('invite-node', {}) : null,
