@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'development.dart';
 import 'identity.dart';
+import 'localization.dart';
 import 'project_picker.dart';
 import 'session.dart';
 import 'ui.dart';
@@ -32,7 +33,9 @@ class NodeSection extends StatelessWidget {
         : group.online
         ? scheme.primary
         : scheme.outline;
-    final transport = group.online ? group.connectionPath : '离线';
+    final transport = group.online
+        ? pathLabel(context, group.connectionPath)
+        : tr(context, '离线', 'Offline');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -55,14 +58,24 @@ class NodeSection extends StatelessWidget {
                 Icon(Icons.push_pin_rounded, size: 16, color: scheme.primary),
             ],
           ),
-          subtitle: Text('$transport · ${group.agentCount} Agent'),
+          subtitle: Text(
+            tr(
+              context,
+              '$transport · ${group.agentCount} Agent',
+              '$transport · ${group.agentCount} Agent',
+            ),
+          ),
           trailing: PopupMenuButton<String>(
-            tooltip: '节点排序',
+            tooltip: tr(context, '节点排序', 'Node order'),
             onSelected: (_) => onTogglePin(),
             itemBuilder: (context) => [
               PopupMenuItem(
                 value: 'pin',
-                child: Text(pinned ? '取消置顶' : '置顶节点'),
+                child: Text(
+                  pinned
+                      ? tr(context, '取消置顶', 'Unpin Node')
+                      : tr(context, '置顶节点', 'Pin Node'),
+                ),
               ),
             ],
           ),
@@ -155,7 +168,11 @@ class _AgentUpgradeHint extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Text(
-    '$label 尚未发现可用的 Codex 或 OpenCode 客户端',
+    tr(
+      context,
+      '$label 尚未发现可用的 Codex 或 OpenCode 客户端',
+      'No usable Codex or OpenCode client was found on $label',
+    ),
     style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
   );
 }
@@ -178,12 +195,26 @@ class _AgentCardState extends State<_AgentCard> {
     setState(() => opening = true);
     try {
       if (!node.canSend) {
-        notice(context, '节点离线，暂时无法打开工作区');
+        notice(
+          context,
+          tr(
+            context,
+            '节点离线，暂时无法打开工作区',
+            'The Node is offline. The workspace cannot be opened yet.',
+          ),
+        );
         return;
       }
       final source = widget.source;
       if (source == null) {
-        notice(context, '请先在 ${node.label} 所在电脑配置并启动 Codex 或 OpenCode');
+        notice(
+          context,
+          tr(
+            context,
+            '请先在 ${node.label} 所在电脑配置并启动 Codex 或 OpenCode',
+            'Configure and start Codex or OpenCode on ${node.label} first.',
+          ),
+        );
         return;
       }
       if (mounted) {
@@ -207,10 +238,10 @@ class _AgentCardState extends State<_AgentCard> {
     final isOpenCode = (provider ?? widget.name) == 'opencode';
     final canDevelop = !opening && node.canSend && provider != null;
     final linkLabel = node.connecting
-        ? '连接中'
+        ? tr(context, '连接中', 'Connecting')
         : !node.online
-        ? '离线'
-        : '${node.connectionPath}${node.writable ? '' : ' · 只读'}';
+        ? tr(context, '离线', 'Offline')
+        : '${pathLabel(context, node.connectionPath)}${node.writable ? '' : tr(context, ' · 只读', ' · Read-only')}';
     final linkColor = node.connecting
         ? amber
         : !node.online

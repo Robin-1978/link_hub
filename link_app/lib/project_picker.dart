@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'development.dart';
 import 'identity.dart';
+import 'localization.dart';
 import 'session.dart';
 import 'ui.dart';
 
@@ -91,7 +92,9 @@ class _PickerState extends State<ProjectPicker> {
     } catch (e) {
       if (mounted && revision == ticket) {
         failed = true;
-        failure = e is LinkError ? e.message : '暂时无法读取列表';
+        failure = e is LinkError
+            ? localizedError(context, e)
+            : tr(context, '暂时无法读取列表', 'Could not read the list for now');
       }
     } finally {
       if (mounted && revision == ticket) setState(() => loading = false);
@@ -141,7 +144,16 @@ class _PickerState extends State<ProjectPicker> {
       );
     } catch (e) {
       if (mounted) {
-        notice(context, e is LinkError ? e.message : '无法打开该会话，请刷新后再试');
+        notice(
+          context,
+          e is LinkError
+              ? localizedError(context, e)
+              : tr(
+                  context,
+                  '无法打开该会话，请刷新后再试',
+                  'Could not open the session. Refresh and try again.',
+                ),
+        );
       }
     } finally {
       if (mounted) {
@@ -163,19 +175,24 @@ class _PickerState extends State<ProjectPicker> {
     );
     final busy = opening || loading;
     final type = folders
-        ? '目录'
+        ? tr(context, '目录', 'directory')
         : sessions
-        ? '会话'
-        : '项目';
+        ? tr(context, '会话', 'session')
+        : tr(context, '项目', 'project');
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          folder?['title'] ?? (folders ? '选择目录' : '选择项目'),
+          folder?['title'] ??
+              tr(
+                context,
+                folders ? '选择目录' : '选择项目',
+                folders ? 'Choose directory' : 'Choose project',
+              ),
           overflow: TextOverflow.ellipsis,
         ),
         actions: [
           IconButton(
-            tooltip: '刷新',
+            tooltip: tr(context, '刷新', 'Refresh'),
             onPressed: busy || !available ? null : () => load(refresh: true),
             icon: const Icon(Icons.refresh_rounded),
           ),
@@ -190,7 +207,10 @@ class _PickerState extends State<ProjectPicker> {
                 [
                   node.label,
                   agentName(widget.source['provider']),
-                  if (folders) '工作区' else if (sessions) '会话',
+                  if (folders)
+                    tr(context, '工作区', 'Workspace')
+                  else if (sessions)
+                    tr(context, '会话', 'Session'),
                 ].join('  /  '),
                 style: TextStyle(
                   color: scheme.onSurfaceVariant,
@@ -198,7 +218,11 @@ class _PickerState extends State<ProjectPicker> {
                 ),
               ),
               if (!available)
-                const Text('节点已离线或工作区访问已关闭')
+                LocalizedText(
+                  '节点已离线或工作区访问已关闭',
+                  english:
+                      'The Node is offline or workspace access is disabled.',
+                )
               else ...[
                 if (folders && directory != null && !failed)
                   Column(
@@ -207,12 +231,18 @@ class _PickerState extends State<ProjectPicker> {
                       FilledButton.icon(
                         onPressed: busy ? null : () => open(),
                         icon: const Icon(Icons.add_comment_outlined),
-                        label: const Text('在此目录新建会话'),
+                        label: const LocalizedText(
+                          '在此目录新建会话',
+                          english: 'Create a session in this directory',
+                        ),
                       ),
                       TextButton.icon(
                         onPressed: busy ? null : () => open(newFolder: true),
                         icon: const Icon(Icons.create_new_folder_outlined),
-                        label: const Text('新建文件夹和会话'),
+                        label: const LocalizedText(
+                          '新建文件夹和会话',
+                          english: 'Create folder and session',
+                        ),
                       ),
                     ],
                   )
@@ -220,7 +250,7 @@ class _PickerState extends State<ProjectPicker> {
                   FilledButton.icon(
                     onPressed: busy || failed ? null : () => open(),
                     icon: const Icon(Icons.add_rounded),
-                    label: const Text('新建会话'),
+                    label: const LocalizedText('新建会话', english: 'New session'),
                   )
                 else if (!folders && widget.source['workspace'] == true)
                   Card(
@@ -230,8 +260,15 @@ class _PickerState extends State<ProjectPicker> {
                         Icons.drive_folder_upload_outlined,
                         color: teal,
                       ),
-                      title: const Text('打开其他目录'),
-                      subtitle: const Text('选择已有目录，或新建文件夹'),
+                      title: const LocalizedText(
+                        '打开其他目录',
+                        english: 'Open another directory',
+                      ),
+                      subtitle: const LocalizedText(
+                        '选择已有目录，或新建文件夹',
+                        english:
+                            'Choose an existing directory or create a folder',
+                      ),
                       trailing: const Icon(Icons.chevron_right_rounded),
                     ),
                   ),
@@ -241,13 +278,21 @@ class _PickerState extends State<ProjectPicker> {
                   Text(
                     failure ??
                         (folders
-                            ? '目录不可用，请返回上一级重新选择'
-                            : '暂时无法读取$type，请确认电脑上的客户端可用。'),
+                            ? tr(
+                                context,
+                                '目录不可用，请返回上一级重新选择',
+                                'Directory unavailable. Go back and choose another one.',
+                              )
+                            : tr(
+                                context,
+                                '暂时无法读取$type，请确认电脑上的客户端可用。',
+                                'Could not read the $type. Check that the client is available on the computer.',
+                              )),
                     style: const TextStyle(color: amber),
                   ),
                   OutlinedButton(
                     onPressed: () => load(refresh: true),
-                    child: const Text('重试'),
+                    child: const LocalizedText('重试', english: 'Retry'),
                   ),
                 ],
                 if (!failed && rows.isNotEmpty) ...[
@@ -255,18 +300,24 @@ class _PickerState extends State<ProjectPicker> {
                     controller: search,
                     onChanged: (_) => setState(() {}),
                     decoration: InputDecoration(
-                      hintText: '搜索$type',
+                      hintText: tr(context, '搜索$type', 'Search $type'),
                       prefixIcon: const Icon(Icons.search_rounded),
                       suffixIcon: filter.isEmpty
                           ? null
                           : IconButton(
-                              tooltip: '清空',
+                              tooltip: tr(context, '清空', 'Clear'),
                               onPressed: () => setState(search.clear),
                               icon: const Icon(Icons.close),
                             ),
                     ),
                   ),
-                  if (visible.isEmpty) const Center(child: Text('没有匹配结果')),
+                  if (visible.isEmpty)
+                    Center(
+                      child: LocalizedText(
+                        '没有匹配结果',
+                        english: 'No matching results',
+                      ),
+                    ),
                   for (final item in visible)
                     Card(
                       child: ListTile(
@@ -290,7 +341,12 @@ class _PickerState extends State<ProjectPicker> {
                             ? null
                             : Text(
                                 [
-                                  if (!sessions) '${item['count']} 个会话',
+                                  if (!sessions)
+                                    tr(
+                                      context,
+                                      '${item['count']} 个会话',
+                                      '${item['count']} sessions',
+                                    ),
                                   if (item['updatedAt'] > 0)
                                     stamp(
                                       DateTime.fromMillisecondsSinceEpoch(
@@ -308,10 +364,14 @@ class _PickerState extends State<ProjectPicker> {
                     child: Center(
                       child: Text(
                         folders
-                            ? '没有子目录'
+                            ? tr(context, '没有子目录', 'No subdirectories')
                             : sessions
-                            ? '还没有会话，发条指令开始工作'
-                            : '尚未发现项目',
+                            ? tr(
+                                context,
+                                '还没有会话，发条指令开始工作',
+                                'No sessions yet. Send an instruction to start working.',
+                              )
+                            : tr(context, '尚未发现项目', 'No projects found'),
                         style: TextStyle(color: scheme.onSurfaceVariant),
                       ),
                     ),
@@ -359,11 +419,19 @@ class _NewSessionState extends State<_NewSession> {
               unicode: true,
             ).hasMatch(name) ||
             name.endsWith('.'))) {
-      setState(() => error = '请填写单个文件夹名，不能包含路径');
+      setState(
+        () => error = tr(
+          context,
+          '请填写单个文件夹名，不能包含路径',
+          'Enter one folder name without a path',
+        ),
+      );
       return;
     }
     if (text.isEmpty) {
-      setState(() => error = '请输入第一条指令');
+      setState(
+        () => error = tr(context, '请输入第一条指令', 'Enter the first instruction'),
+      );
       return;
     }
     setState(() {
@@ -384,7 +452,13 @@ class _NewSessionState extends State<_NewSession> {
       setState(() {
         sending = false;
         uncertain = true;
-        error = e is LinkError ? e.message : '未收到确认，请返回核对会话列表，避免重复提交';
+        error = e is LinkError
+            ? e.message
+            : tr(
+                context,
+                '未收到确认，请返回核对会话列表，避免重复提交',
+                'No confirmation arrived. Return and check the session list before submitting again.',
+              );
       });
     }
   }
@@ -406,7 +480,11 @@ class _NewSessionState extends State<_NewSession> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('新建会话', style: Theme.of(context).textTheme.titleLarge),
+              LocalizedText(
+                '新建会话',
+                english: 'New session',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
               const SizedBox(height: 6),
               Text(
                 '${widget.node.label}  /  ${widget.project['title']}',
@@ -419,7 +497,9 @@ class _NewSessionState extends State<_NewSession> {
                   autofocus: true,
                   enabled: !sending && !uncertain,
                   textInputAction: TextInputAction.next,
-                  decoration: const InputDecoration(labelText: '新文件夹名称'),
+                  decoration: InputDecoration(
+                    labelText: tr(context, '新文件夹名称', 'New folder name'),
+                  ),
                 ),
                 const SizedBox(height: 12),
               ],
@@ -430,9 +510,13 @@ class _NewSessionState extends State<_NewSession> {
                 minLines: 2,
                 maxLines: 5,
                 maxLength: 8192,
-                decoration: const InputDecoration(
-                  labelText: '第一条指令',
-                  hintText: '希望 Agent 做什么？',
+                decoration: InputDecoration(
+                  labelText: tr(context, '第一条指令', 'First instruction'),
+                  hintText: tr(
+                    context,
+                    '希望 Agent 做什么？',
+                    'What should the Agent do?',
+                  ),
                 ),
               ),
               if (error != null)
@@ -448,10 +532,10 @@ class _NewSessionState extends State<_NewSession> {
                     : submit,
                 child: Text(
                   sending
-                      ? '正在发送…'
+                      ? tr(context, '正在发送…', 'Sending…')
                       : uncertain
-                      ? '返回核对'
-                      : '发送并开始',
+                      ? tr(context, '返回核对', 'Return and review')
+                      : tr(context, '发送并开始', 'Send and start'),
                 ),
               ),
             ],

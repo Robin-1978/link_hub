@@ -5,6 +5,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import 'identity.dart';
+import 'localization.dart';
 import 'messages.dart';
 import 'session.dart';
 import 'threads.dart';
@@ -22,7 +23,14 @@ void openConversation(
 }) {
   final pending = session.outstanding(peer)?['threadId'];
   if (pending != null && pending != (initialThread ?? focus?['threadId'])) {
-    notice(context, '已打开上次发送结果未知的会话，请先核对。');
+    notice(
+      context,
+      tr(
+        context,
+        '已打开上次发送结果未知的会话，请先核对。',
+        'This conversation has an unknown previous send result. Review it first.',
+      ),
+    );
     focus = null;
     initialThread = pending;
   }
@@ -236,18 +244,23 @@ class _ConversationState extends State<Conversation> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('删除这个 Link 会话？'),
-        content: const Text(
+        title: const LocalizedText(
+          '删除这个 Link 会话？',
+          english: 'Delete this Link conversation?',
+        ),
+        content: const LocalizedText(
           '只删除本机当前身份保存的 Link 消息。对方节点和 Codex/OpenCode 原生会话不会改变。',
+          english:
+              'Only Link messages saved for the current identity on this phone will be deleted. The peer Node and native Codex/OpenCode session will not change.',
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
+            child: const LocalizedText('取消', english: 'Cancel'),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('删除'),
+            child: const LocalizedText('删除', english: 'Delete'),
           ),
         ],
       ),
@@ -256,7 +269,14 @@ class _ConversationState extends State<Conversation> {
     try {
       final result = await node.clearConversation(peer, id);
       if (mounted) {
-        notice(context, '已删除 ${result['removed'] ?? 0} 条 Link 消息');
+        notice(
+          context,
+          tr(
+            context,
+            '已删除 ${result['removed'] ?? 0} 条 Link 消息',
+            'Deleted ${result['removed'] ?? 0} Link messages',
+          ),
+        );
         Navigator.pop(context, true);
       }
     } catch (e) {
@@ -283,30 +303,44 @@ class _ConversationState extends State<Conversation> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(complete ? '提交任务结果' : '取消任务？'),
+        title: Text(
+          tr(
+            context,
+            complete ? '提交任务结果' : '取消任务？',
+            complete ? 'Submit task result' : 'Cancel task?',
+          ),
+        ),
         content: complete
             ? TextField(
                 minLines: 2,
                 maxLines: 5,
                 maxLength: Wire.textLimit,
                 onChanged: (v) => text = v.trim(),
-                decoration: InputDecoration(labelText: '发给 $peer'),
+                decoration: InputDecoration(
+                  labelText: tr(context, '发给 $peer', 'Send to $peer'),
+                ),
               )
-            : const Text('已发生的外部操作不会自动撤销。'),
+            : const LocalizedText(
+                '已发生的外部操作不会自动撤销。',
+                english:
+                    'External operations that already happened will not be undone automatically.',
+              ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('返回'),
+            child: const LocalizedText('返回', english: 'Back'),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('确定'),
+            child: const LocalizedText('确定', english: 'Confirm'),
           ),
         ],
       ),
     );
     if (!mounted || ok != true) return;
-    if (complete && text.isEmpty) return notice(context, '请填写处理结果');
+    if (complete && text.isEmpty) {
+      return notice(context, tr(context, '请填写处理结果', 'Enter a result first'));
+    }
     try {
       await node.manage('task', {
         'name': node.actor,
@@ -389,7 +423,7 @@ class _ConversationState extends State<Conversation> {
       message.clear();
       reply = null;
       node.keepDraft(peer, threadId, null);
-      notice(context, '附件已发送');
+      notice(context, tr(context, '附件已发送', 'Attachment sent'));
     } catch (e) {
       if (mounted) notice(context, e);
     } finally {
@@ -447,7 +481,13 @@ class _ConversationState extends State<Conversation> {
                 fit: BoxFit.contain,
                 errorBuilder: (_, error, _) => Padding(
                   padding: const EdgeInsets.all(24),
-                  child: Text('无法预览图片：$error'),
+                  child: Text(
+                    tr(
+                      context,
+                      '无法预览图片：$error',
+                      'Could not preview image: $error',
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -518,15 +558,21 @@ class _ConversationState extends State<Conversation> {
     final disk = data['disk'] as Json? ?? const <String, dynamic>{};
     final load = data['load'] as Json? ?? const <String, dynamic>{};
     final items = [
-      ('CPU', '${data['cpuCount'] ?? '—'} 核'),
-      ('负载', load['one'] == null ? '—' : '${load['one']} / 1m'),
+      ('CPU', '${data['cpuCount'] ?? '—'} ${tr(context, '核', 'cores')}'),
       (
-        '内存',
-        memory == null
-            ? '不可用'
-            : '${memory['usedPercent']}% · ${bytes(memory['availableBytes'])} 可用',
+        tr(context, '负载', 'Load'),
+        load['one'] == null ? '—' : '${load['one']} / 1m',
       ),
-      ('磁盘', '${disk['usedPercent'] ?? '—'}% · ${bytes(disk['freeBytes'])} 可用'),
+      (
+        tr(context, '内存', 'Memory'),
+        memory == null
+            ? tr(context, '不可用', 'Unavailable')
+            : '${memory['usedPercent']}% · ${bytes(memory['availableBytes'])} ${tr(context, '可用', 'available')}',
+      ),
+      (
+        tr(context, '磁盘', 'Disk'),
+        '${disk['usedPercent'] ?? '—'}% · ${bytes(disk['freeBytes'])} ${tr(context, '可用', 'available')}',
+      ),
     ];
     return Card(
       margin: const EdgeInsets.fromLTRB(14, 8, 14, 0),
@@ -539,9 +585,10 @@ class _ConversationState extends State<Conversation> {
               children: [
                 const Icon(Icons.monitor_heart_outlined, color: teal, size: 19),
                 const SizedBox(width: 8),
-                const Text(
+                LocalizedText(
                   '本机状态',
-                  style: TextStyle(fontWeight: FontWeight.w700),
+                  english: 'Host status',
+                  style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
                 const Spacer(),
                 Text(
@@ -554,7 +601,7 @@ class _ConversationState extends State<Conversation> {
                 IconButton(
                   onPressed: checkingHost ? null : inspectHost,
                   icon: const Icon(Icons.refresh_rounded, size: 18),
-                  tooltip: '刷新状态',
+                  tooltip: tr(context, '刷新状态', 'Refresh status'),
                   visualDensity: VisualDensity.compact,
                 ),
               ],
@@ -611,15 +658,17 @@ class _ConversationState extends State<Conversation> {
       final active = member && !sending && pending == null;
       final title = threadTitle(events);
       final suffix = !member
-          ? '会话不可用'
+          ? tr(context, '会话不可用', 'Session unavailable')
           : !node.online
           ? ''
           : [
-              if (!node.writable) '只读',
-              if (localChat == true) '自动回复',
-              if (localChat == false) '自动回复已关',
+              if (!node.writable) tr(context, '只读', 'Read-only'),
+              if (localChat == true) tr(context, '自动回复', 'Auto-reply'),
+              if (localChat == false) tr(context, '自动回复已关', 'Auto-reply off'),
             ].join(' · ');
-      final pathLabel = node.online ? node.connectionPath : '离线';
+      final pathText = node.online
+          ? pathLabel(context, node.connectionPath)
+          : tr(context, '离线', 'Offline');
       final pathIcon = !node.online
           ? Icons.cloud_off_outlined
           : node.connectionPath == 'P2P 直连'
@@ -652,7 +701,9 @@ class _ConversationState extends State<Conversation> {
                     Expanded(
                       child: Text(
                         [
-                          node.personal ? node.label : '发自 $identity',
+                          node.personal
+                              ? node.label
+                              : tr(context, '发自 $identity', 'From $identity'),
                           if (suffix.isNotEmpty) suffix,
                         ].join(' · '),
                         style: TextStyle(
@@ -668,7 +719,7 @@ class _ConversationState extends State<Conversation> {
                     Icon(pathIcon, size: 14, color: pathColor),
                     const SizedBox(width: 3),
                     Text(
-                      pathLabel,
+                      pathText,
                       style: TextStyle(
                         fontSize: 12,
                         color: pathColor,
@@ -689,13 +740,17 @@ class _ConversationState extends State<Conversation> {
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : const Icon(Icons.monitor_heart_outlined),
-                  tooltip: '查看本机状态',
+                  tooltip: tr(context, '查看本机状态', 'View host status'),
                 ),
               if (threaded && node.admin != null && node.canSend)
                 IconButton(
                   onPressed: clearCurrentThread,
                   icon: const Icon(Icons.delete_outline_rounded),
-                  tooltip: '删除当前 Link 会话',
+                  tooltip: tr(
+                    context,
+                    '删除当前 Link 会话',
+                    'Delete current Link conversation',
+                  ),
                 ),
               IconButton(
                 onPressed: node.connecting ? null : refreshConversation,
@@ -704,7 +759,11 @@ class _ConversationState extends State<Conversation> {
                       ? Icons.refresh_rounded
                       : Icons.cloud_off_outlined,
                 ),
-                tooltip: node.online ? '刷新' : '重新连接',
+                tooltip: tr(
+                  context,
+                  node.online ? '刷新' : '重新连接',
+                  node.online ? 'Refresh' : 'Reconnect',
+                ),
               ),
             ],
             bottom: threaded
@@ -732,10 +791,22 @@ class _ConversationState extends State<Conversation> {
                         ),
                         child: Text(
                           !member
-                              ? '该会话已不可见'
+                              ? tr(
+                                  context,
+                                  '该会话已不可见',
+                                  'This conversation is no longer visible',
+                                )
                               : !drafting
-                              ? '当前设备只读，无法发送消息'
-                              : '节点离线，可以先写草稿，连接后手动发送。',
+                              ? tr(
+                                  context,
+                                  '当前设备只读，无法发送消息',
+                                  'This device is read-only and cannot send messages',
+                                )
+                              : tr(
+                                  context,
+                                  '节点离线，可以先写草稿，连接后手动发送。',
+                                  'The Node is offline. You can write a draft and send it manually after reconnecting.',
+                                ),
                           style: const TextStyle(color: amber, fontSize: 13),
                         ),
                       ),
@@ -747,12 +818,30 @@ class _ConversationState extends State<Conversation> {
                               child: SingleChildScrollView(
                                 child: Hint(
                                   Icons.chat_bubble_outline_rounded,
-                                  threaded ? '开始新会话' : '开始聊天',
+                                  threaded
+                                      ? tr(
+                                          context,
+                                          '开始新会话',
+                                          'Start a new session',
+                                        )
+                                      : tr(context, '开始聊天', 'Start chatting'),
                                   localChat == false
-                                      ? '对方未开启自动回复，消息会保存在收件箱。'
+                                      ? tr(
+                                          context,
+                                          '对方未开启自动回复，消息会保存在收件箱。',
+                                          'Auto-reply is off on the other side. Messages will stay in the inbox.',
+                                        )
                                       : threaded
-                                      ? '发送第一条消息后，后续对话会保存在这里。'
-                                      : '在下方输入消息。',
+                                      ? tr(
+                                          context,
+                                          '发送第一条消息后，后续对话会保存在这里。',
+                                          'After the first message, the session will be kept here.',
+                                        )
+                                      : tr(
+                                          context,
+                                          '在下方输入消息。',
+                                          'Enter a message below.',
+                                        ),
                                 ),
                               ),
                             )
@@ -775,7 +864,13 @@ class _ConversationState extends State<Conversation> {
                                           child: TextButton(
                                             onPressed: loading ? null : more,
                                             child: Text(
-                                              loading ? '加载中…' : '查看更早的消息',
+                                              tr(
+                                                context,
+                                                loading ? '加载中…' : '查看更早的消息',
+                                                loading
+                                                    ? 'Loading…'
+                                                    : 'View earlier messages',
+                                              ),
                                             ),
                                           ),
                                         );
@@ -823,9 +918,13 @@ class _ConversationState extends State<Conversation> {
                           padding: const EdgeInsets.all(12),
                           child: Column(
                             children: [
-                              const Text(
-                                '上次提交结果未知，请先核对会话。重试会沿用原请求编号。',
-                                style: TextStyle(color: amber),
+                              Text(
+                                tr(
+                                  context,
+                                  '上次提交结果未知，请先核对会话。重试会沿用原请求编号。',
+                                  'The previous send result is unknown. Review the conversation first. Retry keeps the original request ID.',
+                                ),
+                                style: const TextStyle(color: amber),
                               ),
                               Text(
                                 pending['text'],
@@ -838,13 +937,19 @@ class _ConversationState extends State<Conversation> {
                                     onPressed: sending
                                         ? null
                                         : () => node.discard(peer),
-                                    child: const Text('停止重试'),
+                                    child: const LocalizedText(
+                                      '停止重试',
+                                      english: 'Discard retry',
+                                    ),
                                   ),
                                   FilledButton(
                                     onPressed: enabled && !sending
                                         ? () => submit(retry: true)
                                         : null,
-                                    child: const Text('重试原请求'),
+                                    child: const LocalizedText(
+                                      '重试原请求',
+                                      english: 'Retry original request',
+                                    ),
                                   ),
                                 ],
                               ),
@@ -882,7 +987,11 @@ class _ConversationState extends State<Conversation> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    '回复 ${peerLabel(event['sender'])} · ${event['text']}',
+                    tr(
+                      context,
+                      '回复 ${peerLabel(event['sender'])} · ${event['text']}',
+                      'Reply to ${peerLabel(event['sender'])} · ${event['text']}',
+                    ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -892,7 +1001,7 @@ class _ConversationState extends State<Conversation> {
                       ? () => setState(() => reply = null)
                       : null,
                   icon: const Icon(Icons.close),
-                  tooltip: '取消回复',
+                  tooltip: tr(context, '取消回复', 'Cancel reply'),
                 ),
               ],
             ),
@@ -912,14 +1021,18 @@ class _ConversationState extends State<Conversation> {
                     counterText: '',
                     isDense: true,
                     hintText: pending
-                        ? '请先核对发送结果'
+                        ? tr(
+                            context,
+                            '请先核对发送结果',
+                            'Review the send result first',
+                          )
                         : !editable && !sending
-                        ? '只读会话'
+                        ? tr(context, '只读会话', 'Read-only conversation')
                         : !node.online
-                        ? '写草稿…'
+                        ? tr(context, '写草稿…', 'Write a draft…')
                         : reply != null
-                        ? '输入回复…'
-                        : '输入消息…',
+                        ? tr(context, '输入回复…', 'Write a reply…')
+                        : tr(context, '输入消息…', 'Write a message…'),
                     filled: true,
                     fillColor: Theme.of(
                       context,
@@ -954,7 +1067,7 @@ class _ConversationState extends State<Conversation> {
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.attach_file_rounded),
-                tooltip: '添加文件或图片',
+                tooltip: tr(context, '添加文件或图片', 'Attach file or image'),
               ),
               FilledButton(
                 onPressed: sendable ? () => submit() : null,
@@ -967,7 +1080,7 @@ class _ConversationState extends State<Conversation> {
                         dimension: 18,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
-                    : const Text('发送'),
+                    : LocalizedText('发送', english: 'Send'),
               ),
             ],
           ),

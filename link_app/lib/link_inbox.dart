@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'conversation.dart';
 import 'identity.dart';
 import 'inbox.dart';
+import 'localization.dart';
 import 'session.dart';
 import 'ui.dart';
 
@@ -15,14 +16,22 @@ class LinkInboxCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final unread = inbox.newCount;
     final subtitle = unread > 0
-        ? '$unread 条未读 · ${inbox.recent.length} 个会话'
+        ? tr(
+            context,
+            '$unread 条未读 · ${inbox.recent.length} 个会话',
+            '$unread unread · ${inbox.recent.length} conversations',
+          )
         : inbox.recent.isEmpty
-        ? '暂无动态 · 查看收件箱'
-        : '${inbox.recent.length} 个会话 · 查看最近动态';
+        ? tr(context, '暂无动态 · 查看收件箱', 'No activity · Open inbox')
+        : tr(
+            context,
+            '${inbox.recent.length} 个会话 · 查看最近动态',
+            '${inbox.recent.length} conversations · View recent activity',
+          );
     return Card(
       child: ListTile(
         leading: const Icon(Icons.inbox_outlined, color: teal),
-        title: const Text('Link 收件箱'),
+        title: const LocalizedText('Link 收件箱', english: 'Link Inbox'),
         subtitle: Text(subtitle),
         trailing: Badge.count(
           count: unread > 99 ? 99 : unread,
@@ -60,7 +69,9 @@ class LinkInboxPage extends StatelessWidget {
           .take(12)
           .toList();
       return Scaffold(
-        appBar: AppBar(title: const Text('Link 收件箱')),
+        appBar: AppBar(
+          title: const LocalizedText('Link 收件箱', english: 'Link Inbox'),
+        ),
         body: SafeArea(
           child: PageList(
             children: [
@@ -69,34 +80,49 @@ class LinkInboxPage extends StatelessWidget {
                   children: [
                     Expanded(
                       child: Text(
-                        '${inbox.newCount} 条未读',
+                        tr(
+                          context,
+                          '${inbox.newCount} 条未读',
+                          '${inbox.newCount} unread',
+                        ),
                         style: const TextStyle(fontWeight: FontWeight.w700),
                       ),
                     ),
                     TextButton.icon(
                       onPressed: inbox.markAll,
                       icon: const Icon(Icons.done_all, size: 18),
-                      label: const Text('全部已读'),
+                      label: const LocalizedText(
+                        '全部已读',
+                        english: 'Mark all read',
+                      ),
                     ),
                   ],
                 ),
               if (attention.isNotEmpty) ...[
-                const Section('需要核对'),
+                Section(tr(context, '需要核对', 'Needs review')),
                 for (final item in attention)
                   ActivityCard(item.$1, item.$2, item.$3),
               ],
               if (unread.isNotEmpty) ...[
-                const Section('未读动态'),
+                Section(tr(context, '未读动态', 'Unread activity')),
                 for (final item in unread)
                   ActivityCard(item.$1, item.$2, item.$3),
               ],
               if (recent.isNotEmpty) ...[
-                const Section('最近动态'),
+                Section(tr(context, '最近动态', 'Recent activity')),
                 for (final item in recent)
                   ActivityCard(item.$1, item.$2, item.$3),
               ],
               if (inbox.newCount == 0 && recent.isEmpty && attention.isEmpty)
-                const Hint(Icons.inbox_outlined, '收件箱为空', '新的 Link 消息会在这里出现。'),
+                Hint(
+                  Icons.inbox_outlined,
+                  tr(context, '收件箱为空', 'Inbox is empty'),
+                  tr(
+                    context,
+                    '新的 Link 消息会在这里出现。',
+                    'New Link messages will appear here.',
+                  ),
+                ),
             ],
           ),
         ),
@@ -119,7 +145,9 @@ class ActivityCard extends StatelessWidget {
       'unknown',
       'revoked',
     ].contains(event['delivery']);
-    final label = bad ? deliveries[event['delivery']] : kinds[event['kind']];
+    final label = bad
+        ? deliveryLabel(context, event['delivery'])
+        : kindLabel(context, event['kind']);
     final attachments =
         (event['attachments'] as List?)?.cast<Json>() ?? const [];
     return Card(
@@ -128,7 +156,7 @@ class ActivityCard extends StatelessWidget {
         title: Row(
           children: [
             BadgeText(
-              label ?? '事件',
+              label,
               color: bad || event['kind'] == 'blocked' ? amber : teal,
             ),
             const SizedBox(width: 8),
@@ -159,7 +187,11 @@ class ActivityCard extends StatelessWidget {
                       ),
                       const SizedBox(width: 4),
                       Text(
-                        '${attachments.length} 个附件 · 打开会话查看',
+                        tr(
+                          context,
+                          '${attachments.length} 个附件 · 打开会话查看',
+                          '${attachments.length} attachment(s) · Open conversation',
+                        ),
                         style: TextStyle(
                           color: Theme.of(context).colorScheme.primary,
                           fontSize: 12,

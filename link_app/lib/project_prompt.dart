@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'identity.dart';
+import 'localization.dart';
 import 'markup.dart';
 import 'session.dart';
 import 'ui.dart';
@@ -39,6 +40,8 @@ class _DecisionState extends State<_Decision> {
     if (sending || !current) return;
     setState(() => sending = true);
     var message = '请刷新进度，确认请求是否仍在等待';
+    var accepted = false;
+    var failed = false;
     try {
       final reply = await widget.node.answerProject(
         share,
@@ -46,12 +49,29 @@ class _DecisionState extends State<_Decision> {
         choice,
         choice == 'answer' ? answers : null,
       );
-      if (reply['state'] == 'accepted') message = '已提交';
+      if (reply['state'] == 'accepted') {
+        accepted = true;
+      }
     } catch (_) {
-      message = '请求已变化或连接已断开，请查看最新进度';
+      failed = true;
     }
     if (mounted) {
-      if (message != '已提交') notice(context, message);
+      if (accepted) {
+        message = tr(context, '已提交', 'Submitted');
+      } else if (failed) {
+        message = tr(
+          context,
+          '请求已变化或连接已断开，请查看最新进度',
+          'The request changed or the connection closed. Check the latest progress',
+        );
+      } else {
+        message = tr(
+          context,
+          '请刷新进度，确认请求是否仍在等待',
+          'Refresh the progress to check whether the request is still waiting',
+        );
+      }
+      if (!accepted) notice(context, message);
       Navigator.of(context).pop();
     }
   }
@@ -103,7 +123,9 @@ class _DecisionState extends State<_Decision> {
             maxLines: 5,
             maxLength: 2048,
             decoration: InputDecoration(
-              hintText: options.isEmpty ? '输入回答' : '或输入其他回答',
+              hintText: options.isEmpty
+                  ? tr(context, '输入回答', 'Enter an answer')
+                  : tr(context, '或输入其他回答', 'Or enter another answer'),
             ),
             onChanged: (text) => setState(() {
               if (text.trim().isEmpty) {
@@ -142,10 +164,20 @@ class _DecisionState extends State<_Decision> {
               ),
               const SizedBox(height: 8),
               if (!current)
-                Text(sending ? '正在提交…' : '请求已处理或连接已断开')
+                Text(
+                  tr(
+                    context,
+                    sending ? '正在提交…' : '请求已处理或连接已断开',
+                    sending
+                        ? 'Submitting…'
+                        : 'The request was handled or the connection closed',
+                  ),
+                )
               else ...[
                 Text(
-                  permission ? '允许这次操作吗？' : '回答问题',
+                  permission
+                      ? tr(context, '允许这次操作吗？', 'Allow this operation?')
+                      : tr(context, '回答问题', 'Answer the question'),
                   style: Theme.of(context).textTheme.titleLarge,
                 ),
                 const SizedBox(height: 12),
@@ -159,14 +191,17 @@ class _DecisionState extends State<_Decision> {
                       Expanded(
                         child: OutlinedButton(
                           onPressed: sending ? null : () => submit('deny'),
-                          child: const Text('拒绝'),
+                          child: const LocalizedText('拒绝', english: 'Deny'),
                         ),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
                         child: FilledButton(
                           onPressed: sending ? null : () => submit('allowOnce'),
-                          child: const Text('仅允许一次'),
+                          child: const LocalizedText(
+                            '仅允许一次',
+                            english: 'Allow once',
+                          ),
                         ),
                       ),
                     ],
@@ -176,7 +211,10 @@ class _DecisionState extends State<_Decision> {
                     onPressed: sending || answers.length != fields.length
                         ? null
                         : () => submit('answer'),
-                    child: const Text('提交答案'),
+                    child: const LocalizedText(
+                      '提交答案',
+                      english: 'Submit answer',
+                    ),
                   ),
               ],
             ],

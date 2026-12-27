@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'identity.dart';
+import 'localization.dart';
 import 'markup.dart';
 import 'session.dart';
 import 'ui.dart';
@@ -71,7 +72,13 @@ class MessageBubble extends StatelessWidget {
         child: TextButton.icon(
           icon: const Icon(Icons.play_circle_outline_rounded, size: 16),
           onPressed: onCase,
-          label: Text('${event["sender"]} 已接手 · 协作记录'),
+          label: Text(
+            tr(
+              context,
+              '${event["sender"]} 已接手 · 协作记录',
+              '${event["sender"]} took over · Collaboration record',
+            ),
+          ),
         ),
       );
     }
@@ -137,7 +144,7 @@ class MessageBubble extends StatelessWidget {
                       Padding(
                         padding: const EdgeInsets.only(top: 6),
                         child: BadgeText(
-                          kinds[kind] ?? kind,
+                          kindLabel(context, kind),
                           color: kind == 'blocked' ? amber : teal,
                         ),
                       ),
@@ -250,7 +257,10 @@ class MessageBubble extends StatelessWidget {
                                                     const SizedBox(width: 4),
                                                     Expanded(
                                                       child: Text(
-                                                        attachmentStatus,
+                                                        localizedAttachmentStatus(
+                                                          context,
+                                                          attachmentStatus,
+                                                        ),
                                                         maxLines: 2,
                                                         overflow: TextOverflow
                                                             .ellipsis,
@@ -283,8 +293,16 @@ class MessageBubble extends StatelessWidget {
                                                   Icons.download_outlined,
                                                 ),
                                                 tooltip: failed
-                                                    ? '重试保存'
-                                                    : '保存附件',
+                                                    ? tr(
+                                                        context,
+                                                        '重试保存',
+                                                        'Retry save',
+                                                      )
+                                                    : tr(
+                                                        context,
+                                                        '保存附件',
+                                                        'Save attachment',
+                                                      ),
                                                 visualDensity:
                                                     VisualDensity.compact,
                                               ),
@@ -297,18 +315,10 @@ class MessageBubble extends StatelessWidget {
                         ),
                       ),
                     if (task != null)
-                      Text(switch (task['status']) {
-                        'approval' => '等待批准项目协作',
-                        'ready' => '等待接手',
-                        'running' => '正在处理',
-                        'completed' => '已完成',
-                        'canceled' => '已取消',
-                        'waiting' => '等待回复',
-                        'waiting_children' => '等待其他 Agent',
-                        'blocked' => '需要核对',
-                        'expired' => '已过期',
-                        _ => '等待同步',
-                      }, style: TextStyle(color: scheme.onSurfaceVariant)),
+                      Text(
+                        localizedTaskStatus(context, task['status']),
+                        style: TextStyle(color: scheme.onSurfaceVariant),
+                      ),
                     if (hasActions || receipt || (!plain && own))
                       Wrap(
                         crossAxisAlignment: WrapCrossAlignment.center,
@@ -318,7 +328,7 @@ class MessageBubble extends StatelessWidget {
                             Padding(
                               padding: const EdgeInsets.only(top: 4),
                               child: Text(
-                                deliveries[event['delivery']] ?? '待核对',
+                                deliveryLabel(context, event['delivery']),
                                 style: TextStyle(
                                   fontSize: 12,
                                   color: failed
@@ -330,18 +340,27 @@ class MessageBubble extends StatelessWidget {
                           if (onCase != null)
                             TextButton(
                               onPressed: onCase,
-                              child: const Text('协作记录'),
+                              child: const LocalizedText(
+                                '协作记录',
+                                english: 'Collaboration record',
+                              ),
                             ),
                           if (onReply != null)
                             TextButton(
                               onPressed: onReply,
-                              child: const Text('回复'),
+                              child: const LocalizedText(
+                                '回复',
+                                english: 'Reply',
+                              ),
                             ),
                           if (!own && onTask != null && task != null) ...[
                             if (task['status'] == 'ready')
                               TextButton(
                                 onPressed: () => onTask!(task, true),
-                                child: const Text('提交结果'),
+                                child: const LocalizedText(
+                                  '提交结果',
+                                  english: 'Submit result',
+                                ),
                               ),
                             if ([
                               'ready',
@@ -352,7 +371,10 @@ class MessageBubble extends StatelessWidget {
                             ].contains(task['status']))
                               TextButton(
                                 onPressed: () => onTask!(task, false),
-                                child: const Text('取消任务'),
+                                child: const LocalizedText(
+                                  '取消任务',
+                                  english: 'Cancel task',
+                                ),
                               ),
                           ],
                         ],
@@ -428,7 +450,13 @@ class _CasePageState extends State<CasePage> {
                 fit: BoxFit.contain,
                 errorBuilder: (_, error, _) => Padding(
                   padding: const EdgeInsets.all(24),
-                  child: Text('无法预览图片：$error'),
+                  child: Text(
+                    tr(
+                      context,
+                      '无法预览图片：$error',
+                      'Could not preview image: $error',
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -503,11 +531,11 @@ class _CasePageState extends State<CasePage> {
     final scheme = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('协作记录'),
+        title: const LocalizedText('协作记录', english: 'Collaboration record'),
         actions: [
           IconButton(
             onPressed: loading ? null : () => load(),
-            tooltip: '刷新',
+            tooltip: tr(context, '刷新', 'Refresh'),
             icon: const Icon(Icons.refresh),
           ),
         ],
@@ -518,7 +546,15 @@ class _CasePageState extends State<CasePage> {
           child: FilledButton.icon(
             icon: const Icon(Icons.chat_bubble_outline_rounded),
             onPressed: () => Navigator.pop(context, <String, dynamic>{}),
-            label: Text(widget.node.canDraft ? '回到会话发消息' : '返回会话'),
+            label: Text(
+              tr(
+                context,
+                widget.node.canDraft ? '回到会话发消息' : '返回会话',
+                widget.node.canDraft
+                    ? 'Return to session and reply'
+                    : 'Return to session',
+              ),
+            ),
           ),
         ),
       ),
@@ -551,10 +587,13 @@ class _CasePageState extends State<CasePage> {
             else if (!finished && widget.node.online)
               TextButton(
                 onPressed: () => load(more: true),
-                child: const Text('加载后续记录'),
+                child: const LocalizedText(
+                  '加载后续记录',
+                  english: 'Load more records',
+                ),
               )
             else if (events.isEmpty && error == null)
-              const Text('暂无可见记录'),
+              const LocalizedText('暂无可见记录', english: 'No visible records'),
           ],
         ),
       ),

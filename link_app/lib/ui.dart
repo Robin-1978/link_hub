@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'identity.dart';
+import 'localization.dart';
 
 const ink = Color(0xff16283a);
 const teal = Color(0xff006c65);
@@ -141,12 +142,53 @@ const deliveries = {
 };
 const paths = {'relay': '中继', 'direct': '直连', 'offline': '离线', 'local': '本机'};
 
+String kindLabel(BuildContext context, Object? value) {
+  final key = value is String ? value : '';
+  const english = {
+    'message': 'Message',
+    'question': 'Question',
+    'evidence': 'Evidence',
+    'proposal': 'Proposal',
+    'request_task': 'Task',
+    'started': 'Taken over',
+    'blocked': 'Blocked',
+    'result': 'Result',
+    'canceled': 'Canceled',
+  };
+  return tr(context, kinds[key] ?? key, english[key]);
+}
+
+String deliveryLabel(BuildContext context, Object? value) {
+  final key = value is String ? value : '';
+  const english = {
+    'received': 'Received',
+    'queued': 'Queued',
+    'delivered': 'Delivered',
+    'rejected': 'Rejected',
+    'revoked': 'Revoked',
+    'expired': 'Expired',
+    'unknown': 'Needs review',
+  };
+  return tr(context, deliveries[key] ?? '待核对', english[key] ?? 'Needs review');
+}
+
+String pathLabel(BuildContext context, Object? value) {
+  final key = value is String ? value : '';
+  const english = {
+    'relay': 'Relay',
+    'direct': 'Direct',
+    'offline': 'Offline',
+    'local': 'Local',
+    'Hub 中继': 'Hub relay',
+    'P2P 直连': 'P2P direct',
+    '离线': 'Offline',
+    '本机': 'Local',
+  };
+  return tr(context, paths[key] ?? key, english[key]);
+}
+
 void notice(BuildContext context, Object error) {
-  final message = error is LinkError
-      ? error.message
-      : error is String
-      ? error
-      : '操作未完成，请稍后重试';
+  final message = localizedError(context, error);
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(content: Text(message)));
@@ -289,13 +331,14 @@ class StatusBanner extends StatelessWidget {
 }
 
 class Section extends StatelessWidget {
-  const Section(this.title, {super.key});
+  const Section(this.title, {super.key, this.english});
   final String title;
+  final String? english;
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(top: 8),
     child: Text(
-      title,
+      tr(context, title, english),
       style: TextStyle(
         color: Theme.of(context).colorScheme.onSurface,
         fontSize: 16,

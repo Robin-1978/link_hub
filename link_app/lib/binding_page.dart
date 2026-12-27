@@ -6,6 +6,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 
 import 'enrollment.dart';
 import 'identity.dart';
+import 'localization.dart';
 import 'session.dart';
 import 'ui.dart';
 import 'workspace.dart';
@@ -75,7 +76,14 @@ class _BindingPageState extends State<BindingPage> {
     } catch (e) {
       if (!mounted) return;
       if (saved != null) {
-        notice(context, '未能确认绑定结果。请到节点页核对凭据，再尝试连接。');
+        notice(
+          context,
+          tr(
+            context,
+            '未能确认绑定结果。请到节点页核对凭据，再尝试连接。',
+            'Could not confirm the binding. Check the credentials on the Node page and reconnect.',
+          ),
+        );
         Navigator.of(context).pop(false);
       } else {
         setState(() {
@@ -96,71 +104,116 @@ class _BindingPageState extends State<BindingPage> {
       canPop: !busy,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('绑定节点'),
+          title: const LocalizedText('绑定节点', english: 'Bind Node'),
           automaticallyImplyLeading: !busy,
         ),
         body: SafeArea(
           child: PageList(
             children: [
               if (endpoint == null) ...[
-                const Hint(
+                Hint(
                   Icons.phonelink_lock_outlined,
-                  '首次绑定，扫一次即可',
-                  '扫描本机网页「绑定 App」或终端 link_node bind-app 显示的二维码。绑定后自动重连。',
+                  tr(context, '首次绑定，扫一次即可', 'Scan once to bind'),
+                  tr(
+                    context,
+                    '扫描本机网页「绑定 App」或终端 link_node bind-app 显示的二维码。绑定后自动重连。',
+                    'Scan the QR code shown by the local “Bind App” page or link_node bind-app. Link reconnects automatically after binding.',
+                  ),
                 ),
                 FilledButton.icon(
                   onPressed: scan,
                   icon: const Icon(Icons.qr_code_scanner),
-                  label: const Text('扫描二维码'),
+                  label: const LocalizedText('扫描二维码', english: 'Scan QR code'),
                 ),
                 Text(
-                  '绑定码含一次性凭据，请勿发送给其他人。',
+                  tr(
+                    context,
+                    '绑定码含一次性凭据，请勿发送给其他人。',
+                    'The QR code contains one-time credentials. Do not share it.',
+                  ),
                   style: TextStyle(color: scheme.onSurfaceVariant),
                 ),
               ] else ...[
-                const Section('确认绑定节点'),
+                Section(tr(context, '确认绑定节点', 'Confirm Node binding')),
                 Card(
                   child: ListTile(
                     contentPadding: const EdgeInsets.all(16),
                     leading: const Icon(Icons.dns_outlined, color: teal),
                     title: Text(endpoint.node),
-                    subtitle: Text('${endpoint.hub} · 完整 Node 管理'),
+                    subtitle: Text(
+                      '${endpoint.hub} · ${tr(context, '完整 Node 管理', 'Full Node management')}',
+                    ),
                     trailing: BadgeText(endpoint.access),
                   ),
                 ),
                 if (!busy) ...[
                   if (endpoint.admin)
-                    const Text('确认后，这台手机可以使用节点的所有身份、审批申请并管理任务权限。'),
-                  Fingerprint('节点证书 · SHA-256', endpoint.pin),
+                    LocalizedText(
+                      '确认后，这台手机可以使用节点的所有身份、审批申请并管理任务权限。',
+                      english:
+                          'After confirmation, this phone can use all Node identities, handle approvals and manage task permissions.',
+                    ),
+                  Fingerprint(
+                    tr(context, '节点证书 · SHA-256', 'Node certificate · SHA-256'),
+                    endpoint.pin,
+                  ),
                   Text(
-                    '请与电脑上的节点指纹逐段核对。只向自己信任的节点申请绑定。',
+                    tr(
+                      context,
+                      '请与电脑上的节点指纹逐段核对。只向自己信任的节点申请绑定。',
+                      'Compare the Node fingerprint with the computer. Bind only to a Node you trust.',
+                    ),
                     style: TextStyle(
                       color: scheme.onSurfaceVariant,
                       height: 1.5,
                     ),
                   ),
-                  FilledButton(onPressed: bind, child: const Text('指纹一致，申请绑定')),
+                  FilledButton(
+                    onPressed: bind,
+                    child: const LocalizedText(
+                      '指纹一致，申请绑定',
+                      english: 'Fingerprints match, request binding',
+                    ),
+                  ),
                   TextButton(
                     onPressed: () => setState(() => invitation = null),
-                    child: const Text('重新扫码'),
+                    child: const LocalizedText('重新扫码', english: 'Scan again'),
                   ),
                 ] else ...[
                   const LinearProgressIndicator(),
                   if (device case final Device d) ...[
-                    Fingerprint('本机设备证书 · SHA-256', d.pin),
-                    const Section('等待节点所有者确认'),
-                    const Text(
+                    Fingerprint(
+                      tr(
+                        context,
+                        '本机设备证书 · SHA-256',
+                        'This device certificate · SHA-256',
+                      ),
+                      d.pin,
+                    ),
+                    Section(
+                      tr(
+                        context,
+                        '等待节点所有者确认',
+                        'Waiting for Node owner approval',
+                      ),
+                    ),
+                    LocalizedText(
                       '请在电脑上逐段核对上方设备指纹，确认无误后允许绑定。',
-                      style: TextStyle(height: 1.6),
+                      english:
+                          'Compare the device fingerprint on the computer and approve the binding when it matches.',
+                      style: const TextStyle(height: 1.6),
                     ),
                   ] else
-                    const Text('正在创建独立设备凭据…'),
+                    const LocalizedText(
+                      '正在创建独立设备凭据…',
+                      english: 'Creating an independent device credential…',
+                    ),
                   TextButton(
                     onPressed: () {
                       enrollment.cancel();
                       Navigator.of(context).pop(false);
                     },
-                    child: const Text('停止等待'),
+                    child: const LocalizedText('停止等待', english: 'Stop waiting'),
                   ),
                 ],
               ],
@@ -182,12 +235,18 @@ class _ScannerState extends State<_Scanner> {
   bool done = false;
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('扫描设备绑定码')),
+    appBar: AppBar(
+      title: const LocalizedText('扫描设备绑定码', english: 'Scan Node binding QR'),
+    ),
     body: MobileScanner(
-      errorBuilder: (_, _) => const Hint(
+      errorBuilder: (_, _) => Hint(
         Icons.no_photography_outlined,
-        '无法使用摄像头',
-        '请在系统设置中允许 Link 使用相机后重试。',
+        tr(context, '无法使用摄像头', 'Camera unavailable'),
+        tr(
+          context,
+          '请在系统设置中允许 Link 使用相机后重试。',
+          'Allow Link to use the camera in system settings, then try again.',
+        ),
       ),
       onDetect: (capture) {
         for (final barcode in capture.barcodes) {

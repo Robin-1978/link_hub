@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'appearance.dart';
 import 'home.dart';
+import 'localization.dart';
 import 'ui.dart';
 
 void main() => runApp(const LinkApp());
@@ -15,12 +17,15 @@ class LinkApp extends StatefulWidget {
 
 class _LinkAppState extends State<LinkApp> {
   final appearance = AppearanceController();
+  final language = LanguageController();
 
   @override
   void initState() {
     super.initState();
     appearance.addListener(_changed);
+    language.addListener(_changed);
     appearance.load();
+    language.load();
   }
 
   void _changed() {
@@ -30,7 +35,9 @@ class _LinkAppState extends State<LinkApp> {
   @override
   void dispose() {
     appearance.removeListener(_changed);
+    language.removeListener(_changed);
     appearance.dispose();
+    language.dispose();
     super.dispose();
   }
 
@@ -41,6 +48,16 @@ class _LinkAppState extends State<LinkApp> {
     theme: linkTheme(),
     darkTheme: linkTheme(brightness: Brightness.dark),
     themeMode: appearance.themeMode,
-    home: Home(appearance: appearance),
+    locale: language.locale,
+    supportedLocales: const [Locale('zh'), Locale('en')],
+    localizationsDelegates: const [
+      GlobalMaterialLocalizations.delegate,
+      GlobalWidgetsLocalizations.delegate,
+      GlobalCupertinoLocalizations.delegate,
+    ],
+    home: LanguageScope(
+      language: language.value,
+      child: Home(appearance: appearance, language: language),
+    ),
   );
 }

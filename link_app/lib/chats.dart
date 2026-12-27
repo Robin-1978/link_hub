@@ -3,18 +3,19 @@ import 'package:flutter/material.dart';
 import 'admin.dart';
 import 'conversation.dart';
 import 'identity.dart';
+import 'localization.dart';
 import 'session.dart';
 import 'threads.dart';
 import 'ui.dart';
 
-String _path(NodeSession s, String peer) {
-  if (!s.online) return '离线';
-  if (peer.startsWith('#')) return '房间';
+String _path(BuildContext context, NodeSession s, String peer) {
+  if (!s.online) return tr(context, '离线', 'Offline');
+  if (peer.startsWith('#')) return tr(context, '房间', 'Room');
   final item = s.peers.where((e) => e['address'] == peer).firstOrNull;
   return switch (item?['chatActive']) {
-    true => '自动回复',
-    false => '对方未开启自动回复',
-    _ => paths[item?['path']] ?? '',
+    true => tr(context, '自动回复', 'Auto-reply'),
+    false => tr(context, '对方未开启自动回复', 'Auto-reply is off'),
+    _ => pathLabel(context, item?['path']),
   };
 }
 
@@ -41,18 +42,24 @@ class ChatHeader extends StatelessWidget {
             children: [
               ListTile(
                 title: Text(
-                  '新建会话',
+                  tr(context, '新建会话', 'New conversation'),
                   style: Theme.of(context).textTheme.titleLarge,
                 ),
                 subtitle: Text(
-                  s.personal ? '选择想聊天的 Agent 或好友' : '以 $identity 发送',
+                  s.personal
+                      ? tr(
+                          context,
+                          '选择想聊天的 Agent 或好友',
+                          'Choose an Agent or contact to message',
+                        )
+                      : tr(context, '以 $identity 发送', 'Send as $identity'),
                 ),
               ),
               for (final p in contacts)
                 ListTile(
                   leading: _Avatar(p),
                   title: Text(peerLabel(p)),
-                  subtitle: Text(_path(s, p)),
+                  subtitle: Text(_path(context, s, p)),
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: () => Navigator.pop(context, p),
                 ),
@@ -68,7 +75,16 @@ class ChatHeader extends StatelessWidget {
         !s.conversations.contains(peer)) {
       return;
     }
-    if (s.outstanding(peer) != null) return notice(context, '请先核对与该联系人的上次发送结果');
+    if (s.outstanding(peer) != null) {
+      return notice(
+        context,
+        tr(
+          context,
+          '请先核对与该联系人的上次发送结果',
+          'Review the previous send result for this contact first',
+        ),
+      );
+    }
     openConversation(context, s, peer, initialThread: newThreadId());
   }
 
@@ -87,7 +103,7 @@ class ChatHeader extends StatelessWidget {
               Expanded(
                 child: PopupMenuButton<String>(
                   enabled: canSwitch,
-                  tooltip: '切换发件身份',
+                  tooltip: tr(context, '切换发件身份', 'Switch sender identity'),
                   position: PopupMenuPosition.under,
                   initialValue: s.actor,
                   onSelected: (name) async {
@@ -103,8 +119,12 @@ class ChatHeader extends StatelessWidget {
                         value: i['name'],
                         child: Text(
                           i['name'] == s.device.endpoint.owner
-                              ? '我的消息'
-                              : '以 ${i["self"]} 发送',
+                              ? tr(context, '我的消息', 'My messages')
+                              : tr(
+                                  context,
+                                  '以 ${i["self"]} 发送',
+                                  'Send as ${i["self"]}',
+                                ),
                         ),
                       ),
                   ],
@@ -132,7 +152,7 @@ class ChatHeader extends StatelessWidget {
                       const SizedBox(width: 6),
                       Flexible(
                         child: Text(
-                          '${s.online ? s.connectionPath : "离线"}${s.online && !s.writable ? " · 只读" : ""}',
+                          '${s.online ? pathLabel(context, s.connectionPath) : tr(context, "离线", "Offline")}${s.online && !s.writable ? tr(context, " · 只读", " · Read-only") : ""}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -149,7 +169,10 @@ class ChatHeader extends StatelessWidget {
                 FilledButton.icon(
                   onPressed: s.canSend ? () => choose(context) : null,
                   icon: const Icon(Icons.add_rounded, size: 20),
-                  label: const Text('新会话'),
+                  label: const LocalizedText(
+                    '新会话',
+                    english: 'New conversation',
+                  ),
                   style: FilledButton.styleFrom(
                     minimumSize: const Size(64, 42),
                     padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -157,7 +180,7 @@ class ChatHeader extends StatelessWidget {
                 ),
               if (s.admin != null)
                 IconButton(
-                  tooltip: '管理联系人',
+                  tooltip: tr(context, '管理联系人', 'Manage contacts'),
                   icon: const Icon(Icons.person_add_alt_1_outlined),
                   onPressed: s.online ? () => openAdmin(context, s) : null,
                 ),
@@ -190,13 +213,18 @@ class _EmptyContacts extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
+              LocalizedText(
                 '还没有联系人',
-                style: TextStyle(fontWeight: FontWeight.w600),
+                english: 'No contacts yet',
+                style: const TextStyle(fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 3),
               Text(
-                '在节点管理中添加 Agent 或好友，添加后就能从这里开始聊天。',
+                tr(
+                  context,
+                  '在节点管理中添加 Agent 或好友，添加后就能从这里开始聊天。',
+                  'Add an Agent or contact in Node management to start chatting here.',
+                ),
                 style: TextStyle(color: scheme.onSurfaceVariant, height: 1.4),
               ),
             ],
@@ -207,7 +235,7 @@ class _EmptyContacts extends StatelessWidget {
             onPressed: session.online
                 ? () => openAdmin(context, session)
                 : null,
-            child: const Text('管理'),
+            child: LocalizedText('管理', english: 'Manage'),
           ),
       ],
     );
@@ -312,10 +340,14 @@ class _PeerTile extends StatelessWidget {
     final count = topics.length;
     final detail = threaded && (count > 0 || partial || draft != null);
     final preview = draft != null
-        ? '草稿 · ${compactLine(draft.text)}'
+        ? tr(
+            context,
+            '草稿 · ${compactLine(draft.text)}',
+            'Draft · ${compactLine(draft.text)}',
+          )
         : last == null
-        ? '发第一条消息'
-        : '${last["sender"] == s.address ? "我 · " : ""}${compactLine(last["text"])}';
+        ? tr(context, '发第一条消息', 'Send the first message')
+        : '${last["sender"] == s.address ? tr(context, "我 · ", "Me · ") : ""}${compactLine(last["text"])}';
     return Card(
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -390,7 +422,7 @@ class _PeerTile extends StatelessWidget {
                 children: [
                   Expanded(
                     child: Text(
-                      _path(s, peer),
+                      _path(context, s, peer),
                       style: TextStyle(
                         fontSize: 12,
                         color: scheme.onSurfaceVariant,
@@ -401,7 +433,11 @@ class _PeerTile extends StatelessWidget {
                   TextButton.icon(
                     onPressed: () => browse(context, id),
                     icon: const Icon(Icons.forum_outlined, size: 17),
-                    label: Text(partial || count == 0 ? '历史会话' : '$count 个会话'),
+                    label: Text(
+                      partial || count == 0
+                          ? tr(context, '历史会话', 'Session history')
+                          : tr(context, '$count 个会话', '$count sessions'),
+                    ),
                   ),
                 ],
               ),

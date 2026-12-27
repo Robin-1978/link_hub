@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 
 import 'identity.dart';
+import 'localization.dart';
 import 'markup.dart';
 import 'project_prompt.dart';
 import 'session.dart';
@@ -519,7 +520,14 @@ class _DevelopmentState extends State<DevelopmentPage>
 
   void exitToWorkbench() {
     if (sending || interrupting) {
-      notice(context, '当前操作正在提交，请稍候');
+      notice(
+        context,
+        tr(
+          context,
+          '当前操作正在提交，请稍候',
+          'This action is being submitted. Please wait.',
+        ),
+      );
       return;
     }
     Navigator.of(context).popUntil((route) => route.isFirst);
@@ -578,8 +586,16 @@ class _DevelopmentState extends State<DevelopmentPage>
           accepted = true;
           uncertain = null;
           receipt = result['state'] == 'queued'
-              ? '已排队，当前工作完成后继续'
-              : '指令已提交，等待进度';
+              ? tr(
+                  context,
+                  '已排队，当前工作完成后继续',
+                  'Queued. It will continue when the current work finishes.',
+                )
+              : tr(
+                  context,
+                  '指令已提交，等待进度',
+                  'Instruction submitted. Waiting for progress.',
+                );
           if (result['state'] == 'queued') {
             queued++;
           }
@@ -593,7 +609,12 @@ class _DevelopmentState extends State<DevelopmentPage>
           pending = pending.where((item) => _requestId(item) != key).toList();
           notice(
             context,
-            result['reason'] as String? ?? '电脑上的 $agent 暂时无法连接，指令未提交',
+            result['reason'] as String? ??
+                tr(
+                  context,
+                  '电脑上的 $agent 暂时无法连接，指令未提交',
+                  'The $agent on ${node.label} is unavailable. The instruction was not submitted.',
+                ),
           );
         default:
           uncertain = key;
@@ -642,7 +663,9 @@ class _DevelopmentState extends State<DevelopmentPage>
     try {
       final uploaded = <Json>[];
       for (final file in picked) {
-        if (file.path == null) throw const LinkError('无法读取所选文件');
+        if (file.path == null) {
+          throw const LinkError('无法读取所选文件');
+        }
         uploaded.add(await node.uploadAttachment(File(file.path!)));
       }
       if (mounted) {
@@ -662,20 +685,32 @@ class _DevelopmentState extends State<DevelopmentPage>
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('停止当前运行？'),
+        title: const LocalizedText('停止当前运行？', english: 'Stop the current run?'),
         content: Text(
           queued > 0
-              ? '当前 turn 会停止，已有 $queued 条排队指令保留，并从第一条继续。'
-              : '当前 turn 会停止，已产生的文件修改会保留。',
+              ? tr(
+                  context,
+                  '当前 turn 会停止，已有 $queued 条排队指令保留，并从第一条继续。',
+                  'The current turn will stop. $queued queued instructions will stay and continue from the first one.',
+                )
+              : tr(
+                  context,
+                  '当前 turn 会停止，已产生的文件修改会保留。',
+                  'The current turn will stop. File changes already made will remain.',
+                ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
+            child: const LocalizedText('取消', english: 'Cancel'),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: Text(queued > 0 ? '停止并继续队列' : '停止当前'),
+            child: Text(
+              queued > 0
+                  ? tr(context, '停止并继续队列', 'Stop and continue queue')
+                  : tr(context, '停止当前', 'Stop current run'),
+            ),
           ),
         ],
       ),
@@ -694,9 +729,17 @@ class _DevelopmentState extends State<DevelopmentPage>
       setState(() {
         queued = nextQueued;
         receipt = switch (resultState) {
-          'continued' => '已停止当前，已启动排队队列（共 $nextQueued 条）',
-          'interrupted' => '当前运行已停止，已产生的修改保留',
-          'idle' => '当前没有正在运行的指令',
+          'continued' => tr(
+            context,
+            '已停止当前，已启动排队队列（共 $nextQueued 条）',
+            'Current run stopped. The queue has started with $nextQueued instruction(s).',
+          ),
+          'interrupted' => tr(
+            context,
+            '当前运行已停止，已产生的修改保留',
+            'Current run stopped. Existing changes were kept.',
+          ),
+          'idle' => tr(context, '当前没有正在运行的指令', 'No instruction is running.'),
           _ => null,
         };
         if (resultState == 'continued') state = 'running';
@@ -719,10 +762,11 @@ class _DevelopmentState extends State<DevelopmentPage>
       return item == null ? selectedModel! : modelLabel(item);
     }
     if (currentModel != null) return currentModel!;
-    return '会话模型';
+    return tr(context, '会话模型', 'Session model');
   }
 
-  String get chosenEffortLabel => selectedEffort ?? '默认强度';
+  String get chosenEffortLabel =>
+      selectedEffort ?? tr(context, '默认强度', 'Default effort');
 
   String toolPreview(String text) {
     final split = text.indexOf('\n\n');
@@ -732,7 +776,7 @@ class _DevelopmentState extends State<DevelopmentPage>
     final excerpt = output.length <= 360
         ? output
         : '${output.substring(0, 360)}…';
-    return '$head\n\n$excerpt\n\n输出较长，点击展开完整结果';
+    return '$head\n\n$excerpt\n\n${tr(context, '输出较长，点击展开完整结果', 'Output is long. Tap to expand the full result')}';
   }
 
   Future<bool> _loadModels() async {
@@ -762,14 +806,30 @@ class _DevelopmentState extends State<DevelopmentPage>
           shrinkWrap: true,
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
           children: [
-            const ListTile(
-              title: Text('选择模型'),
-              subtitle: Text('不选择时沿用原生会话当前模型，只影响下一条指令。'),
+            ListTile(
+              title: Text(tr(context, '选择模型', 'Choose model')),
+              subtitle: Text(
+                tr(
+                  context,
+                  '不选择时沿用原生会话当前模型，只影响下一条指令。',
+                  'Without a selection, the native session model is used. This affects the next instruction only.',
+                ),
+              ),
             ),
             ListTile(
               leading: const Icon(Icons.auto_awesome_outlined),
-              title: const Text('沿用会话模型'),
-              subtitle: Text(currentModel ?? '由 Codex 或 OpenCode 决定'),
+              title: const LocalizedText(
+                '沿用会话模型',
+                english: 'Use session model',
+              ),
+              subtitle: Text(
+                currentModel ??
+                    tr(
+                      context,
+                      '由 Codex 或 OpenCode 决定',
+                      'Chosen by Codex or OpenCode',
+                    ),
+              ),
               trailing: selectedModel == null
                   ? const Icon(Icons.check, color: teal)
                   : null,
@@ -798,9 +858,13 @@ class _DevelopmentState extends State<DevelopmentPage>
                 },
               ),
             if (modelChoices.isEmpty)
-              const Padding(
+              Padding(
                 padding: EdgeInsets.all(20),
-                child: Text('当前客户端没有返回可切换的模型，将继续使用会话默认模型。'),
+                child: LocalizedText(
+                  '当前客户端没有返回可切换的模型，将继续使用会话默认模型。',
+                  english:
+                      'The client returned no selectable models. The session default will be used.',
+                ),
               ),
           ],
         ),
@@ -819,7 +883,14 @@ class _DevelopmentState extends State<DevelopmentPage>
         .firstOrNull;
     final efforts = (model?['efforts'] as List? ?? const []).cast<String>();
     if (efforts.isEmpty) {
-      notice(context, '当前模型没有可选的推理强度');
+      notice(
+        context,
+        tr(
+          context,
+          '当前模型没有可选的推理强度',
+          'This model has no selectable reasoning levels.',
+        ),
+      );
       return;
     }
     await showModalBottomSheet<void>(
@@ -831,11 +902,15 @@ class _DevelopmentState extends State<DevelopmentPage>
           padding: const EdgeInsets.only(bottom: 24),
           children: [
             ListTile(
-              title: const Text('推理强度'),
-              subtitle: Text(model == null ? '当前模型' : modelLabel(model)),
+              title: const LocalizedText('推理强度', english: 'Reasoning effort'),
+              subtitle: Text(
+                model == null
+                    ? tr(context, '当前模型', 'Current model')
+                    : modelLabel(model),
+              ),
             ),
             ListTile(
-              title: const Text('默认'),
+              title: const LocalizedText('默认', english: 'Default'),
               trailing: selectedEffort == null
                   ? const Icon(Icons.check, color: teal)
                   : null,
@@ -867,23 +942,35 @@ class _DevelopmentState extends State<DevelopmentPage>
     final available = node.canSend && known;
     final waiting = _waitingEntries();
     final status = !known
-        ? '已停止分享'
+        ? tr(context, '已停止分享', 'Sharing stopped')
         : node.connecting
-        ? '正在同步'
+        ? tr(context, '正在同步', 'Syncing')
         : !node.online
-        ? '电脑离线'
+        ? tr(context, '电脑离线', 'Computer offline')
         : switch (state) {
-            'idle' => '可以继续',
-            'waiting' => prompt == null ? '等待中' : '等你确认',
-            'running' => '进行中',
-            'failed' => '上一轮未完成',
-            'offline' => '$agent 未就绪',
-            'unknown' => '$agent 读取超时',
-            _ => '正在连接',
+            'idle' => tr(context, '可以继续', 'Ready'),
+            'waiting' =>
+              prompt == null
+                  ? tr(context, '等待中', 'Waiting')
+                  : tr(context, '等你确认', 'Needs your confirmation'),
+            'running' => tr(context, '进行中', 'Running'),
+            'failed' => tr(context, '上一轮未完成', 'Previous run incomplete'),
+            'offline' => tr(context, '$agent 未就绪', '$agent not ready'),
+            'unknown' => tr(context, '$agent 读取超时', '$agent read timed out'),
+            _ => tr(context, '正在连接', 'Connecting'),
           };
     final reason = !node.online
-        ? '电脑离线，连接恢复后会自动读取最新进度。'
-        : unavailableReason ?? '$agent 尚未就绪，请先在电脑上启动并登录原生客户端。';
+        ? tr(
+            context,
+            '电脑离线，连接恢复后会自动读取最新进度。',
+            'The computer is offline. Latest progress will be read after it reconnects.',
+          )
+        : unavailableReason ??
+              tr(
+                context,
+                '$agent 尚未就绪，请先在电脑上启动并登录原生客户端。',
+                '$agent is not ready. Start and sign in to the native client on the computer first.',
+              );
     final canStop =
         available &&
         prompt == null &&
@@ -906,12 +993,12 @@ class _DevelopmentState extends State<DevelopmentPage>
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
                   : const Icon(Icons.refresh_rounded),
-              tooltip: '重新读取最新进度',
+              tooltip: tr(context, '重新读取最新进度', 'Read latest progress'),
             ),
             IconButton(
               onPressed: sending || interrupting ? null : exitToWorkbench,
               icon: const Icon(Icons.dashboard_outlined),
-              tooltip: '回到工作台',
+              tooltip: tr(context, '回到工作台', 'Back to Workbench'),
             ),
           ],
         ),
@@ -974,7 +1061,7 @@ class _DevelopmentState extends State<DevelopmentPage>
                         ),
                         PopupMenuButton<String>(
                           enabled: available && !loadingModels,
-                          tooltip: '会话设置',
+                          tooltip: tr(context, '会话设置', 'Session settings'),
                           icon: loadingModels
                               ? const SizedBox.square(
                                   dimension: 18,
@@ -993,17 +1080,35 @@ class _DevelopmentState extends State<DevelopmentPage>
                           itemBuilder: (context) => [
                             PopupMenuItem(
                               value: 'model',
-                              child: Text('模型 · $chosenModelLabel'),
+                              child: Text(
+                                tr(
+                                  context,
+                                  '模型 · $chosenModelLabel',
+                                  'Model · $chosenModelLabel',
+                                ),
+                              ),
                             ),
                             PopupMenuItem(
                               value: 'effort',
-                              child: Text('推理强度 · $chosenEffortLabel'),
+                              child: Text(
+                                tr(
+                                  context,
+                                  '推理强度 · $chosenEffortLabel',
+                                  'Reasoning · $chosenEffortLabel',
+                                ),
+                              ),
                             ),
                           ],
                         ),
                         if (canStop)
                           Tooltip(
-                            message: queued > 0 ? '停止当前，继续队列' : '停止当前运行',
+                            message: queued > 0
+                                ? tr(
+                                    context,
+                                    '停止当前，继续队列',
+                                    'Stop current, continue queue',
+                                  )
+                                : tr(context, '停止当前运行', 'Stop current run'),
                             child: IconButton(
                               onPressed: interrupting || sending
                                   ? null
@@ -1070,10 +1175,14 @@ class _DevelopmentState extends State<DevelopmentPage>
                             child: SingleChildScrollView(
                               child: Hint(
                                 Icons.terminal_rounded,
-                                '开始工作',
+                                tr(context, '开始工作', 'Start working'),
                                 state == 'offline' || state == 'unknown'
                                     ? reason
-                                    : '描述下一步要做的事，$agent 会在这台电脑的原会话中继续。这里显示分享后的进度。',
+                                    : tr(
+                                        context,
+                                        '描述下一步要做的事，$agent 会在这台电脑的原会话中继续。这里显示分享后的进度。',
+                                        'Describe the next step. $agent will continue in the native session on this computer, and shared progress will appear here.',
+                                      ),
                               ),
                             ),
                           )
@@ -1100,12 +1209,14 @@ class _DevelopmentState extends State<DevelopmentPage>
                                   ? toolPreview(text)
                                   : text;
                               final label = role == 'user'
-                                  ? (own ? '你' : '原生会话')
+                                  ? (own
+                                        ? tr(context, '你', 'You')
+                                        : tr(context, '原生会话', 'Native session'))
                                   : role == 'assistant'
                                   ? agent
                                   : role == 'tool'
-                                  ? '执行过程'
-                                  : '进度';
+                                  ? tr(context, '执行过程', 'Tool output')
+                                  : tr(context, '进度', 'Progress');
                               final accent = role == 'user'
                                   ? scheme.primary
                                   : role == 'assistant'
@@ -1205,7 +1316,17 @@ class _DevelopmentState extends State<DevelopmentPage>
                                                   size: 17,
                                                 ),
                                                 label: Text(
-                                                  collapsed ? '展开完整结果' : '收起结果',
+                                                  collapsed
+                                                      ? tr(
+                                                          context,
+                                                          '展开完整结果',
+                                                          'Show full output',
+                                                        )
+                                                      : tr(
+                                                          context,
+                                                          '收起结果',
+                                                          'Collapse output',
+                                                        ),
                                                 ),
                                               ),
                                             ),
@@ -1227,8 +1348,12 @@ class _DevelopmentState extends State<DevelopmentPage>
                       ),
                       title: Text(
                         prompt!['kind'] == 'permission'
-                            ? '允许这次操作吗？'
-                            : '$agent 有问题想问你',
+                            ? tr(context, '允许这次操作吗？', 'Allow this operation?')
+                            : tr(
+                                context,
+                                '$agent 有问题想问你',
+                                '$agent has a question for you',
+                              ),
                       ),
                       trailing: FilledButton.tonal(
                         onPressed: () async {
@@ -1240,7 +1365,7 @@ class _DevelopmentState extends State<DevelopmentPage>
                           );
                           if (mounted) await refresh();
                         },
-                        child: const Text('查看'),
+                        child: LocalizedText('查看', english: 'Review'),
                       ),
                     )
                   else if (receipt != null && uncertain == null)
@@ -1253,7 +1378,11 @@ class _DevelopmentState extends State<DevelopmentPage>
                     ),
                   if (uncertain != null)
                     ListTile(
-                      title: const Text('提交结果待核对，请先查看进度。'),
+                      title: LocalizedText(
+                        '提交结果待核对，请先查看进度。',
+                        english:
+                            'The submission result needs review. Check the progress first.',
+                      ),
                       trailing: TextButton(
                         onPressed: sending
                             ? null
@@ -1267,7 +1396,7 @@ class _DevelopmentState extends State<DevelopmentPage>
                                 }
                                 draft.clear();
                               }),
-                        child: const Text('清除'),
+                        child: LocalizedText('清除', english: 'Clear'),
                       ),
                     ),
                   if (known)
@@ -1313,8 +1442,11 @@ class _DevelopmentState extends State<DevelopmentPage>
                                       ? waiting.length
                                       : queued;
                                   final preview = waiting.firstOrNull?['text'];
-                                  final text =
-                                      '等待队列 · $count 条${preview is String && preview.isNotEmpty ? ' · $preview' : ''}';
+                                  final text = tr(
+                                    context,
+                                    '等待队列 · $count 条${preview is String && preview.isNotEmpty ? ' · $preview' : ''}',
+                                    'Queue · $count${preview is String && preview.isNotEmpty ? ' · $preview' : ''}',
+                                  );
                                   return Row(
                                     children: [
                                       Icon(
@@ -1351,7 +1483,11 @@ class _DevelopmentState extends State<DevelopmentPage>
                                     maxLines: 4,
                                     maxLength: Wire.textLimit,
                                     decoration: InputDecoration(
-                                      hintText: '下一步要做什么？',
+                                      hintText: tr(
+                                        context,
+                                        '下一步要做什么？',
+                                        'What should happen next?',
+                                      ),
                                       counterText: '',
                                       fillColor: scheme.surfaceContainerHighest,
                                       filled: true,
@@ -1390,14 +1526,14 @@ class _DevelopmentState extends State<DevelopmentPage>
                                 const SizedBox(width: 4),
                                 Tooltip(
                                   message: draft.text.trim().isEmpty
-                                      ? '添加附件'
+                                      ? tr(context, '添加附件', 'Attach file')
                                       : uncertain != null
-                                      ? '重试'
+                                      ? tr(context, '重试', 'Retry')
                                       : sending
-                                      ? '提交中'
+                                      ? tr(context, '提交中', 'Sending')
                                       : state == 'running'
-                                      ? '排队'
-                                      : '发送',
+                                      ? tr(context, '排队', 'Queue')
+                                      : tr(context, '发送', 'Send'),
                                   child: IconButton(
                                     onPressed:
                                         !available ||

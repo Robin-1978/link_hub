@@ -1,11 +1,13 @@
 name: link_app
 description: Android client for personal Link node identities.
 publish_to: none
-version: 0.0.53+57
+version: 0.0.54+58
 environment:
   sdk: '>=3.8.0 <4.0.0'
 dependencies:
   flutter:
+    sdk: flutter
+  flutter_localizations:
     sdk: flutter
   basic_utils: ^5.8.2
   crypto: ^3.0.7

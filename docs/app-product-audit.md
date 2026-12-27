@@ -1,6 +1,6 @@
 # Link App 产品审查
 
-审查日期为 2026-12-27，基线为 App 0.0.53、Node 0.20.7。审查依据包括当前 Flutter 页面源码、Android 构建验收、设备互通测试和 Node 的模块边界。
+审查日期为 2026-12-27，基线为 App 0.0.54、Node 0.20.7。审查依据包括当前 Flutter 页面源码、Android 构建验收、设备互通测试和 Node 的模块边界。
 
 ## 结论
 
@@ -166,9 +166,9 @@ Node 已经用同一事件存储保存消息和任务，但 App 对普通聊天�
 
 原生 Codex 和 OpenCode 继承本机 HOME、登录态、MCP、技能和默认工具权限，这是用户要求的原生能力模式。Node 目前适合受信个人机器，不应对外宣称提供操作系统级沙箱。产品文案和部署文档应持续标注“本机账号权限由原生客户端和系统控制”。
 
-#### P2 附件改为流式传输
+#### P2 附件改为流式传输，已完成
 
-当前 App 上传和下载附件时会把整个文件读入内存，32 MiB 的单文件限制可以满足内测。后续应改成文件流和可恢复的分片进度，降低低内存手机的峰值占用。
+App 和 Node 现在使用分片流式上传、下载和哈希校验，32 MiB 的单文件限制保持不变。后续可以再增加可恢复的中断续传，当前不阻塞公开预览。
 
 #### P2 服务化部署，已补齐基础入口
 
@@ -178,9 +178,8 @@ Node 本身已经是可长期运行的守护进程。仓库现在提供 `deploy/
 
 1. 把开发项目事件也纳入统一同步协调器，继续解决极端断线场景
 2. 把节点管理页改成三组折叠区，减少普通用户看到的权限和网络术语
-3. 将附件改为流式传输，降低低内存手机的峰值占用
-4. 将 Node 服务升级脚本接入正式发布流水线并补充 Windows 实机验收
-5. 增加搜索和归档
+3. 将 Node 服务升级脚本接入正式发布流水线并补充 Windows 实机验收
+4. 增加搜索和归档
 
 ## 验证记录
 
@@ -189,5 +188,5 @@ Node 本身已经是可长期运行的守护进程。仓库现在提供 `deploy/
 - Node 适配器已拆为 `project_adapters.py`、`codex_adapter.py` 和 `opencode_adapter.py`
 - Linux 和 Windows Node 服务安装入口已经加入 `deploy/`
 - `/ssd/ssd-cache/per-mobile/flutter/bin/flutter analyze` 通过，`flutter test` 通过，48 个 Flutter 测试全部通过
-- 使用 `/ssd/ssd-cache/per-mobile/jdk-17.0.15+6` 构建 Android ARM64 签名 Release。Release 通过 zipalign、单签名和 ARM64 校验，版本为 App 0.0.53，SHA-256 由发布记录提供
+- 使用 `/ssd/ssd-cache/per-mobile/jdk-17.0.15+6` 构建 Android ARM64 签名 Release。Release 通过 zipalign、单签名和 ARM64 校验，版本为 App 0.0.54，SHA-256 由发布记录提供
 - 当前工作区包含协议、同步、开发页和部署入口的实现变更，已提交并推送到 origin/main

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'localization.dart';
 import 'ui.dart';
 
 /// A small, dependency-free Markdown reader for agent output.
@@ -352,12 +353,14 @@ class _CodeBlock extends StatelessWidget {
                 ),
               ),
             IconButton(
-              tooltip: '复制代码',
+              tooltip: tr(context, '复制代码', 'Copy code'),
               visualDensity: VisualDensity.compact,
               color: const Color(0xffb9d8d3),
               onPressed: () async {
                 await Clipboard.setData(ClipboardData(text: value));
-                if (context.mounted) notice(context, '代码已复制');
+                if (context.mounted) {
+                  notice(context, tr(context, '代码已复制', 'Code copied'));
+                }
               },
               icon: const Icon(Icons.copy_rounded, size: 17),
             ),

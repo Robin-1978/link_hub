@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'identity.dart';
+import 'localization.dart';
 import 'session.dart';
 import 'ui.dart';
 
@@ -69,10 +70,10 @@ class TopicBar extends StatelessWidget implements PreferredSizeWidget {
       children: [
         Expanded(
           child: Semantics(
-            label: '切换会话',
+            label: tr(context, '切换会话', 'Switch session'),
             button: true,
             child: Tooltip(
-              message: '切换会话',
+              message: tr(context, '切换会话', 'Switch session'),
               excludeFromSemantics: true,
               child: InkWell(
                 onTap: choose,
@@ -113,7 +114,7 @@ class TopicBar extends StatelessWidget implements PreferredSizeWidget {
           TextButton.icon(
             onPressed: create,
             icon: const Icon(Icons.add_rounded, size: 18),
-            label: const Text('新会话'),
+            label: const LocalizedText('新会话', english: 'New session'),
           ),
       ],
     ),
@@ -159,7 +160,7 @@ class _ThreadPickerState extends State<ThreadPicker> {
       }
       before = page['nextBefore'];
     } catch (e) {
-      error = e is LinkError ? e.message : '无法读取会话';
+      error = localizedError(context, e);
     } finally {
       if (mounted) setState(() => loading = false);
     }
@@ -173,7 +174,14 @@ class _ThreadPickerState extends State<ThreadPicker> {
       final scheme = Theme.of(context).colorScheme;
       final peer = widget.peer;
       if (s.address != sender || !s.conversations.contains(peer)) {
-        return const SafeArea(child: ListTile(title: Text('当前身份已无法访问此会话')));
+        return SafeArea(
+          child: ListTile(
+            title: const LocalizedText(
+              '当前身份已无法访问此会话',
+              english: 'This identity can no longer access the session',
+            ),
+          ),
+        );
       }
       final topics = cachedTopics(s, peer);
       final recent = topics.values.toList()
@@ -201,7 +209,7 @@ class _ThreadPickerState extends State<ThreadPicker> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            '历史会话',
+                            tr(context, '历史会话', 'Session history'),
                             style: Theme.of(context).textTheme.titleLarge,
                           ),
                           Text(
@@ -219,14 +227,21 @@ class _ThreadPickerState extends State<ThreadPicker> {
                       TextButton.icon(
                         onPressed: () => Navigator.pop(context, newThreadId()),
                         icon: const Icon(Icons.add_rounded),
-                        label: const Text('新建会话'),
+                        label: const LocalizedText(
+                          '新建会话',
+                          english: 'New session',
+                        ),
                       ),
                   ],
                 ),
               ),
               if (!s.online)
                 Text(
-                  '离线 · 仅显示本机缓存',
+                  tr(
+                    context,
+                    '离线 · 仅显示本机缓存',
+                    'Offline · Showing local cache only',
+                  ),
                   style: TextStyle(color: scheme.onSurfaceVariant),
                 ),
               const Divider(height: 1),
@@ -234,14 +249,21 @@ class _ThreadPickerState extends State<ThreadPicker> {
                 child: ListView(
                   children: [
                     if (ids.isEmpty && !loading && error == null)
-                      const ListTile(title: Text('暂无会话记录')),
+                      const ListTile(
+                        title: LocalizedText(
+                          '暂无会话记录',
+                          english: 'No session history',
+                        ),
+                      ),
                     for (final id in ids) _topic(s, topics[id], id),
                     if (loading)
                       const LinearProgressIndicator()
                     else if (s.online && (error != null || before != null))
                       TextButton(
                         onPressed: load,
-                        child: Text(error ?? '更早的会话'),
+                        child: Text(
+                          error ?? tr(context, '更早的会话', 'Earlier sessions'),
+                        ),
                       ),
                   ],
                 ),
@@ -259,15 +281,23 @@ class _ThreadPickerState extends State<ThreadPicker> {
     final draft = s.draft(widget.peer, id);
     final selected = id == widget.selected;
     final unread = local?.unread ?? 0;
-    final title = info?['title'] as String? ?? local?.title ?? '新会话';
+    final title =
+        info?['title'] as String? ??
+        local?.title ??
+        tr(context, '新会话', 'New session');
     final count = info?['count'] ?? local?.events.length ?? 0;
     final time = info?['updatedAt'] ?? local?.last?['createdAt'];
     final partial = info == null && s.history[widget.peer]?.before != null;
     final label = [
-      if (draft != null) '草稿',
+      if (draft != null) tr(context, '草稿', 'Draft'),
       if (time != null) stamp(DateTime.fromMillisecondsSinceEpoch(time * 1000)),
-      if (count > 0) '$count${partial ? '+' : ''} 条消息',
-      if (unread > 0) '$unread 条未读',
+      if (count > 0)
+        tr(
+          context,
+          '$count${partial ? '+' : ''} 条消息',
+          '$count${partial ? '+' : ''} messages',
+        ),
+      if (unread > 0) tr(context, '$unread 条未读', '$unread unread'),
     ];
     return ListTile(
       selected: selected,

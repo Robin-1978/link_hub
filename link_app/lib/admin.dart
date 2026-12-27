@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import 'development.dart';
 import 'identity.dart';
+import 'localization.dart';
 import 'session.dart';
 import 'ui.dart';
 import 'wire.dart';
@@ -34,11 +35,11 @@ Future<bool> _confirm(BuildContext context, String title, String text) async =>
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('返回'),
+            child: const LocalizedText('返回', english: 'Back'),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('确定'),
+            child: const LocalizedText('确定', english: 'Confirm'),
           ),
         ],
       ),
@@ -60,7 +61,7 @@ class IdentitySwitch extends StatelessWidget {
   Widget build(BuildContext context) => DropdownButtonFormField<String>(
     key: ValueKey(value),
     decoration: InputDecoration(
-      labelText: '选择 Agent',
+      labelText: tr(context, '选择 Agent', 'Select Agent'),
     ),
     isExpanded: true,
     initialValue: value,
@@ -97,7 +98,8 @@ class _AdminPageState extends State<AdminPage> {
       .where((identity) => identity['human'] != true)
       .toList(growable: false);
 
-  String? get activeAgent => agents.any((identity) => identity['name'] == selectedAgent)
+  String? get activeAgent =>
+      agents.any((identity) => identity['name'] == selectedAgent)
       ? selectedAgent
       : agents.firstOrNull?['name'] as String?;
 
@@ -111,11 +113,15 @@ class _AdminPageState extends State<AdminPage> {
         await showDialog<void>(
           context: context,
           builder: (context) => AlertDialog(
-            title: const Text('邀请新节点入网'),
+            title: const LocalizedText('邀请新节点入网', english: 'Invite a Node'),
             content: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Text('将链接粘贴到新节点的「加入 Hub」。仅限一个节点，5 分钟内有效。'),
+                LocalizedText(
+                  '将链接粘贴到新节点的「加入 Hub」。仅限一个节点，5 分钟内有效。',
+                  english:
+                      'Paste this link into “Join Hub” on the new Node. It works for one Node and expires in 5 minutes.',
+                ),
                 const SizedBox(height: 16),
                 SelectableText(result['link']),
               ],
@@ -123,13 +129,22 @@ class _AdminPageState extends State<AdminPage> {
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(context),
-                child: const Text('关闭'),
+                child: const LocalizedText('关闭', english: 'Close'),
               ),
             ],
           ),
         );
       } else if (operation != 'decision') {
-        notice(context, operation == 'request' ? '已提交申请，请查看配对状态' : '节点已更新');
+        notice(
+          context,
+          operation == 'request'
+              ? tr(
+                  context,
+                  '已提交申请，请查看配对状态',
+                  'Request sent. Check the pairing status',
+                )
+              : tr(context, '节点已更新', 'Node updated'),
+        );
       }
     } catch (e) {
       if (mounted) notice(context, e);
@@ -141,13 +156,21 @@ class _AdminPageState extends State<AdminPage> {
   Future<void> edit(String operation, {Json? contact}) async {
     final actor = activeAgent;
     if (actor == null) {
-      notice(context, '请先添加 Agent');
+      notice(context, tr(context, '请先添加 Agent', 'Add an Agent first'));
       return;
     }
     final address = '${node.label}/$actor';
     final fields = switch (operation) {
-      'request' => ('添加联系人', '识别号或地址', '3821-9654 或 alpha/project-a'),
-      'identity' => ('添加 Agent', 'Agent 名称', '以小写字母开头，可包含数字和连字符'),
+      'request' => (
+        tr(context, '添加联系人', 'Add contact'),
+        tr(context, '识别号或地址', 'Number or address'),
+        '3821-9654 or alpha/project-a',
+      ),
+      'identity' => (
+        tr(context, '添加 Agent', 'Add Agent'),
+        tr(context, 'Agent 名称', 'Agent name'),
+        'Starts with a lowercase letter. Numbers and hyphens are allowed',
+      ),
       _ => ('联系人', '', ''),
     };
     String value = '';
@@ -171,8 +194,15 @@ class _AdminPageState extends State<AdminPage> {
                 StatefulBuilder(
                   builder: (context, rebuild) => SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('私信自动回复'),
-                    subtitle: const Text('新私信会唤醒本机 Agent，使用本机模型额度。'),
+                    title: LocalizedText(
+                      '私信自动回复',
+                      english: 'Private-message auto-reply',
+                    ),
+                    subtitle: LocalizedText(
+                      '新私信会唤醒本机 Agent，使用本机模型额度。',
+                      english:
+                          'New private messages wake the local Agent and use its model quota.',
+                    ),
                     value: autoReply!,
                     onChanged: (v) => rebuild(() => autoReply = v),
                   ),
@@ -193,11 +223,25 @@ class _AdminPageState extends State<AdminPage> {
                 TextField(
                   maxLength: 100,
                   onChanged: (text) => note = text.trim(),
-                  decoration: const InputDecoration(labelText: '验证消息（选填）'),
+                  decoration: InputDecoration(
+                    labelText: tr(
+                      context,
+                      '验证消息（选填）',
+                      'Verification message (optional)',
+                    ),
+                  ),
                 ),
-                const Text('只填识别号时由对方选择接收身份。申请和验证消息经过 Hub。'),
+                LocalizedText(
+                  '只填识别号时由对方选择接收身份。申请和验证消息经过 Hub。',
+                  english:
+                      'When you enter only a number, the other side chooses the receiving identity. Requests and verification messages go through the Hub.',
+                ),
               ] else if (contact == null)
-                const Text('节点会在本机建立接入配置。新 Agent 会自动连接本机管理员，其他联系人需单独添加。'),
+                LocalizedText(
+                  '节点会在本机建立接入配置。新 Agent 会自动连接本机管理员，其他联系人需单独添加。',
+                  english:
+                      'The Node creates this local connection. New Agents connect to the local administrator automatically. Other contacts must be added separately.',
+                ),
             ],
           ),
         ),
@@ -205,15 +249,25 @@ class _AdminPageState extends State<AdminPage> {
           if (contact != null)
             TextButton(
               onPressed: () => Navigator.pop(context, 'remove'),
-              child: const Text('移除联系人', style: TextStyle(color: amber)),
+              child: const LocalizedText(
+                '移除联系人',
+                english: 'Remove contact',
+                style: TextStyle(color: amber),
+              ),
             ),
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('取消'),
+            child: const LocalizedText('取消', english: 'Cancel'),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, 'save'),
-            child: Text(operation == 'request' ? '发送申请' : '保存'),
+            child: Text(
+              tr(
+                context,
+                operation == 'request' ? '发送申请' : '保存',
+                operation == 'request' ? 'Send request' : 'Save',
+              ),
+            ),
           ),
         ],
       ),
@@ -239,10 +293,20 @@ class _AdminPageState extends State<AdminPage> {
         });
       }
     } else if (operation == 'identity') {
-      if (!Wire.name.hasMatch(value)) return notice(context, '请核对 Agent 名称');
+      if (!Wire.name.hasMatch(value)) {
+        return notice(
+          context,
+          tr(context, '请核对 Agent 名称', 'Check the Agent name'),
+        );
+      }
       await perform(operation, {'name': value, 'human': false});
     } else {
-      if (value.isEmpty) return notice(context, '请输入识别号或地址');
+      if (value.isEmpty) {
+        return notice(
+          context,
+          tr(context, '请输入识别号或地址', 'Enter a number or address'),
+        );
+      }
       await perform(operation, {'name': actor, 'target': value, 'note': note});
     }
   }
@@ -253,7 +317,10 @@ class _AdminPageState extends State<AdminPage> {
       name = await showDialog<String>(
         context: context,
         builder: (context) => SimpleDialog(
-          title: const Text('选择接收申请的身份'),
+          title: const LocalizedText(
+            '选择接收申请的身份',
+            english: 'Choose the identity that receives the request',
+          ),
           children: [
             for (final i in agents)
               SimpleDialogOption(
@@ -279,24 +346,44 @@ class _AdminPageState extends State<AdminPage> {
     if (identity == null) return [];
     if (contact == null || enabled is! bool) {
       return [
-        const Section('自动回复'),
+        const Section('自动回复', english: 'Auto-reply'),
         Card(
           child: ListTile(
-            title: const Text('手机消息自动回复'),
-            subtitle: Text('${agentName(identity['name'])} 尚未建立手机联系人关系'),
+            title: const LocalizedText(
+              '手机消息自动回复',
+              english: 'Phone message auto-reply',
+            ),
+            subtitle: Text(
+              tr(
+                context,
+                '${agentName(identity['name'])} 尚未建立手机联系人关系',
+                '${agentName(identity['name'])} has no phone contact relationship yet',
+              ),
+            ),
           ),
         ),
       ];
     }
     return [
-      const Section('自动回复'),
+      const Section('自动回复', english: 'Auto-reply'),
       Card(
         child: SwitchListTile(
-          title: const Text('手机消息自动回复'),
+          title: const LocalizedText(
+            '手机消息自动回复',
+            english: 'Phone message auto-reply',
+          ),
           subtitle: Text(
             enabled
-                ? '发给 ${agentName(identity['name'])} 的消息会自动回复'
-                : '发给 ${agentName(identity['name'])} 的消息只进入收件箱',
+                ? tr(
+                    context,
+                    '发给 ${agentName(identity['name'])} 的消息会自动回复',
+                    'Messages to ${agentName(identity['name'])} get an automatic reply',
+                  )
+                : tr(
+                    context,
+                    '发给 ${agentName(identity['name'])} 的消息只进入收件箱',
+                    'Messages to ${agentName(identity['name'])} go to the inbox only',
+                  ),
           ),
           value: enabled,
           onChanged: !ready
@@ -310,7 +397,11 @@ class _AdminPageState extends State<AdminPage> {
         ),
       ),
       Text(
-        '回复会使用电脑上的模型额度。',
+        tr(
+          context,
+          '回复会使用电脑上的模型额度。',
+          'Replies use the model quota on the computer.',
+        ),
         style: TextStyle(color: mutedColor, fontSize: 13),
       ),
     ];
@@ -322,7 +413,11 @@ class _AdminPageState extends State<AdminPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('当前 Agent', style: TextStyle(fontWeight: FontWeight.bold)),
+          const LocalizedText(
+            '当前 Agent',
+            english: 'Current Agent',
+            style: TextStyle(fontWeight: FontWeight.bold),
+          ),
           const SizedBox(height: 8),
           IdentitySwitch(
             identities: agents,
@@ -344,7 +439,8 @@ class _AdminPageState extends State<AdminPage> {
 
   List<Widget> contactCards() {
     final identity = agents.where((i) => i['name'] == activeAgent).firstOrNull;
-    final peers = (identity?['peers'] as List?)
+    final peers =
+        (identity?['peers'] as List?)
             ?.cast<Json>()
             .where((peer) => peer['internal'] != true)
             .toList(growable: false) ??
@@ -355,7 +451,10 @@ class _AdminPageState extends State<AdminPage> {
       if (address is! String) continue;
       final autoReply = peer['autoReply'];
       final details = [
-        if (autoReply is bool) autoReply ? '自动回复已开' : '自动回复已关',
+        if (autoReply is bool)
+          autoReply
+              ? tr(context, '自动回复已开', 'Auto-reply on')
+              : tr(context, '自动回复已关', 'Auto-reply off'),
       ].where((text) => text.isNotEmpty).join(' · ');
       result.add(
         Card(
@@ -368,7 +467,14 @@ class _AdminPageState extends State<AdminPage> {
         ),
       );
     }
-    return result.isEmpty ? [const Text('这个 Node 还没有联系人。')] : result;
+    return result.isEmpty
+        ? [
+            const LocalizedText(
+              '这个 Node 还没有联系人。',
+              english: 'This Node has no contacts yet.',
+            ),
+          ]
+        : result;
   }
 
   Widget pairing(Json p) {
@@ -388,42 +494,98 @@ class _AdminPageState extends State<AdminPage> {
           'failed': '连接失败，请核对地址和对方在线状态',
         }[status] ??
         '正在处理';
+    final english =
+        const {
+          'connecting': 'Connecting',
+          'applying': 'Waiting for confirmation',
+          'confirm': 'New contact request',
+          'saving': 'Saving',
+          'waiting': 'Waiting for request',
+          'paired': 'Contact added',
+          'rejected': 'Request rejected',
+          'expired': 'Request expired',
+          'canceled': 'Request canceled',
+          'invalid': 'Identity or certificate verification failed',
+          'failed':
+              'Connection failed. Check the address and whether the other side is online',
+        }[status] ??
+        'Processing';
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            BadgeText(label),
+            BadgeText(tr(context, label, english)),
             if (p['peer'] != null)
               Text(
                 peerLabel(p['peer']),
                 style: Theme.of(context).textTheme.titleLarge,
               ),
-            if (p['number'] != null) Text('对方识别号  ${p["number"]}'),
-            if (p['owner'] != null) Text('发送身份  ${peerLabel(p["owner"])}'),
+            if (p['number'] != null)
+              Text(
+                tr(
+                  context,
+                  '对方识别号  ${p["number"]}',
+                  'Peer number  ${p["number"]}',
+                ),
+              ),
+            if (p['owner'] != null)
+              Text(
+                tr(
+                  context,
+                  '发送身份  ${peerLabel(p["owner"])}',
+                  'Sender identity  ${peerLabel(p["owner"])}',
+                ),
+              ),
             if (status == 'confirm') ...[
-              if ((p['note'] ?? '').isNotEmpty) Text('验证消息  ${p["note"]}'),
-              Fingerprint('请核对对方证书 SHA-256', p['fingerprint']),
-              const Text('支持聊天的 Agent 会自动回复新好友，使用本机模型额度。'),
+              if ((p['note'] ?? '').isNotEmpty)
+                Text(
+                  tr(
+                    context,
+                    '验证消息  ${p["note"]}',
+                    'Verification  ${p["note"]}',
+                  ),
+                ),
+              Fingerprint(
+                tr(
+                  context,
+                  '请核对对方证书 SHA-256',
+                  'Verify the peer certificate SHA-256',
+                ),
+                p['fingerprint'],
+              ),
+              const LocalizedText(
+                '支持聊天的 Agent 会自动回复新好友，使用本机模型额度。',
+                english:
+                    'Agents that support chat can automatically reply to new contacts using the local model quota.',
+              ),
               const SizedBox(height: 12),
               Wrap(
                 spacing: 16,
                 children: [
                   FilledButton(
                     onPressed: ready ? () => decide(p, 'approve') : null,
-                    child: Text(p['selectable'] == true ? '选择身份并同意' : '同意'),
+                    child: Text(
+                      tr(
+                        context,
+                        p['selectable'] == true ? '选择身份并同意' : '同意',
+                        p['selectable'] == true
+                            ? 'Choose identity and approve'
+                            : 'Approve',
+                      ),
+                    ),
                   ),
                   TextButton(
                     onPressed: ready ? () => decide(p, 'reject') : null,
-                    child: const Text('拒绝'),
+                    child: const LocalizedText('拒绝', english: 'Reject'),
                   ),
                 ],
               ),
             ] else if (['applying', 'waiting', 'connecting'].contains(status))
               TextButton(
                 onPressed: ready ? () => decide(p, 'cancel') : null,
-                child: const Text('取消申请'),
+                child: const LocalizedText('取消申请', english: 'Cancel request'),
               ),
           ],
         ),
@@ -437,13 +599,24 @@ class _AdminPageState extends State<AdminPage> {
     builder: (context, _) {
       final admin = node.admin;
       if (admin == null) {
-        return Scaffold(appBar: AppBar(title: const Text('管理权限不可用')));
+        return Scaffold(
+          appBar: AppBar(
+            title: const LocalizedText(
+              '管理权限不可用',
+              english: 'Management access unavailable',
+            ),
+          ),
+        );
       }
       final membership = admin['membership'] as Json;
       final number = membership['number'];
       final others = agents.where((i) => i['name'] != activeAgent);
       return Scaffold(
-        appBar: AppBar(title: Text('${node.label} · Node 管理')),
+        appBar: AppBar(
+          title: Text(
+            '${node.label} · ${tr(context, 'Node 管理', 'Node management')}',
+          ),
+        ),
         body: SafeArea(
           child: RefreshIndicator(
             onRefresh: node.refresh,
@@ -454,7 +627,7 @@ class _AdminPageState extends State<AdminPage> {
                 if (busy) const LinearProgressIndicator(),
                 if (node.pairing.isNotEmpty) pairing(node.pairing),
                 if (node.collaborations.isNotEmpty) ...[
-                  const Section('项目协作'),
+                  const Section('项目协作', english: 'Project collaboration'),
                   for (final route in node.collaborations)
                     CollaborationCard(node, route),
                 ],
@@ -465,29 +638,40 @@ class _AdminPageState extends State<AdminPage> {
                         Icons.attach_file_rounded,
                         color: teal,
                       ),
-                      title: const Text('附件存储'),
+                      title: const LocalizedText(
+                        '附件存储',
+                        english: 'Attachment storage',
+                      ),
                       subtitle: Text(
-                        '${node.attachmentStats['count'] ?? 0} 个记录 · '
+                        '${node.attachmentStats['count'] ?? 0} ${tr(context, '个记录', 'records')} · '
                         '${_storageBytes(node.attachmentStats['bytes'])} / '
                         '${_storageBytes(node.attachmentStats['quota'])}'
-                        ' 已用'
-                        '${(node.attachmentStats['evictedCount'] ?? 0) == 0 ? '' : ' · 已淘汰 ${node.attachmentStats['evictedCount']} 个超额文件'}'
-                        '${(node.attachmentStats['remoteCount'] ?? 0) == 0 ? '' : ' · ${node.attachmentStats['remoteCount']} 个远端附件'}',
+                        ' ${tr(context, '已用', 'used')}'
+                        '${(node.attachmentStats['evictedCount'] ?? 0) == 0 ? '' : tr(context, ' · 已淘汰 ${node.attachmentStats['evictedCount']} 个超额文件', ' · evicted ${node.attachmentStats['evictedCount']} over-quota files')}'
+                        '${(node.attachmentStats['remoteCount'] ?? 0) == 0 ? '' : tr(context, ' · ${node.attachmentStats['remoteCount']} 个远端附件', ' · ${node.attachmentStats['remoteCount']} remote attachments')}',
                       ),
                       trailing: TextButton(
                         onPressed: ready
                             ? () async {
                                 if (!await _confirm(
                                   context,
-                                  '清理本地附件？',
-                                  '会删除这个 Node 保存的本地附件文件，聊天记录仍保留，但这些附件不能再次下载。远端附件记录不会删除。',
+                                  tr(
+                                    context,
+                                    '清理本地附件？',
+                                    'Clear local attachments?',
+                                  ),
+                                  tr(
+                                    context,
+                                    '会删除这个 Node 保存的本地附件文件，聊天记录仍保留，但这些附件不能再次下载。远端附件记录不会删除。',
+                                    'This deletes attachment files stored by this Node. Chat history remains, but these files cannot be downloaded again. Remote attachment records are not deleted.',
+                                  ),
                                 )) {
                                   return;
                                 }
                                 await perform('attachments-clear', {});
                               }
                             : null,
-                        child: const Text('清理'),
+                        child: const LocalizedText('清理', english: 'Clear'),
                       ),
                     ),
                   ),
@@ -497,19 +681,32 @@ class _AdminPageState extends State<AdminPage> {
                     title: Text(number ?? node.label),
                     subtitle: Text(
                       membership['online'] == true && node.online
-                          ? '我的识别号 · Hub 在线'
-                          : '识别号服务未连接',
+                          ? tr(
+                              context,
+                              '我的识别号 · Hub 在线',
+                              'My number · Hub online',
+                            )
+                          : tr(
+                              context,
+                              '识别号服务未连接',
+                              'Number service disconnected',
+                            ),
                     ),
                     trailing: number == null
                         ? null
                         : IconButton(
                             icon: const Icon(Icons.copy),
-                            tooltip: '复制识别号',
+                            tooltip: tr(context, '复制识别号', 'Copy number'),
                             onPressed: () async {
                               await Clipboard.setData(
                                 ClipboardData(text: number),
                               );
-                              if (context.mounted) notice(context, '识别号已复制');
+                              if (context.mounted) {
+                                notice(
+                                  context,
+                                  tr(context, '识别号已复制', 'Number copied'),
+                                );
+                              }
                             },
                           ),
                   ),
@@ -525,29 +722,40 @@ class _AdminPageState extends State<AdminPage> {
                           ? () => edit('request')
                           : null,
                       icon: const Icon(Icons.person_add_alt_1),
-                      label: const Text('添加联系人'),
+                      label: const LocalizedText(
+                        '添加联系人',
+                        english: 'Add contact',
+                      ),
                     ),
                     OutlinedButton(
                       onPressed: ready ? () => edit('identity') : null,
-                      child: const Text('添加 Agent'),
+                      child: const LocalizedText(
+                        '添加 Agent',
+                        english: 'Add Agent',
+                      ),
                     ),
                   ],
                 ),
                 Card(
                   child: ExpansionTile(
-                    title: const Text('联系人'),
+                    title: const LocalizedText('联系人', english: 'Contacts'),
                     subtitle: Text(
-                      activeAgent == null ? '请先添加 Agent' : '管理所选 Agent',
+                      activeAgent == null
+                          ? tr(context, '请先添加 Agent', 'Add an Agent first')
+                          : tr(context, '管理所选 Agent', 'Manage selected Agent'),
                     ),
                     initiallyExpanded: true,
                     childrenPadding: const EdgeInsets.fromLTRB(10, 2, 10, 10),
                     children: [
-                      const Section('Agent 联系人'),
+                      const Section('Agent 联系人', english: 'Agent contacts'),
                       ...contactCards(),
                       if (others.isNotEmpty)
                         Card(
                           child: ExpansionTile(
-                            title: const Text('建立本机会话'),
+                            title: const LocalizedText(
+                              '建立本机会话',
+                              english: 'Create local session',
+                            ),
                             children: [
                               for (final i in others)
                                 ListTile(
@@ -568,19 +776,19 @@ class _AdminPageState extends State<AdminPage> {
                     ],
                   ),
                 ),
-                const Section('绑定的设备'),
+                const Section('绑定的设备', english: 'Bound devices'),
                 for (final d in (admin['devices'] as List).cast<Json>())
                   Card(
                     child: ListTile(
                       title: Text(
                         d['id'] == node.device.id
-                            ? '这台手机'
+                            ? tr(context, '这台手机', 'This phone')
                             : d['admin']
-                            ? '完整 Node 管理'
-                            : '个人设备',
+                            ? tr(context, '完整 Node 管理', 'Full Node management')
+                            : tr(context, '个人设备', 'Personal device'),
                       ),
                       subtitle: Text(
-                        '${d["id"].substring(0, 12)} · ${d["online"] ? "在线" : "离线"}',
+                        '${d["id"].substring(0, 12)} · ${d["online"] ? tr(context, "在线", "Online") : tr(context, "离线", "Offline")}',
                       ),
                       trailing: d['id'] == node.device.id
                           ? null
@@ -590,8 +798,12 @@ class _AdminPageState extends State<AdminPage> {
                                   : () async {
                                       if (await _confirm(
                                             context,
-                                            '撤销这台设备？',
-                                            '${d["id"]}\n撤销后需要重新扫码绑定。',
+                                            tr(
+                                              context,
+                                              '撤销这台设备？',
+                                              'Revoke this device?',
+                                            ),
+                                            '${d["id"]}\n${tr(context, "撤销后需要重新扫码绑定。", "Scan again to bind it after revocation.")}',
                                           ) &&
                                           mounted) {
                                         await perform('device-revoke', {
@@ -599,14 +811,20 @@ class _AdminPageState extends State<AdminPage> {
                                         });
                                       }
                                     },
-                              child: const Text('撤销'),
+                              child: const LocalizedText(
+                                '撤销',
+                                english: 'Revoke',
+                              ),
                             ),
                     ),
                   ),
                 if (membership['sponsor'] == true)
                   OutlinedButton(
                     onPressed: ready ? () => perform('invite-node', {}) : null,
-                    child: const Text('邀请新节点入网'),
+                    child: const LocalizedText(
+                      '邀请新节点入网',
+                      english: 'Invite a Node',
+                    ),
                   ),
               ],
             ),

@@ -11,6 +11,7 @@ import 'cache.dart';
 import 'development.dart';
 import 'inbox.dart';
 import 'link_inbox.dart';
+import 'localization.dart';
 import 'project_prompt.dart';
 import 'identity.dart';
 import 'session.dart';
@@ -19,8 +20,9 @@ import 'update_button.dart';
 import 'workspace.dart';
 
 class Home extends StatefulWidget {
-  const Home({super.key, required this.appearance});
+  const Home({super.key, required this.appearance, required this.language});
   final AppearanceController appearance;
+  final LanguageController language;
   @override
   State<Home> createState() => _HomeState();
 }
@@ -28,7 +30,6 @@ class Home extends StatefulWidget {
 class _HomeState extends State<Home> with WidgetsBindingObserver {
   final workspace = Workspace();
   int tab = 0;
-  static const titles = ['工作台', '节点'];
 
   @override
   void initState() {
@@ -57,25 +58,29 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     ).push<bool>(MaterialPageRoute(builder: (_) => BindingPage(workspace)));
     if (!mounted || ok == null) return;
     setState(() => tab = ok ? 0 : 1);
-    if (ok) notice(context, '绑定成功');
+    if (ok) notice(context, tr(context, '绑定成功', 'Node bound'));
   }
 
   Future<void> forget(NodeSession session) async {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('移除本机绑定？'),
+        title: const LocalizedText('移除本机绑定？', english: 'Remove this binding?'),
         content: Text(
-          '将从手机删除 ${peerLabel(session.address)} 的设备凭据和本次会话记录。请同时在所属节点控制台撤销授权。',
+          tr(
+            context,
+            '将从手机删除 ${peerLabel(session.address)} 的设备凭据和本次会话记录。请同时在所属节点控制台撤销授权。',
+            'This removes the device credential and local history for ${peerLabel(session.address)}. Revoke the binding in the Node console as well.',
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
+            child: const LocalizedText('取消', english: 'Cancel'),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('移除绑定'),
+            child: const LocalizedText('移除绑定', english: 'Remove binding'),
           ),
         ],
       ),
@@ -84,7 +89,16 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     try {
       await workspace.forget(session);
     } catch (e) {
-      if (mounted) notice(context, '无法清除凭据，请重试');
+      if (mounted) {
+        notice(
+          context,
+          tr(
+            context,
+            '无法清除凭据，请重试',
+            'Could not remove the credential. Try again.',
+          ),
+        );
+      }
     }
   }
 
@@ -92,7 +106,16 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     try {
       await workspace.togglePinned(group.key);
     } catch (_) {
-      if (mounted) notice(context, '无法保存节点排序，请重试');
+      if (mounted) {
+        notice(
+          context,
+          tr(
+            context,
+            '无法保存节点排序，请重试',
+            'Could not save the Node order. Try again.',
+          ),
+        );
+      }
     }
   }
 
@@ -106,14 +129,24 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             mainAxisSize: MainAxisSize.min,
             children: [
               const ListTile(
-                title: Text('本地缓存'),
-                subtitle: Text(
+                title: LocalizedText('本地缓存', english: 'Local cache'),
+                subtitle: LocalizedText(
                   '按消息最后变化时间保留，最多每个联系人或房间 100 条。只清理手机副本，保留节点历史、已读标记和绑定。',
+                  english:
+                      'Keep messages by their last change, up to 100 per contact or room. Only phone copies are cleared.',
                 ),
               ),
               for (final days in retentionOptions)
                 ListTile(
-                  title: Text(days == 0 ? '不保存消息到手机' : '保留 $days 天'),
+                  title: Text(
+                    days == 0
+                        ? tr(
+                            context,
+                            '不保存消息到手机',
+                            'Do not save messages on this phone',
+                          )
+                        : tr(context, '保留 $days 天', 'Keep for $days days'),
+                  ),
                   trailing: workspace.retention == days
                       ? const Icon(Icons.check, color: teal)
                       : null,
@@ -121,7 +154,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                 ),
               ListTile(
                 leading: const Icon(Icons.delete_outline),
-                title: const Text('立即清理本地缓存'),
+                title: const LocalizedText(
+                  '立即清理本地缓存',
+                  english: 'Clear local cache now',
+                ),
                 onTap: () => Navigator.pop(context, -1),
               ),
             ],
@@ -135,9 +171,25 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         selection < 0 ? workspace.retention : selection,
         clear: selection < 0,
       );
-      if (mounted) notice(context, selection < 0 ? '已清理手机缓存' : '已更新缓存期限');
+      if (mounted) {
+        notice(
+          context,
+          selection < 0
+              ? tr(context, '已清理手机缓存', 'Phone cache cleared')
+              : tr(context, '已更新缓存期限', 'Cache retention updated'),
+        );
+      }
     } catch (_) {
-      if (mounted) notice(context, '无法更新本地缓存，请重试');
+      if (mounted) {
+        notice(
+          context,
+          tr(
+            context,
+            '无法更新本地缓存，请重试',
+            'Could not update the local cache. Try again.',
+          ),
+        );
+      }
     }
   }
 
@@ -150,13 +202,23 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           mainAxisSize: MainAxisSize.min,
           children: [
             const ListTile(
-              title: Text('外观'),
-              subtitle: Text('默认跟随手机系统的浅色或深色设置。'),
+              title: LocalizedText('外观', english: 'Appearance'),
+              subtitle: LocalizedText(
+                '默认跟随手机系统的浅色或深色设置。',
+                english:
+                    'Follow the phone system light or dark setting by default.',
+              ),
             ),
             for (final option in AppAppearance.values)
               ListTile(
                 leading: Icon(option.icon),
-                title: Text(option.label),
+                title: Text(
+                  tr(context, option.label, switch (option) {
+                    AppAppearance.system => 'Follow system',
+                    AppAppearance.light => 'Light',
+                    AppAppearance.dark => 'Dark',
+                  }),
+                ),
                 trailing: widget.appearance.value == option
                     ? const Icon(Icons.check, color: teal)
                     : null,
@@ -171,7 +233,60 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       await widget.appearance.set(choice);
       if (mounted) setState(() {});
     } catch (_) {
-      if (mounted) notice(context, '无法保存外观设置，请重试');
+      if (mounted) {
+        notice(
+          context,
+          tr(
+            context,
+            '无法保存外观设置，请重试',
+            'Could not save the appearance setting. Try again.',
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> languageSettings() async {
+    final choice = await showModalBottomSheet<AppLanguage>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const ListTile(
+              title: LocalizedText('语言', english: 'Language'),
+              subtitle: LocalizedText(
+                '跟随系统，或手动选择界面语言。',
+                english: 'Follow the system or choose a language manually.',
+              ),
+            ),
+            for (final option in AppLanguage.values)
+              ListTile(
+                title: Text(option.label),
+                trailing: widget.language.value == option
+                    ? const Icon(Icons.check, color: teal)
+                    : null,
+                onTap: () => Navigator.pop(context, option),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || choice == null) return;
+    try {
+      await widget.language.set(choice);
+    } catch (_) {
+      if (mounted) {
+        notice(
+          context,
+          tr(
+            context,
+            '无法保存语言设置，请重试',
+            'Could not save the language setting. Try again.',
+          ),
+        );
+      }
     }
   }
 
@@ -190,7 +305,15 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             children: [
               const BrandMark(size: 30),
               const SizedBox(width: 10),
-              Text(empty ? 'Link App' : titles[tab]),
+              Text(
+                empty
+                    ? 'Link App'
+                    : tr(
+                        context,
+                        tab == 0 ? '工作台' : '节点',
+                        tab == 0 ? 'Workbench' : 'Nodes',
+                      ),
+              ),
             ],
           ),
           actions: [
@@ -199,13 +322,13 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               IconButton(
                 onPressed: workspace.refresh,
                 icon: const Icon(Icons.refresh),
-                tooltip: '刷新',
+                tooltip: tr(context, '刷新', 'Refresh'),
               ),
             if (!empty)
               IconButton(
                 onPressed: bind,
                 icon: const Icon(Icons.add_link_rounded),
-                tooltip: '绑定节点',
+                tooltip: tr(context, '绑定节点', 'Bind Node'),
               ),
             const SizedBox(width: 8),
           ],
@@ -226,11 +349,18 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                         FilledButton.icon(
                           onPressed: bind,
                           icon: const Icon(Icons.add_link),
-                          label: const Text('绑定第一个节点'),
+                          label: const LocalizedText(
+                            '绑定第一个节点',
+                            english: 'Bind your first Node',
+                          ),
                         ),
                         Center(
                           child: Text(
-                            '仅连接你信任的节点',
+                            tr(
+                              context,
+                              '仅连接你信任的节点',
+                              'Connect only to Nodes you trust',
+                            ),
                             style: TextStyle(
                               color: Theme.of(
                                 context,
@@ -249,11 +379,22 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                               Icons.storage_rounded,
                               color: teal,
                             ),
-                            title: const Text('本地缓存'),
+                            title: const LocalizedText(
+                              '本地缓存',
+                              english: 'Local cache',
+                            ),
                             subtitle: Text(
                               workspace.retention == 0
-                                  ? '不保存消息到手机'
-                                  : '加密保存 ${workspace.retention} 天',
+                                  ? tr(
+                                      context,
+                                      '不保存消息到手机',
+                                      'Do not save messages on this phone',
+                                    )
+                                  : tr(
+                                      context,
+                                      '加密保存 ${workspace.retention} 天',
+                                      'Encrypted for ${workspace.retention} days',
+                                    ),
                             ),
                             trailing: const Icon(Icons.chevron_right),
                             onTap: cacheSettings,
@@ -262,16 +403,44 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                         Card(
                           child: ListTile(
                             leading: Icon(widget.appearance.value.icon),
-                            title: const Text('外观'),
-                            subtitle: Text(widget.appearance.value.label),
+                            title: const LocalizedText(
+                              '外观',
+                              english: 'Appearance',
+                            ),
+                            subtitle: Text(
+                              tr(
+                                context,
+                                widget.appearance.value.label,
+                                switch (widget.appearance.value) {
+                                  AppAppearance.system => 'Follow system',
+                                  AppAppearance.light => 'Light',
+                                  AppAppearance.dark => 'Dark',
+                                },
+                              ),
+                            ),
                             trailing: const Icon(Icons.chevron_right),
                             onTap: appearanceSettings,
+                          ),
+                        ),
+                        Card(
+                          child: ListTile(
+                            leading: const Icon(Icons.language_rounded),
+                            title: const LocalizedText(
+                              '语言',
+                              english: 'Language',
+                            ),
+                            subtitle: Text(widget.language.value.label),
+                            trailing: const Icon(Icons.chevron_right),
+                            onTap: languageSettings,
                           ),
                         ),
                         OutlinedButton.icon(
                           onPressed: bind,
                           icon: const Icon(Icons.add),
-                          label: const Text('绑定其他节点'),
+                          label: const LocalizedText(
+                            '绑定其他节点',
+                            english: 'Bind another Node',
+                          ),
                         ),
                       ],
                     ],
@@ -287,12 +456,12 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                   NavigationDestination(
                     icon: _NavIcon(Icons.dashboard_outlined, workCount),
                     selectedIcon: _NavIcon(Icons.dashboard, workCount),
-                    label: '工作台',
+                    label: tr(context, '工作台', 'Workbench'),
                   ),
-                  const NavigationDestination(
+                  NavigationDestination(
                     icon: Icon(Icons.dns_outlined),
                     selectedIcon: Icon(Icons.dns),
-                    label: '节点',
+                    label: tr(context, '节点', 'Nodes'),
                   ),
                 ],
               ),
@@ -325,7 +494,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         agents: agentCount,
         attention: inbox.pending,
       ),
-      if (needsAction) const Section('需要处理'),
+      if (needsAction) const Section('需要处理', english: 'Needs attention'),
       for (final (s, route) in inbox.collaborations)
         CollaborationCard(s, route),
       for (final (s, share) in inbox.requests) _ProjectRequestCard(s, share),
@@ -333,8 +502,16 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         Card(
           child: ListTile(
             leading: const Icon(Icons.person_add_alt, color: teal),
-            title: Text('${s.pairing["peer"]} 请求建立联系'),
-            subtitle: Text('${s.label} · 查看申请'),
+            title: Text(
+              tr(
+                context,
+                '${s.pairing["peer"]} 请求建立联系',
+                '${s.pairing["peer"]} requested a connection',
+              ),
+            ),
+            subtitle: Text(
+              tr(context, '${s.label} · 查看申请', '${s.label} · Review request'),
+            ),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => openAdmin(context, s),
           ),
@@ -353,12 +530,19 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           )
       else if (groups.any((g) => g.online))
         ListTile(
-          title: const Text('查看会话'),
+          title: const LocalizedText('查看会话', english: 'Open sessions'),
           trailing: const Icon(Icons.chevron_right_rounded),
           onTap: () => setState(() => tab = 1),
         ),
       if (groups.any((g) => !g.online))
-        const StatusBanner('有节点离线，当前显示最近同步内容。', icon: Icons.cloud_off_outlined),
+        StatusBanner(
+          tr(
+            context,
+            '有节点离线，当前显示最近同步内容。',
+            'A Node is offline. Showing the latest synchronized content.',
+          ),
+          icon: Icons.cloud_off_outlined,
+        ),
       if (inbox.pending == 0 && inbox.newCount == 0)
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -369,7 +553,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               color: scheme.onSurfaceVariant,
             ),
             SizedBox(width: 6),
-            Text('已全部处理', style: TextStyle(color: scheme.onSurfaceVariant)),
+            Text(
+              tr(context, '已全部处理', 'All caught up'),
+              style: TextStyle(color: scheme.onSurfaceVariant),
+            ),
           ],
         ),
     ];
@@ -462,7 +649,7 @@ class _DeskSummary extends StatelessWidget {
             const SizedBox(width: 9),
             Expanded(
               child: Text(
-                '${ready ? "在线" : "离线"} · $online/$nodes 节点 · $agents Agent',
+                '${ready ? tr(context, "在线", "Online") : tr(context, "离线", "Offline")} · $online/$nodes ${tr(context, "节点", "Nodes")} · $agents Agent',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
@@ -473,7 +660,7 @@ class _DeskSummary extends StatelessWidget {
             ),
             if (attention > 0)
               StatusPill(
-                '$attention 待处理',
+                '$attention ${tr(context, "待处理", "pending")}',
                 color: amber,
                 icon: Icons.notifications_active_outlined,
               )
@@ -523,12 +710,28 @@ class _ProjectRequestCardState extends State<_ProjectRequestCard> {
       final prompt = result['prompt'] as Json?;
       if (!mounted) return;
       if (prompt == null) {
-        notice(context, '请求已经处理或连接已断开');
+        notice(
+          context,
+          tr(
+            context,
+            '请求已经处理或连接已断开',
+            'The request was handled or the connection closed',
+          ),
+        );
       } else {
         await showProjectPrompt(context, widget.node, widget.share, prompt);
       }
     } catch (_) {
-      if (mounted) notice(context, '无法读取请求，请稍后重试');
+      if (mounted) {
+        notice(
+          context,
+          tr(
+            context,
+            '无法读取请求，请稍后重试',
+            'Could not read the request. Try again later',
+          ),
+        );
+      }
     } finally {
       if (mounted) setState(() => loading = false);
     }
@@ -538,11 +741,19 @@ class _ProjectRequestCardState extends State<_ProjectRequestCard> {
   Widget build(BuildContext context) => Card(
     child: ListTile(
       leading: const Icon(Icons.front_hand_outlined, color: amber),
-      title: Text('${agentName(widget.share["provider"])} 等你确认'),
+      title: Text(
+        tr(
+          context,
+          '${agentName(widget.share["provider"])} 等你确认',
+          '${agentName(widget.share["provider"])} is waiting for your review',
+        ),
+      ),
       subtitle: Text('${widget.node.label} · ${widget.share["title"]}'),
       trailing: FilledButton.tonal(
         onPressed: loading ? null : open,
-        child: Text(loading ? '读取中' : '处理'),
+        child: Text(
+          tr(context, loading ? '读取中' : '处理', loading ? 'Loading' : 'Review'),
+        ),
       ),
       onTap: loading ? null : open,
     ),
@@ -563,14 +774,18 @@ class _Welcome extends StatelessWidget {
             const BrandMark(size: 72),
             const SizedBox(height: 24),
             Text(
-              '连接你的节点',
+              tr(context, '连接你的节点', 'Connect your Node'),
               style: Theme.of(
                 context,
               ).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 12),
             Text(
-              '尚未配置 Hub。扫码后从你的 Node 获取连接地址，以后打开 App 自动重连。',
+              tr(
+                context,
+                '尚未配置 Hub。扫码后从你的 Node 获取连接地址，以后打开 App 自动重连。',
+                'No Hub is configured. Scan the QR code to get the connection from your Node. Link will reconnect when you open it again.',
+              ),
               style: TextStyle(
                 color: scheme.onSurfaceVariant,
                 height: 1.6,
@@ -579,13 +794,22 @@ class _Welcome extends StatelessWidget {
             ),
             const SizedBox(height: 20),
             const Divider(),
-            for (final (icon, title) in const [
+            for (final (icon, title, english) in const [
               (
                 Icons.desktop_windows_outlined,
                 '打开本机网页「绑定 App」，或运行 link_node bind-app',
+                'Open the local “Bind App” page or run link_node bind-app',
               ),
-              (Icons.qr_code_scanner, '用手机扫描网页或终端二维码'),
-              (Icons.fingerprint, '核对双方指纹，在电脑上确认'),
+              (
+                Icons.qr_code_scanner,
+                '用手机扫描网页或终端二维码',
+                'Scan the QR code on the page or in the terminal',
+              ),
+              (
+                Icons.fingerprint,
+                '核对双方指纹，在电脑上确认',
+                'Compare both fingerprints and confirm on the computer',
+              ),
             ])
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 12),
@@ -593,7 +817,7 @@ class _Welcome extends StatelessWidget {
                   children: [
                     Icon(icon, color: scheme.primary),
                     const SizedBox(width: 14),
-                    Expanded(child: Text(title)),
+                    Expanded(child: Text(tr(context, title, english))),
                   ],
                 ),
               ),
@@ -643,10 +867,10 @@ class _NodeCard extends StatelessWidget {
                 ),
                 BadgeText(
                   statusSession.device.pending
-                      ? '待核对'
+                      ? tr(context, '待核对', 'Needs review')
                       : group.online
-                      ? statusSession.connectionPath
-                      : '离线',
+                      ? pathLabel(context, statusSession.connectionPath)
+                      : tr(context, '离线', 'Offline'),
                   color: group.online ? teal : amber,
                 ),
               ],
@@ -657,20 +881,26 @@ class _NodeCard extends StatelessWidget {
               style: TextStyle(color: scheme.onSurfaceVariant),
             ),
             Text(
-              '${manager == null ? d.endpoint.access : '完整 Node 管理'} · '
-              '${group.sessions.length} 个本机绑定 · ${stamp(statusSession.synced)}',
+              '${manager == null ? tr(context, '个人设备', 'Personal device') : tr(context, '完整 Node 管理', 'Full Node management')} · '
+              '${group.sessions.length} ${tr(context, '个本机绑定', 'local binding(s)')} · ${stamp(statusSession.synced)}',
               style: TextStyle(color: scheme.onSurfaceVariant),
             ),
             if (group.bindingLabels.length > 1)
               Text(
-                '访问凭据 · ${group.bindingLabels.join(' · ')}',
+                '${tr(context, '访问凭据', 'Access bindings')} · ${group.bindingLabels.join(' · ')}',
                 style: TextStyle(color: scheme.onSurfaceVariant),
               ),
             if (!group.online)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
                 child: Text(
-                  d.pending ? '请核对节点授权。若已同意绑定，点击重新连接。' : statusSession.status,
+                  d.pending
+                      ? tr(
+                          context,
+                          '请核对节点授权。若已同意绑定，点击重新连接。',
+                          'Review Node authorization. If you approved the binding, reconnect.',
+                        )
+                      : localizedStatus(context, statusSession.status),
                   style: const TextStyle(color: amber),
                 ),
               ),
@@ -681,7 +911,15 @@ class _NodeCard extends StatelessWidget {
                   onPressed: () => openAdmin(context, manager),
                   icon: const Icon(Icons.settings_outlined),
                   label: Text(
-                    manager.pairing['status'] == 'confirm' ? '处理联系人申请' : '管理节点',
+                    tr(
+                      context,
+                      manager.pairing['status'] == 'confirm'
+                          ? '处理联系人申请'
+                          : '管理节点',
+                      manager.pairing['status'] == 'confirm'
+                          ? 'Review contact request'
+                          : 'Manage Node',
+                    ),
                   ),
                 ),
               ),
@@ -689,7 +927,11 @@ class _NodeCard extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.only(top: 8),
                 child: Text(
-                  '同一个 Node 的旧身份绑定已归并显示，Agent 在节点内切换。',
+                  tr(
+                    context,
+                    '同一个 Node 的旧身份绑定已归并显示，Agent 在节点内切换。',
+                    'Legacy bindings for this Node are grouped here. Switch Agents inside the Node.',
+                  ),
                   style: TextStyle(
                     color: scheme.onSurfaceVariant,
                     fontSize: 12,
@@ -697,7 +939,15 @@ class _NodeCard extends StatelessWidget {
                 ),
               ),
             ExpansionTile(
-              title: Text(group.sessions.length > 1 ? '访问凭据与证书' : '核对证书'),
+              title: Text(
+                tr(
+                  context,
+                  group.sessions.length > 1 ? '访问凭据与证书' : '核对证书',
+                  group.sessions.length > 1
+                      ? 'Access bindings and certificate'
+                      : 'Verify certificate',
+                ),
+              ),
               tilePadding: EdgeInsets.zero,
               children: [
                 Fingerprint('节点指纹', d.endpoint.pin),
@@ -707,22 +957,38 @@ class _NodeCard extends StatelessWidget {
                       contentPadding: EdgeInsets.zero,
                       title: Text(
                         session.device.endpoint.admin
-                            ? '完整 Node 管理绑定'
-                            : '旧身份绑定 · ${peerLabel(session.address)}',
+                            ? tr(
+                                context,
+                                '完整 Node 管理绑定',
+                                'Full Node management binding',
+                              )
+                            : tr(
+                                context,
+                                '旧身份绑定 · ${peerLabel(session.address)}',
+                                'Legacy identity binding · ${peerLabel(session.address)}',
+                              ),
                       ),
                       subtitle: Text(
                         '${peerLabel(session.address)} · '
-                        '${session.online ? '在线' : '离线'}',
+                        '${session.online ? tr(context, '在线', 'Online') : tr(context, '离线', 'Offline')}',
                       ),
                       trailing: TextButton(
                         onPressed: () => remove(session),
-                        child: const Text('移除', style: TextStyle(color: amber)),
+                        child: const LocalizedText(
+                          '移除',
+                          english: 'Remove',
+                          style: TextStyle(color: amber),
+                        ),
                       ),
                     ),
                   Fingerprint(
                     group.sessions.length > 1
-                        ? '设备指纹 · ${peerLabel(session.address)}'
-                        : '设备指纹',
+                        ? tr(
+                            context,
+                            '设备指纹 · ${peerLabel(session.address)}',
+                            'Device fingerprint · ${peerLabel(session.address)}',
+                          )
+                        : tr(context, '设备指纹', 'Device fingerprint'),
                     session.device.pin,
                   ),
                 ],
@@ -734,12 +1000,22 @@ class _NodeCard extends StatelessWidget {
                 TextButton.icon(
                   onPressed: group.connecting ? null : primary.refresh,
                   icon: const Icon(Icons.refresh),
-                  label: Text(group.online ? '同步' : '重新连接'),
+                  label: Text(
+                    tr(
+                      context,
+                      group.online ? '同步' : '重新连接',
+                      group.online ? 'Sync' : 'Reconnect',
+                    ),
+                  ),
                 ),
                 if (group.sessions.length == 1)
                   TextButton(
                     onPressed: () => remove(primary),
-                    child: const Text('移除本机绑定', style: TextStyle(color: amber)),
+                    child: const LocalizedText(
+                      '移除本机绑定',
+                      english: 'Remove local binding',
+                      style: TextStyle(color: amber),
+                    ),
                   ),
               ],
             ),
