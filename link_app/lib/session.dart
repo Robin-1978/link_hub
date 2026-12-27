@@ -752,11 +752,12 @@ class NodeSession extends ChangeNotifier {
   Future<Json> uploadAttachment(File file, {String? mime}) async {
     final channel = _channel;
     if (channel == null || !canSend) throw const LinkError('节点离线或当前设备只读');
-    final bytes = await file.readAsBytes();
-    if (bytes.isEmpty || bytes.length > 32 * 1024 * 1024) {
+    final size = await file.length();
+    if (size == 0 || size > 32 * 1024 * 1024) {
       throw const LinkError('附件大小需要在 1 字节至 32 MiB 之间');
     }
     final name = file.uri.pathSegments.last;
+    final digest = await sha256.bind(file.openRead()).first;
     final metadata = <String, dynamic>{
       // AttachmentId uses a filename-safe alphabet that excludes '_' and '-'.
       'id': sha256
@@ -765,22 +766,29 @@ class NodeSession extends ChangeNotifier {
           .substring(0, 32),
       'name': name,
       'mime': mime ?? _attachmentMime(name),
-      'size': bytes.length,
-      'sha256': sha256.convert(bytes).toString(),
+      'size': size,
+      'sha256': digest.toString(),
     };
     var offset = 0;
-    while (offset < bytes.length) {
-      final end = min(offset + 48 * 1024, bytes.length);
-      final result = await channel.call(Wire.attachmentPut, {
-        ...metadata,
-        'offset': offset,
-        'data': base64Encode(bytes.sublist(offset, end)),
-        'complete': end == bytes.length,
-      });
-      if (result['nextOffset'] != end) {
-        throw const LinkError('附件上传偏移未推进');
+    final input = await file.open();
+    try {
+      while (offset < size) {
+        final data = await input.read(min(48 * 1024, size - offset));
+        if (data.isEmpty) throw const LinkError('附件读取提前结束');
+        final end = offset + data.length;
+        final result = await channel.call(Wire.attachmentPut, {
+          ...metadata,
+          'offset': offset,
+          'data': base64Encode(data),
+          'complete': end == size,
+        });
+        if (result['nextOffset'] != end) {
+          throw const LinkError('附件上传偏移未推进');
+        }
+        offset = end;
       }
-      offset = end;
+    } finally {
+      await input.close();
     }
     if (_channel != channel) throw const LinkError('连接已更换，请重试附件上传');
     return metadata;
@@ -802,8 +810,9 @@ class NodeSession extends ChangeNotifier {
     final channel = _channel;
     if (channel == null || !online) throw const LinkError('节点离线');
     var offset = 0;
-    final bytes = <int>[];
+    IOSink? output;
     try {
+      output = part.openWrite(mode: FileMode.write);
       while (true) {
         final chunk = await channel.call(Wire.attachmentRead, {
           'id': id,
@@ -819,18 +828,23 @@ class NodeSession extends ChangeNotifier {
         if (chunk['nextOffset'] != offset + data.length) {
           throw const LinkError('附件下载偏移未推进');
         }
-        bytes.addAll(data);
+        output.add(data);
         offset += data.length;
         if (chunk['complete'] == true) break;
       }
-      if (bytes.length != attachment['size'] ||
-          sha256.convert(bytes).toString() != attachment['sha256']) {
+      await output.flush();
+      await output.close();
+      output = null;
+      if (offset != attachment['size'] ||
+          (await sha256.bind(part.openRead()).first).toString() !=
+              attachment['sha256']) {
         throw const LinkError('附件校验失败，文件已丢弃');
       }
-      await part.writeAsBytes(bytes, flush: true);
+      if (await destination.exists()) await destination.delete();
       await part.rename(destination.path);
       return destination;
     } catch (_) {
+      await output?.close();
       await part.delete().catchError((_) => part);
       rethrow;
     }

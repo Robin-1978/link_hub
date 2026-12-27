@@ -1,6 +1,6 @@
 # Link App 产品审查
 
-审查日期为 2026-12-27，基线为 App 0.0.52、Node 0.20.7。审查依据包括当前 Flutter 页面源码、Android 构建验收、设备互通测试和 Node 的模块边界。
+审查日期为 2026-12-27，基线为 App 0.0.53、Node 0.20.7。审查依据包括当前 Flutter 页面源码、Android 构建验收、设备互通测试和 Node 的模块边界。
 
 ## 结论
 
@@ -24,7 +24,7 @@ Link App 当前保留两个一级入口，工作台和节点。
 | 视觉一致性 | 8/10 | Material 3、卡片、颜色和 Markdown 风格统一，局部信息密度偏低 |
 | 实时性 | 8/10 | 已接入带身份和联系人范围的增量提示，页面保留静默补偿和强制重读 |
 
-当前版本可以继续受信用户内测。核心链路没有发现 P0 阻塞项，剩余工作集中在附件流式化、管理页收敛和真实设备覆盖。
+当前版本可以进入自建 Hub 的公开预览。核心链路没有发现 P0 阻塞项，剩余工作集中在管理页收敛、真实设备覆盖和后台通知。
 
 ## 页面逐项审查
 
@@ -189,5 +189,5 @@ Node 本身已经是可长期运行的守护进程。仓库现在提供 `deploy/
 - Node 适配器已拆为 `project_adapters.py`、`codex_adapter.py` 和 `opencode_adapter.py`
 - Linux 和 Windows Node 服务安装入口已经加入 `deploy/`
 - `/ssd/ssd-cache/per-mobile/flutter/bin/flutter analyze` 通过，`flutter test` 通过，48 个 Flutter 测试全部通过
-- 使用 `/ssd/ssd-cache/per-mobile/jdk-17.0.15+6` 构建 Android ARM64 签名 Release。Release 通过 zipalign、单签名和 ARM64 校验，版本为 App 0.0.52，SHA-256 为 `d157653020b96db1f53f8ee79e131a791b421eee40952060fee3c23362ad4bde`
+- 使用 `/ssd/ssd-cache/per-mobile/jdk-17.0.15+6` 构建 Android ARM64 签名 Release。Release 通过 zipalign、单签名和 ARM64 校验，版本为 App 0.0.53，SHA-256 由发布记录提供
 - 当前工作区包含协议、同步、开发页和部署入口的实现变更，已提交并推送到 origin/main

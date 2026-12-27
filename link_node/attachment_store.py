@@ -96,7 +96,11 @@ class AttachmentStore:
             if done:
                 if next_offset != meta.size:
                     raise ValueError("incomplete attachment")
-                digest = hashlib.sha256(path.read_bytes()).hexdigest()
+                digest = hashlib.sha256()
+                with path.open("rb") as handle:
+                    for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                        digest.update(chunk)
+                digest = digest.hexdigest()
                 if digest != meta.sha256:
                     path.unlink(missing_ok=True)
                     self.db.execute("DELETE FROM attachments WHERE id=?", (meta.id,))

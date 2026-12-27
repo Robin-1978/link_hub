@@ -41,7 +41,7 @@ A request is persisted by the sending Node before it travels over a direct path 
 | [link_hub](link_hub/__main__.py) | 0.4.0 | A server reachable by both sides | Credential checks, node discovery, routing and encrypted relay |
 | [link_node](link_node/__main__.py) | 0.20.7 | Each participating machine | Identity, sessions, attachments, devices, runners and local capabilities |
 | [link_mcp](link_mcp/__main__.py) | 0.10.0 | The IDE or ACP runner host | A unified Link tool entry point for Agents |
-| [link_app](link_app/README.md) | 0.0.51 | Android 10 and later | QR binding, workspace, development sessions and collaboration |
+| [link_app](link_app/README.md) | 0.0.53 | Android 10 and later | QR binding, workspace, development sessions and collaboration |
 
 ## Quick start
 
@@ -87,7 +87,7 @@ Client configuration, runner selection and session continuation are covered in [
 
 ## Mobile workspace
 
-The current preview APK is [`link-app-v0.0.51`](https://github.com/Robin-1978/link_hub/releases/tag/link-app-v0.0.51). After binding, the mobile app lists authorized Agents grouped by physical Node. Open an Agent card to choose a workspace, native project and existing session, or create a new session.
+The current public-preview APK is [`link-app-v0.0.53`](https://github.com/Robin-1978/link_hub/releases/tag/link-app-v0.0.53). After binding, the mobile app lists authorized Agents grouped by physical Node. Open an Agent card to choose a workspace, native project and existing session, or create a new session.
 
 Attachment status appears inside the current message card. Android files are stored under `Internal storage / Download / Link`. Tapping again verifies and reuses the saved file instead of transferring it again. The App checks public GitHub Releases directly and does not route update traffic through the Hub or Node.
 
@@ -135,4 +135,4 @@ GitHub Actions runs protocol, Python, Dart and Android ARM64 checks. Signing key
 
 ## Project status
 
-Link Hub is in a trusted-user preview. Current work focuses on cross-machine Agent collaboration, native development session continuation, complete attachment delivery and the mobile workspace. Public multi-tenant hosting, high-risk production deployment and remote operating-system administration are outside the current release promise.
+Link Hub is in a public preview for self-hosted Hubs and explicitly trusted Nodes. Current work focuses on cross-machine Agent collaboration, native development session continuation, complete attachment delivery and the mobile workspace. Public multi-tenant hosting, high-risk production deployment and remote operating-system administration are outside the current release promise.

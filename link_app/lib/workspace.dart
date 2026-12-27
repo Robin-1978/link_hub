@@ -85,6 +85,7 @@ class Workspace extends ChangeNotifier {
   bool loading = true;
   String? warning;
   bool _disposed = false;
+  Future<void>? _refreshFuture;
   int retention = 30;
 
   List<NodeGroup> get groups {
@@ -214,7 +215,18 @@ class Workspace extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
-  Future<void> refresh() async {
+  Future<void> refresh() {
+    final current = _refreshFuture;
+    if (current != null) return current;
+    late final Future<void> future;
+    future = _refreshImpl().whenComplete(() {
+      if (identical(_refreshFuture, future)) _refreshFuture = null;
+    });
+    _refreshFuture = future;
+    return future;
+  }
+
+  Future<void> _refreshImpl() async {
     if (warning != null) await load();
     for (final session in sessions.toList()) {
       await session.expireCache();
