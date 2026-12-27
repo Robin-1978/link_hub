@@ -4,8 +4,10 @@ import asyncio
 import json
 import re
 from contextlib import asynccontextmanager
+from time import monotonic
 from urllib.parse import quote, urlencode
 
+from .opencode_service import OpenCodeService, OpenCodeServiceUnavailable, discover_service
 from .project_adapters import Entry, _queued_entries, _short, check_project, cli
 from .project_requests import opencode_prompt
 
@@ -22,26 +24,53 @@ class OpenCode:
         self.ready = asyncio.Event()
         self.current_model = None
         self._models = None
+        self._service = None
+        self._service_retry_at = 0.0
 
     @asynccontextmanager
     async def connect(self):
-        yield self
+        try:
+            yield self
+        finally:
+            await self._close_service()
+
+    async def _close_service(self):
+        service, self._service = self._service, None
+        if service is not None:
+            await service.close()
+
+    async def _service_call(self, method, path, data=None):
+        now = monotonic()
+        if self._service is None and now >= self._service_retry_at:
+            endpoint = discover_service()
+            if endpoint is not None:
+                self._service = OpenCodeService(endpoint)
+            else:
+                # Avoid reading and parsing the discovery file for every
+                # endpoint in a fallback-only request.
+                self._service_retry_at = now + 2
+        if self._service is not None:
+            try:
+                return await self._service.request(method, path, data)
+            except OpenCodeServiceUnavailable:
+                await self._close_service()
+                self._service_retry_at = monotonic() + 3
+        args = ["api", method, path]
+        if data is not None:
+            args += ["--data", json.dumps(data, ensure_ascii=False)]
+        return await cli(self.grant, *args)
 
     async def get(self, path):
-        return (await cli(self.grant, "api", "GET", path))["data"]
+        return (await self._service_call("GET", path))["data"]
 
     async def post(self, path, data):
-        return await cli(
-            self.grant, "api", "POST", path, "--data", json.dumps(data, ensure_ascii=False)
-        )
+        return await self._service_call("POST", path, data)
 
     async def patch(self, path, data):
-        return await cli(
-            self.grant, "api", "PATCH", path, "--data", json.dumps(data, ensure_ascii=False)
-        )
+        return await self._service_call("PATCH", path, data)
 
     async def entries(self):
-        for project in await cli(self.grant, "api", "GET", "/api/project"):
+        for project in await self._service_call("GET", "/api/project"):
             if project.get("canonical"):
                 yield Entry(
                     project["canonical"],
@@ -51,7 +80,7 @@ class OpenCode:
                 )
         query = {"limit": 100, "order": "desc", "parentID": "null", "archived": "false"}
         while True:
-            page = await cli(self.grant, "api", "GET", "/api/session?" + urlencode(query))
+            page = await self._service_call("GET", "/api/session?" + urlencode(query))
             for item in page["data"]:
                 if item.get("parentID") or item["time"].get("archived"):
                     continue
@@ -71,8 +100,9 @@ class OpenCode:
         data = await self.post("/api/session", {"location": {"directory": self.grant["directory"]}})
         native = data["data"]["id"]
         session = OpenCode(dict(self.grant, native=native))
-        await session.verify_project()
-        await session.send("idle", text, key, check)
+        async with session.connect():
+            await session.verify_project()
+            await session.send("idle", text, key, check)
         return native
 
     async def watch(self, items):

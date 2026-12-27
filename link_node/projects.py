@@ -267,6 +267,9 @@ async def dispatch(node, device, query):
             if not attempted:
                 result["reason"] = unavailable_reason(error)
             return result
-        result = progress("offline", [])
+        # A slow local provider is still reachable. Do not turn a request
+        # timeout into an offline device because that hides the real state and
+        # makes the phone offer a misleading reconnect action.
+        result = progress("unknown" if isinstance(error, asyncio.TimeoutError) else "offline", [])
         result["reason"] = unavailable_reason(error)
         return result

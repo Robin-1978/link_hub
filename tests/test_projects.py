@@ -412,6 +412,26 @@ async def test_phone_decides_once(machine, shared):
     assert calls == [True] and not machine.requests.get(share)
 
 
+async def test_native_read_timeout_is_not_reported_as_offline(machine, shared, monkeypatch):
+    share, _ = shared
+
+    class SlowProvider:
+        def __init__(self, grant):
+            self.grant = grant
+
+        @asynccontextmanager
+        async def connect(self):
+            yield self
+
+        async def verify(self):
+            raise asyncio.TimeoutError()
+
+    monkeypatch.setitem(projects.PROVIDERS, "codex", SlowProvider)
+    result = await projects.dispatch(machine, "phone", rpc.DevelopmentRead(share=share))
+    assert result["state"] == "unknown"
+    assert "超时" in result["reason"]
+
+
 async def test_codex_command_and_question_events():
     client = Codex(dict(native="native"))
     client.pending = {}
