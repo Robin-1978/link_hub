@@ -12,6 +12,7 @@ from websockets.asyncio.client import unix_connect
 from websockets.exceptions import WebSocketException
 
 from .project_adapters import Entry, _queued_entries, cli, check_project, codex_display
+from .processes import hidden_process_kwargs
 from .project_requests import codex_prompt
 
 log = logging.getLogger(__name__)
@@ -119,6 +120,7 @@ class Codex:
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            **hidden_process_kwargs(),
         )
         try:
             _, error = await asyncio.wait_for(process.communicate(), 15)
@@ -188,6 +190,7 @@ class Codex:
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.DEVNULL,
+                **hidden_process_kwargs(),
             )
             self.ws = _StdioChannel(process)
             self._reader_done.clear()
@@ -195,7 +198,7 @@ class Codex:
             try:
                 await self.rpc(
                     "initialize",
-                    clientInfo={"name": "link_node", "title": "Link", "version": "0.20.3"},
+                    clientInfo={"name": "link_node", "title": "Link", "version": "0.20.4"},
                     capabilities={"experimentalApi": True},
                 )
                 await self.ws.send(json.dumps({"method": "initialized"}))
@@ -221,7 +224,7 @@ class Codex:
             self._reader_task = asyncio.create_task(self._read_loop())
             await self.rpc(
                 "initialize",
-                    clientInfo={"name": "link_node", "title": "Link", "version": "0.20.3"},
+                clientInfo={"name": "link_node", "title": "Link", "version": "0.20.4"},
                 capabilities={"experimentalApi": True},
             )
             await self.ws.send(json.dumps({"method": "initialized"}))

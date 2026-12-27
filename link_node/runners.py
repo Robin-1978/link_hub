@@ -15,6 +15,7 @@ from .adapters import acp
 from .config import Runner
 from .delegation import mcp_servers
 from .events import Event
+from .processes import hidden_process_kwargs
 from .sessions import NativeSession
 
 log = logging.getLogger(__name__)
@@ -128,6 +129,7 @@ async def invoke(
         from .windows import attach_job, gated_command
 
         argv = gated_command(argv)
+    process_options = hidden_process_kwargs()
     proc = await asyncio.create_subprocess_exec(
         *argv,
         env=env,
@@ -137,6 +139,7 @@ async def invoke(
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.DEVNULL,
         limit=131072,
+        **process_options,
     )
     try:
         if os.name == "nt":

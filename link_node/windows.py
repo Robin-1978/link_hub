@@ -137,7 +137,13 @@ _GATE = """
 import os, subprocess, sys
 if os.read(0, 1) != b"1":
     sys.exit(1)
-sys.exit(subprocess.call(sys.argv[1:], stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr))
+startupinfo = subprocess.STARTUPINFO()
+startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+startupinfo.wShowWindow = subprocess.SW_HIDE
+sys.exit(subprocess.call(
+    sys.argv[1:], stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr,
+    creationflags=subprocess.CREATE_NO_WINDOW, startupinfo=startupinfo,
+))
 """
 
 

@@ -7,6 +7,8 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+from .processes import hidden_process_kwargs
+
 log = logging.getLogger(__name__)
 
 
@@ -198,6 +200,7 @@ async def cli(grant, *args):
         stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.DEVNULL,
+        **hidden_process_kwargs(),
     )
     try:
         payload = bytearray()
