@@ -63,6 +63,17 @@ class _DevelopmentState extends State<DevelopmentPage>
   int nodeRevision = -1;
   int nodeChangeSignal = -1;
 
+  ButtonStyle actionButtonStyle(ColorScheme scheme) => IconButton.styleFrom(
+    foregroundColor: scheme.primary,
+    backgroundColor: scheme.surfaceContainerHighest,
+    disabledForegroundColor: scheme.onSurfaceVariant.withValues(alpha: .45),
+    disabledBackgroundColor: scheme.surfaceContainerHighest.withValues(
+      alpha: .65,
+    ),
+    side: BorderSide(color: scheme.primary.withValues(alpha: .42)),
+    shape: const CircleBorder(),
+  );
+
   @override
   void initState() {
     super.initState();
@@ -1018,10 +1029,11 @@ class _DevelopmentState extends State<DevelopmentPage>
                         if (canStop)
                           Tooltip(
                             message: queued > 0 ? '停止当前，继续队列' : '停止当前运行',
-                            child: IconButton.filled(
+                            child: IconButton(
                               onPressed: interrupting || sending
                                   ? null
                                   : interrupt,
+                              style: actionButtonStyle(scheme),
                               icon: interrupting
                                   ? const SizedBox.square(
                                       dimension: 16,
@@ -1424,7 +1436,7 @@ class _DevelopmentState extends State<DevelopmentPage>
                                       : state == 'running'
                                       ? '排队'
                                       : '发送',
-                                  child: IconButton.filled(
+                                  child: IconButton(
                                     onPressed:
                                         !available ||
                                             attaching ||
@@ -1432,6 +1444,7 @@ class _DevelopmentState extends State<DevelopmentPage>
                                             state == 'offline'
                                         ? null
                                         : submit,
+                                    style: actionButtonStyle(scheme),
                                     icon: sending
                                         ? const SizedBox.square(
                                             dimension: 18,
