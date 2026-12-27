@@ -18,6 +18,7 @@
         "required": ["address", "connected", "path", "allowedIncomingTasks"],
         "properties": {
           "address": {"$ref": "../../../common/v1/types.json#/definitions/Address"},
+          "internal": {"type": "boolean", "description": "本机 owner 的内部路由标记，客户端界面应隐藏该联系人"},
           "connected": {"type": "boolean"},
           "autoReply": {"type": "boolean", "description": "This identity accepts direct chat from this contact. Omitted if no chat runner is enabled."},
           "chatActive": {"type": "boolean", "description": "The local destination agent accepts direct chat from this identity. Unknown for remote nodes."},

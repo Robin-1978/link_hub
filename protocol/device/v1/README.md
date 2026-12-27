@@ -142,6 +142,8 @@ sequenceDiagram
 
 从 Node 0.12.0 起，快照中的 `peers[].autoReply` 表示当前身份是否为该联系人开启私信自动回复。仅在本机运行器支持时返回，管理员可用 `contact` 修改。仅当联系人为同节点 Agent 时会提供反向状态 `peers[].chatActive`，表示发给该联系人的新私信能否唤醒它。字段缺失表示未知。普通聊天沿用 `message.send`，回复带 `replyTo`，沿用 `threadId`。
 
+`peers[].internal=true` 表示本机管理员 owner 路由。它只用于 Agent 回传消息、问题和附件，客户端联系人列表应隐藏该条目。这个字段只在本机 owner 联系人上返回，缺失时按普通联系人处理。
+
 `admin.action` 接收 `operation` 和 `data`，外层参数由 [OpenRPC](openrpc.json) 定义，操作字段与 [Node 管理接口](../../../link_node/management.py) 一致。
 
 | operation | data | 用途 |

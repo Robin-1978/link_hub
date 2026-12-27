@@ -110,6 +110,29 @@ def test_protocol_files_and_generated_bindings():
     subprocess.run([sys.executable, ROOT / "scripts/generate_protocol.py", "--check"], check=True)
 
 
+def test_snapshot_schema_accepts_internal_owner_peer():
+    contract = Contract("device")
+    snapshot = {
+        "name": "owner",
+        "self": "east/owner",
+        "human": True,
+        "runner": None,
+        "automatic": False,
+        "peers": [
+            {
+                "address": "east/codex",
+                "internal": True,
+                "connected": True,
+                "path": "local",
+                "allowedIncomingTasks": [],
+            }
+        ],
+        "rooms": [],
+        "writable": True,
+    }
+    contract.validate({"$ref": "schemas/snapshot.json"}, snapshot)
+
+
 @pytest.mark.parametrize("side", ["device", "node"])
 def test_published_exchanges(side):
     contract = Contract(side)
