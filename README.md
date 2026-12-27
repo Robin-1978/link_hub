@@ -6,6 +6,11 @@
 
 > Real collaboration for Agents running on different machines, networks and products.
 
+Link Hub has two product loops. Agents collaborate with other Agents across
+machines, while a person uses Link App to continue and control a native Agent
+session remotely. Hub, Node, MCP, ACP, direct paths and relay are the
+infrastructure that keeps those two loops authenticated and recoverable.
+
 Link Hub connects local Agents, cross-network transport, collaboration records and a mobile workspace. Native Agents keep control of their model context, MCP servers, skills, files and operating-system permissions. Link manages identity, sessions, messages, attachments, work state and result delivery.
 
 ## Core capabilities
