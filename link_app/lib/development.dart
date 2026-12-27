@@ -265,7 +265,7 @@ class _DevelopmentState extends State<DevelopmentPage>
         final pendingId = _requestId(item);
         result.add({
           ...message,
-          if (pendingId != null) 'clientRequestId': pendingId,
+          'clientRequestId': ?pendingId,
           'origin': 'app',
         });
         continue;
@@ -349,8 +349,9 @@ class _DevelopmentState extends State<DevelopmentPage>
     for (final item in pending) {
       final id = _requestId(item);
       final text = _messageText(item);
-      if (id != null && (serverIds.contains(id) || messageIds.contains(id)))
+      if (id != null && (serverIds.contains(id) || messageIds.contains(id))) {
         continue;
+      }
       if (text != null &&
           ((serverTexts[text] ?? 0) > 0 || (messageTexts[text] ?? 0) > 0)) {
         if ((serverTexts[text] ?? 0) > 0) {
