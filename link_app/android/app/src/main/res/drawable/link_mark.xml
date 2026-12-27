@@ -7,12 +7,12 @@
     <path android:fillColor="@android:color/transparent" android:strokeColor="#20C9A5"
         android:strokeAlpha="0.35" android:strokeWidth="2"
         android:pathData="M54,6 C80.5,6 102,27.5 102,54 C102,80.5 80.5,102 54,102 C27.5,102 6,80.5 6,54 C6,27.5 27.5,6 54,6 Z"/>
-    <group android:rotation="-35" android:pivotX="54" android:pivotY="54">
+    <group android:rotation="-35" android:scaleX="0.88" android:scaleY="0.88" android:pivotX="54" android:pivotY="54">
         <path android:fillColor="@android:color/transparent" android:strokeColor="#68E0C1"
             android:strokeWidth="9.45" android:strokeLineCap="round" android:strokeLineJoin="round"
             android:pathData="M31.05,32.4 V67.5 H66.825"/>
     </group>
-    <group android:rotation="145" android:pivotX="54" android:pivotY="54">
+    <group android:rotation="145" android:scaleX="0.88" android:scaleY="0.88" android:pivotX="54" android:pivotY="54">
         <path android:fillColor="@android:color/transparent" android:strokeColor="#54C5F8"
             android:strokeWidth="9.45" android:strokeLineCap="round" android:strokeLineJoin="round"
             android:pathData="M31.05,32.4 V67.5 H66.825"/>

@@ -52,7 +52,7 @@ class _BrandMarkPainter extends CustomPainter {
         end: Alignment.topRight,
       ).createShader(bounds)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 14 * scale
+      ..strokeWidth = 12.32 * scale
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
     final second = Paint()
@@ -62,13 +62,14 @@ class _BrandMarkPainter extends CustomPainter {
         end: Alignment.topRight,
       ).createShader(bounds)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 14 * scale
+      ..strokeWidth = 12.32 * scale
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
+    // Leave a little more breathing room between the links and the plate.
     final path = Path()
-      ..moveTo(46 * scale, 48 * scale)
-      ..lineTo(46 * scale, 100 * scale)
-      ..lineTo(99 * scale, 100 * scale);
+      ..moveTo(50.08 * scale, 51.84 * scale)
+      ..lineTo(50.08 * scale, 97.6 * scale)
+      ..lineTo(96.72 * scale, 97.6 * scale);
     final angle = 35 * math.pi / 180;
     canvas.save();
     canvas.translate(center.dx, center.dy);
