@@ -87,7 +87,7 @@ Client configuration, runner selection and session continuation are covered in [
 
 ## Mobile workspace
 
-The current preview APK is [`link-app-v0.0.48`](https://github.com/Robin-1978/link_hub/releases/tag/link-app-v0.0.48). After binding, the mobile app lists authorized Agents grouped by physical Node. Open an Agent card to choose a workspace, native project and existing session, or create a new session.
+The current preview APK is [`link-app-v0.0.49`](https://github.com/Robin-1978/link_hub/releases/tag/link-app-v0.0.49). After binding, the mobile app lists authorized Agents grouped by physical Node. Open an Agent card to choose a workspace, native project and existing session, or create a new session.
 
 Attachment status appears inside the current message card. Android files are stored under `Internal storage / Download / Link`. Tapping again verifies and reuses the saved file instead of transferring it again. The App checks public GitHub Releases directly and does not route update traffic through the Hub or Node.
 

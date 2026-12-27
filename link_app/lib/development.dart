@@ -71,6 +71,10 @@ class _DevelopmentState extends State<DevelopmentPage>
       alpha: .65,
     ),
     side: BorderSide(color: scheme.primary.withValues(alpha: .42)),
+    minimumSize: const Size(36, 36),
+    padding: const EdgeInsets.all(6),
+    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    visualDensity: VisualDensity.compact,
     shape: const CircleBorder(),
   );
 
@@ -79,6 +83,7 @@ class _DevelopmentState extends State<DevelopmentPage>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     node.addListener(changed);
+    draft.addListener(_draftChanged);
     final cached = node.cachedDevelopment(share);
     if (cached != null) {
       state = cached['state'] ?? 'idle';
@@ -97,10 +102,15 @@ class _DevelopmentState extends State<DevelopmentPage>
   void dispose() {
     node.removeListener(changed);
     WidgetsBinding.instance.removeObserver(this);
+    draft.removeListener(_draftChanged);
     timer?.cancel();
     refreshToken++;
     draft.dispose();
     super.dispose();
+  }
+
+  void _draftChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
@@ -1399,6 +1409,11 @@ class _DevelopmentState extends State<DevelopmentPage>
                                           width: 1.5,
                                         ),
                                       ),
+                                      contentPadding:
+                                          const EdgeInsets.symmetric(
+                                            horizontal: 14,
+                                            vertical: 9,
+                                          ),
                                       hintStyle: TextStyle(
                                         color: scheme.onSurfaceVariant,
                                       ),
@@ -1406,30 +1421,10 @@ class _DevelopmentState extends State<DevelopmentPage>
                                   ),
                                 ),
                                 const SizedBox(width: 4),
-                                IconButton(
-                                  onPressed: !available || attaching
-                                      ? null
-                                      : pickAttachments,
-                                  style: IconButton.styleFrom(
-                                    padding: const EdgeInsets.all(4),
-                                    minimumSize: const Size(32, 40),
-                                    tapTargetSize:
-                                        MaterialTapTargetSize.shrinkWrap,
-                                    visualDensity: VisualDensity.compact,
-                                  ),
-                                  tooltip: '添加附件',
-                                  icon: attaching
-                                      ? const SizedBox.square(
-                                          dimension: 20,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2,
-                                          ),
-                                        )
-                                      : const Icon(Icons.attach_file_rounded),
-                                ),
-                                const SizedBox(width: 6),
                                 Tooltip(
-                                  message: uncertain != null
+                                  message: draft.text.trim().isEmpty
+                                      ? '添加附件'
+                                      : uncertain != null
                                       ? '重试'
                                       : sending
                                       ? '提交中'
@@ -1440,24 +1435,26 @@ class _DevelopmentState extends State<DevelopmentPage>
                                     onPressed:
                                         !available ||
                                             attaching ||
-                                            state == 'loading' ||
-                                            state == 'offline'
+                                            (draft.text.trim().isNotEmpty &&
+                                                (state == 'loading' ||
+                                                    state == 'offline'))
                                         ? null
+                                        : draft.text.trim().isEmpty
+                                        ? pickAttachments
                                         : submit,
                                     style: actionButtonStyle(scheme),
                                     icon: sending
                                         ? const SizedBox.square(
-                                            dimension: 18,
+                                            dimension: 17,
                                             child: CircularProgressIndicator(
                                               strokeWidth: 2,
                                             ),
                                           )
                                         : Icon(
-                                            uncertain != null
-                                                ? Icons.refresh_rounded
-                                                : state == 'running'
-                                                ? Icons.queue_play_next_rounded
-                                                : Icons.send_rounded,
+                                            draft.text.trim().isEmpty
+                                                ? Icons.attach_file_rounded
+                                                : Icons.arrow_upward_rounded,
+                                            size: 20,
                                           ),
                                   ),
                                 ),

@@ -461,6 +461,7 @@ void main() {
       expect(Inbox([session]).requests, isEmpty);
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'next');
+      await tester.pump();
       await tester.tap(find.byTooltip('排队'));
       await tester.pumpAndSettle();
       expect(fake.writes.last['text'], 'next');
@@ -635,7 +636,11 @@ void main() {
       MaterialApp(theme: linkTheme(), home: DevelopmentPage(session, project)),
     );
     await tester.pumpAndSettle();
+    expect(find.byTooltip('添加附件'), findsOneWidget);
     await tester.enterText(find.byType(TextField), '手机指令立即显示');
+    await tester.pump();
+    expect(find.byTooltip('添加附件'), findsNothing);
+    expect(find.byTooltip('排队'), findsOneWidget);
     await tester.tap(find.byTooltip('排队'));
     await tester.pumpAndSettle();
     expect(find.textContaining('手机指令立即显示'), findsOneWidget);
@@ -673,9 +678,11 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.enterText(find.byType(TextField), '第一条排队指令');
+    await tester.pump();
     await tester.tap(find.byTooltip('排队'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), '第二条排队指令');
+    await tester.pump();
     await tester.tap(find.byTooltip('排队'));
     await tester.pumpAndSettle();
 
@@ -718,6 +725,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), '只显示一次');
+    await tester.pump();
     await tester.tap(find.byTooltip('排队'));
     await tester.pumpAndSettle();
     expect(find.text('只显示一次'), findsOneWidget);
