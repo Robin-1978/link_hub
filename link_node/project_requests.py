@@ -235,7 +235,7 @@ class Requests:
         return {"state": "accepted"}
 
     async def watch(self, grant):
-        from .project_adapters import PROVIDERS
+        from .project_registry import PROVIDERS
 
         share = grant["id"]
         while True:
@@ -268,7 +268,7 @@ class Requests:
             await asyncio.sleep(8)
 
     async def ensure(self, grant):
-        from .project_adapters import PROVIDERS
+        from .project_registry import PROVIDERS
 
         if not hasattr(PROVIDERS[grant["provider"]], "watch"):
             return None

@@ -19,7 +19,8 @@ from ._protocol import (
     DevelopmentReply,
     DevelopmentSend,
 )
-from .project_adapters import PROVIDERS, queued_details
+from .project_common import queued_details
+from .project_registry import PROVIDERS
 
 log = logging.getLogger(__name__)
 

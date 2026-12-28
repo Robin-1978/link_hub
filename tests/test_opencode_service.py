@@ -5,8 +5,8 @@ import json
 
 from aiohttp import web
 
-from link_node.project_adapters import OpenCode
 from link_node import opencode_adapter
+from link_node.opencode_adapter import OpenCode
 
 
 async def test_opencode_uses_loopback_service_before_cli(tmp_path, unused_tcp_port, monkeypatch):

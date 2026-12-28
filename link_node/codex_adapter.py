@@ -11,9 +11,10 @@ from pathlib import Path
 from websockets.asyncio.client import unix_connect
 from websockets.exceptions import WebSocketException
 
-from .project_adapters import Entry, _queued_entries, cli, check_project, codex_display
+from .project_common import Entry, _queued_entries, cli, check_project, codex_display
 from .processes import hidden_process_kwargs
 from .project_requests import codex_prompt
+from .version import NODE_VERSION
 
 log = logging.getLogger(__name__)
 
@@ -175,7 +176,7 @@ class Codex:
             try:
                 await self.rpc(
                     "initialize",
-                    clientInfo={"name": "link_node", "title": "Link", "version": "0.20.5"},
+                    clientInfo={"name": "link_node", "title": "Link", "version": NODE_VERSION},
                     capabilities={"experimentalApi": True},
                 )
                 await self.ws.send(json.dumps({"method": "initialized"}))
@@ -201,7 +202,7 @@ class Codex:
             self._reader_task = asyncio.create_task(self._read_loop())
             await self.rpc(
                 "initialize",
-                clientInfo={"name": "link_node", "title": "Link", "version": "0.20.5"},
+                clientInfo={"name": "link_node", "title": "Link", "version": NODE_VERSION},
                 capabilities={"experimentalApi": True},
             )
             await self.ws.send(json.dumps({"method": "initialized"}))

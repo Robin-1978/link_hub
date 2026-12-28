@@ -9,18 +9,16 @@ import pytest
 
 from link_node import _protocol as rpc
 from link_node import contacts, development, projects
+from link_node.codex_adapter import Codex
 from link_node.__main__ import Node
 from link_node.config import Hub, Runner, initialize
 from link_node.device_api import Session
+from link_node.opencode_adapter import OpenCode
 from link_node.project_adapters import (
     ACPProject,
-    Codex,
-    Entry,
-    OpenCode,
     codex_display,
-    queued_details,
-    queued_summaries,
 )
+from link_node.project_common import Entry, queued_details, queued_summaries
 from link_node.project_requests import Prompt, codex_prompt, opencode_prompt
 from test_devices import enable_chat_runner
 

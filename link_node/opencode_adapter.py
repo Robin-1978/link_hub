@@ -8,7 +8,7 @@ from time import monotonic
 from urllib.parse import quote, urlencode
 
 from .opencode_service import OpenCodeService, OpenCodeServiceUnavailable, discover_service
-from .project_adapters import Entry, _queued_entries, _short, check_project, cli
+from .project_common import Entry, _queued_entries, _short, check_project, cli
 from .project_requests import opencode_prompt
 
 

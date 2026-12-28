@@ -9,7 +9,7 @@ from pathlib import Path, PureWindowsPath
 
 from . import _protocol as rpc
 from .events import new_id
-from .project_adapters import PROVIDERS
+from .project_registry import PROVIDERS
 from .projects import UNAVAILABLE
 
 PAGE = 80
