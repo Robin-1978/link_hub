@@ -17,6 +17,11 @@ import 'work.dart';
 
 typedef ChatDraft = ({String text, String? capability, Json? reply});
 
+// The authenticated device channel also accepts the existing NodeStatus
+// control query. It lets older Nodes report their version before they learn
+// the optional nodeVersion snapshot field.
+const _nodeStatusMethod = 'NodeStatus';
+
 class History {
   final List<Json> events;
   final int? before;
@@ -409,6 +414,7 @@ class NodeSession extends ChangeNotifier {
       online = true;
       status = '在线';
       _notify();
+      await _readNodeVersion(channel);
       await _sync(channel, initial: true);
     } catch (e) {
       if (connecting) _disconnect(_problem(e));
@@ -417,6 +423,21 @@ class NodeSession extends ChangeNotifier {
 
   LinkError _problem(Object e) =>
       e is LinkError ? e : const LinkError('连接或同步失败，请检查设备授权');
+
+  Future<void> _readNodeVersion(Channel channel) async {
+    if (nodeVersion != null) return;
+    try {
+      final result = await channel.call(_nodeStatusMethod);
+      final value = result['version'];
+      if (value is String && value.isNotEmpty && channel == _channel) {
+        nodeVersion = value;
+        _notify();
+      }
+    } catch (_) {
+      // Older or restricted Nodes may not expose the control query. The
+      // optional snapshot field remains the primary source when available.
+    }
+  }
 
   void _recordChangeHint(Json hint) {
     // An empty notification is the safe full-refresh form. Newer Nodes send

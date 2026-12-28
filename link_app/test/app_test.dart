@@ -62,6 +62,7 @@ class FakeNode implements Channel {
   String? p2p;
   final reads = <Json>[];
   bool writable = true, dropReceipt = false;
+  bool omitNodeVersion = false;
   bool echoNativeMessageOnDevelopmentSend = false;
   String self = 'east/robin';
   int revision = 1;
@@ -147,7 +148,7 @@ class FakeNode implements Channel {
           'human': true,
           'writable': writable,
           'threads': threads,
-              'nodeVersion': '0.22.1',
+              if (!omitNodeVersion) 'nodeVersion': '0.22.1',
           'p2p': ?p2p,
           'admin': ?admin,
           'rooms': ['team'],
@@ -159,6 +160,13 @@ class FakeNode implements Channel {
               'allowedIncomingTasks': <String>[],
             },
           ],
+        };
+      case 'NodeStatus':
+        return {
+          'nodeId': 'east',
+          'version': '0.22.1',
+          'healthy': true,
+          'agents': <String, dynamic>{},
         };
       case Wire.threadList:
         return {
@@ -248,6 +256,14 @@ void main() {
     final session = createSession(fake);
     await session.start();
     expect(session.nodeVersion, '0.22.1');
+  });
+
+  test('Node version falls back to the authenticated status query', () async {
+    final fake = FakeNode()..omitNodeVersion = true;
+    final session = createSession(fake);
+    await session.start();
+    expect(session.nodeVersion, '0.22.1');
+    expect(fake.methods, contains('NodeStatus'));
   });
 
   test('owner contact labels stay at Node level', () {
