@@ -97,6 +97,19 @@ Gateway 不是模型服务。它不保存模型上下文，不调用 MCP 工具�
 
 `link_node.a2a_client.A2AClient` 是 Node 的可选出站边界，支持 Agent Card、`message/send`、`message/stream`、`tasks/get`、`tasks/cancel` 和同源 Artifact 下载。控制请求有独立的连接超时，流式工作没有固定总时限。调用方必须显式提供远端地址和 Bearer 密钥，客户端不会把外部地址或凭据写入 Node 配置，也不会自动授予本机 Agent 外部网络权限。后续接入本机 Agent 前，还要把目标地址、联系人和审计策略接入 Node 的本地策略。
 
+这里的“可选”只指外部 HTTP 互操作入口。Node 内部的工作时间线始终使用与 A2A 对齐的 Message、Task、Artifact 和状态语义，Link 的设备协议与节点协议负责本地认证、可靠交付和附件同步。已有 Link Node 之间不需要再绕到本机 HTTP Gateway，只有需要连接独立 A2A 服务时才启用 Gateway 或 Client。
+
+### 运行器执行模式
+
+`Runner.executionMode` 有两个值，默认是 `trusted`。
+
+| 模式 | 行为 | 适用场景 |
+|---|---|---|
+| `trusted` | 继承当前用户的 HOME、登录态、MCP、技能、PATH 和工具环境 | Codex、OpenCode 等需要沿用本机正常登录的开发 Agent |
+| `restricted` | 使用本次工作目录作为 HOME，只保留 PATH、语言环境和 Windows 必要系统变量，可通过 `passEnv` 明确加入变量 | 运行不应读取本机登录态或任意环境变量的 Agent |
+
+`restricted` 是 Node 的进程环境配置，不是操作系统沙箱，也不阻止子进程自行访问网络。需要文件系统、网络或系统调用隔离时，应使用操作系统容器、专用账户或平台沙箱。该模式不会改变 ACP 的权限请求流程，运行器仍可按原生协议提出工具确认。
+
 ### 私信自动回复
 
 从 Node 0.12.0 起，每个 Agent 的 `chatFrom` 可以列出获准用新私信唤醒它的联系人。自 0.13.0 起，支持聊天的运行器会自动将新联系人加入名单，重复配对和升级保留已有选择。配置好运行器后，管理员可在本机网页或 App 的联系人权限中调整名单。以下是一个已有 Agent 的配置片段，保留原有令牌和其他字段。

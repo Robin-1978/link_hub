@@ -44,6 +44,10 @@ class Runner(Model):
     argv: list[str] | None = Field(default=None, min_length=1)
     adapter: str | None = None
     executable: str | None = Field(default=None, min_length=1)
+    # Trusted mode preserves the provider's normal login, MCP and tools.
+    # Restricted mode gives the child a private HOME and an explicit
+    # environment allowlist. It is a process profile, not an OS sandbox.
+    executionMode: Literal["trusted", "restricted"] = "trusted"
     auto: list[Skill] = []
     onRequest: bool = True
     timeout: int = Field(default=120, ge=1, le=3600)

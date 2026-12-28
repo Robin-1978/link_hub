@@ -130,6 +130,33 @@ emit(id=3,result={"stopReason":"end_turn"})
     assert await invoke(worker, tmp_path, {}) == {"text": "native"}
 
 
+async def test_restricted_native_runner_uses_private_environment(tmp_path, monkeypatch):
+    monkeypatch.setenv("NATIVE_SECRET", "must-not-enter")
+    monkeypatch.setenv("NATIVE_HOME", "must-not-replace-private-home")
+    worker = Runner(
+        kind="acp",
+        argv=[sys.executable, "-c", """import os,json
+assert os.path.abspath(os.environ["HOME"]) == os.path.abspath(os.getcwd())
+assert "NATIVE_SECRET" not in os.environ
+assert os.environ["NATIVE_HOME"] == "must-not-replace-private-home"
+assert os.environ["LINK_NODE_EXECUTION_MODE"] == "restricted"
+def read(): return json.loads(input())
+def emit(**payload): print(json.dumps({"jsonrpc":"2.0",**payload}),flush=True)
+assert read()["method"] == "initialize"
+emit(id=1,result={"protocolVersion":1})
+new=read(); assert new["method"] == "session/new"
+emit(id=2,result={"sessionId":"s"})
+assert read()["method"] == "session/prompt"
+emit(method="session/update",params={"sessionId":"s","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"restricted"}}})
+emit(id=3,result={"stopReason":"end_turn"})
+"""],
+        executionMode="restricted",
+        passEnv=["NATIVE_HOME", "HOME"],
+        auto=["test"],
+    )
+    assert await invoke(worker, tmp_path, {}) == {"text": "restricted"}
+
+
 async def test_timeout_stops_subprocess(tmp_path):
     with pytest.raises(asyncio.TimeoutError):
         await asyncio.wait_for(

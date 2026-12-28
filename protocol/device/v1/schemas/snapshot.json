@@ -10,6 +10,7 @@
     "human": {"const": true},
     "runner": {"type": "null"},
     "automatic": {"const": false},
+    "executionMode": {"enum": [null, "trusted", "restricted"]},
     "state": {"type": "string", "enum": ["idle", "running"]},
     "peers": {
       "type": "array",
@@ -68,6 +69,7 @@
             "runner": {"enum": [null, "acp", "json", "codex"]},
             "provider": {"enum": ["codex", "opencode"]},
             "automatic": {"type": "boolean"},
+            "executionMode": {"enum": [null, "trusted", "restricted"]},
             "state": {"type": "string", "enum": ["idle", "running"]},
             "peers": {"$ref": "#/properties/peers"},
             "rooms": {"$ref": "#/properties/rooms"}

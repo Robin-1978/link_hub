@@ -88,20 +88,40 @@ async def invoke(
 ):
     work.mkdir(parents=True, exist_ok=True, mode=0o700)
     if runner.kind in {"acp", "codex"}:
-        # Native clients must behave like the same user's normal CLI. Keep the
-        # login, HOME, XDG configuration, PATH, MCP servers, skills and tool
-        # credentials that the user already configured. Link still controls
-        # the working directory and its own message/delegation channel.
-        env = os.environ.copy()
-        env.setdefault("LANG", "C.UTF-8")
-        if os.name == "nt":
-            # Windows normally exposes USERPROFILE but not HOME. A number of
-            # native CLIs and their MCP tooling use HOME when locating the
-            # same login state they use on Unix, so provide the equivalent
-            # value without replacing an explicitly configured environment.
-            profile = env.get("USERPROFILE") or str(Path.home())
-            env.setdefault("USERPROFILE", profile)
-            env.setdefault("HOME", profile)
+        if runner.executionMode == "restricted":
+            # Restricted mode intentionally does not inherit provider login,
+            # shell credentials, or arbitrary environment values. Native ACP
+            # clients may therefore require a local non-interactive login.
+            env = {
+                name: os.environ[name]
+                for name in runner.passEnv
+                if name in os.environ
+            }
+            # Fixed values are applied after passEnv so an explicit allowlist
+            # cannot replace the private HOME or the execution marker.
+            env.update(
+                PATH=os.environ.get("PATH", os.defpath),
+                LANG="C.UTF-8",
+                HOME=str(work),
+                LINK_NODE_EXECUTION_MODE="restricted",
+            )
+            if os.name == "nt":
+                for name in ("SystemRoot", "ComSpec", "PATHEXT", "SystemDrive"):
+                    if name in os.environ:
+                        env[name] = os.environ[name]
+                env.update(USERPROFILE=str(work), TEMP=str(work), TMP=str(work), PYTHONUTF8="1")
+        else:
+            # Native clients behave like the same user's normal CLI. Keep the
+            # login, HOME, XDG configuration, PATH, MCP servers, skills and
+            # tool credentials that the user already configured.
+            env = os.environ.copy()
+            env.setdefault("LANG", "C.UTF-8")
+            if os.name == "nt":
+                # Windows normally exposes USERPROFILE but not HOME. A number
+                # of native CLIs use HOME when locating the same login state.
+                profile = env.get("USERPROFILE") or str(Path.home())
+                env.setdefault("USERPROFILE", profile)
+                env.setdefault("HOME", profile)
     else:
         # JSON integrations remain deliberately minimal. Native clients are a
         # separate path because their normal configuration is part of their

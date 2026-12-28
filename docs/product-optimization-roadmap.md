@@ -36,6 +36,8 @@ Node
 
 A2A 的核心对象包括 Agent Card、Message、Task、Artifact 和任务状态更新。参考 [A2A 核心概念](https://a2a-protocol.org/latest/topics/key-concepts/)。
 
+这里的 A2A-first 是内部业务模型的选择，不要求每条 Link 请求都经过外部 A2A HTTP。Node 内部和节点间始终按这套语义保存工作，Link Device Protocol 和 Link Node Protocol 继续负责身份、加密传输、确认、补发和附件。A2A Gateway 与 A2A Client 作为互操作边界按需开启，这样本机 App、MCP、ACP 和已有 Link Node 可以直接使用同一套工作模型，也能在需要时连接独立的 A2A 服务。
+
 MCP 继续负责工具与数据访问。参考 [MCP 架构](https://modelcontextprotocol.io/docs/2026-07-28/learn/architecture)。ACP 继续负责客户端与编码 Agent 的会话通信。参考 [ACP 介绍](https://agentclientprotocol.com/get-started/introduction)。
 
 ## 二、统一工作模型
@@ -308,11 +310,11 @@ Hub Relay
 
 1. Hub 主备和多中继
 2. App 系统推送
-3. 工作审计时间线
-4. 受限执行模式
-5. Agent Card 管理
+3. 工作审计时间线（已实现 Node 审计读取和非内容事件记录）
+4. 受限执行模式（已实现进程环境配置，操作系统沙箱仍由部署环境提供）
+5. Agent Card 管理（Gateway 已生成 Card，管理目录仍待补齐）
 6. GitHub、Slack 和 CI 事件入口
-7. Web 管理端
+7. Web 管理端（本机控制台已存在，统一管理视图仍待补齐）
 
 ### P2
 
