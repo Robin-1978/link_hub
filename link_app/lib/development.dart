@@ -1750,7 +1750,7 @@ class _DevelopmentState extends State<DevelopmentPage>
                                           )
                                         : Icon(
                                             draft.text.trim().isEmpty
-                                                ? Icons.attach_file_rounded
+                                                ? Icons.add_rounded
                                                 : Icons.arrow_upward_rounded,
                                             size: 20,
                                           ),
