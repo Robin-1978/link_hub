@@ -107,7 +107,7 @@ Link threadId
 
 ### Node 负责
 
-- 本机 Agent 发现和 Agent Card 生成
+- 本机 Agent 发现和能力描述
 - Link 内部 A2A 对齐模型
 - ACP 进程管理
 - Codex、OpenCode 和其他原生适配器
