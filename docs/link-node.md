@@ -93,6 +93,10 @@ Gateway 只接受本机管理员身份发起的请求，目标 Agent、联系人
 
 Gateway 不是模型服务。它不保存模型上下文，不调用 MCP 工具，也不绕过 ACP、Codex App Server 或 OpenCode 原生服务。公网接入需要单独的 TLS 反向代理和访问策略，不能直接把 Node 端口暴露到公网。
 
+### Node A2A Client
+
+`link_node.a2a_client.A2AClient` 是 Node 的可选出站边界，支持 Agent Card、`message/send`、`message/stream`、`tasks/get`、`tasks/cancel` 和同源 Artifact 下载。控制请求有独立的连接超时，流式工作没有固定总时限。调用方必须显式提供远端地址和 Bearer 密钥，客户端不会把外部地址或凭据写入 Node 配置，也不会自动授予本机 Agent 外部网络权限。后续接入本机 Agent 前，还要把目标地址、联系人和审计策略接入 Node 的本地策略。
+
 ### 私信自动回复
 
 从 Node 0.12.0 起，每个 Agent 的 `chatFrom` 可以列出获准用新私信唤醒它的联系人。自 0.13.0 起，支持聊天的运行器会自动将新联系人加入名单，重复配对和升级保留已有选择。配置好运行器后，管理员可在本机网页或 App 的联系人权限中调整名单。以下是一个已有 Agent 的配置片段，保留原有令牌和其他字段。

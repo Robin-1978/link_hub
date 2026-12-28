@@ -385,6 +385,6 @@ Link Hub 的核心方向是让本机 Agent 继续使用自己的能力，同时�
 
 ## 当前实现进度
 
-第一阶段的 Node 核心已经落地。`link_node.a2a` 提供统一的 Message、Task、Artifact、状态和 Agent Card 映射，SQLite 保存外部 `contextId`、`taskId` 与 Link `threadId`、事件编号的独立关系。`link_node.a2a_gateway` 提供 loopback-first 的 `message/send`、`message/stream`、`tasks/get`、`tasks/cancel` 和附件读取接口。Gateway 使用 Node 的本机管理员密钥，只做认证和映射，不替代 MCP、ACP 或原生 Agent 上下文。
+第一阶段的 Node 核心已经落地。`link_node.a2a` 提供统一的 Message、Task、Artifact、状态和 Agent Card 映射，SQLite 保存外部 `contextId`、`taskId` 与 Link `threadId`、事件编号的独立关系。`link_node.a2a_gateway` 提供 loopback-first 的 `message/send`、`message/stream`、`tasks/get`、`tasks/cancel` 和附件读取接口，并在任务完成时返回 Agent 回复和历史消息。`link_node.a2a_client` 提供受调用方控制的出站 A2A Client。Gateway 和 Client 都只做协议边界，不替代 MCP、ACP 或原生 Agent 上下文。
 
 节点间的现有 TLS、P2P、Relay、确认、去重和附件分片传输继续作为 Link 传输层。后续实现重点是把状态查询和外部 A2A Client 接入到同一套审计与推送模型，并完成 Hub 主备。公网暴露 Gateway 之前必须配置独立的 TLS 反向代理和访问策略。

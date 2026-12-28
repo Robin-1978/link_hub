@@ -120,6 +120,19 @@ class A2AGateway:
             result.append(event_to_message(current, role="agent" if current.sender == owner else "user"))
         return result
 
+    def _reply(self, owner, event):
+        row = self.node.store.db.execute(
+            """SELECT body FROM events WHERE owner=? AND peer=? AND thread=?
+               AND json_extract(body,'$.replyTo')=? ORDER BY seq DESC LIMIT 1""",
+            (owner, event.sender, event.threadId, event.eventId),
+        ).fetchone()
+        if not row:
+            return None
+        try:
+            return Event.model_validate_json(row["body"])
+        except ValueError:
+            return None
+
     def _artifacts(self, event, request):
         artifact = event_artifact(event, base_url=self._base_url(request) + f"/a2a/{event.to.split('/', 1)[1]}")
         return [artifact] if artifact else None
@@ -153,7 +166,14 @@ class A2AGateway:
         mapping = self.node.store.a2a_task(agent, external_id)
         target = self._target_owner(agent)
         event, delivery = self._event(target, mapping["internal_id"])
+        reply = self._reply(target, event)
+        response_message = event_to_message(reply, role="agent") if reply else None
+        history = self._messages(target, event)
         artifacts = self._artifacts(event, request)
+        if reply and (item := event_artifact(
+            reply, base_url=self._base_url(request) + f"/a2a/{agent}"
+        )):
+            artifacts = (artifacts or []) + [item]
         if mapping["kind"] == "task":
             row = self.node.store.task(target, mapping["internal_id"])
             task = task_from_store(
@@ -162,6 +182,8 @@ class A2AGateway:
                 row["status"],
                 event=event,
                 artifacts=artifacts,
+                message=response_message,
+                history=history,
                 metadata={
                     "link.nodeId": self.node.cfg.nodeId,
                     "link.agentId": agent,
@@ -170,22 +192,13 @@ class A2AGateway:
                     "link.version": row["version"],
                 },
             )
-            return task, event, row
+            return task, event, reply
 
         # A regular A2A message uses the same Work timeline but has no local
         # task row.  A reply is the completion signal, while an unacknowledged
         # delivery stays submitted and can be queried without a timeout.
-        replies = self.node.store.db.execute(
-            """SELECT body FROM events WHERE owner=? AND peer=? AND thread=?
-               AND json_extract(body,'$.replyTo')=? ORDER BY seq DESC LIMIT 1""",
-            (target, event.sender, event.threadId, event.eventId),
-        ).fetchall()
-        reply = Event.model_validate_json(replies[0]["body"]) if replies else None
         if reply:
             status = "completed" if reply.kind in {"message", "result"} else "input-required"
-            artifacts = artifacts or []
-            if (item := event_artifact(reply, base_url=self._base_url(request) + f"/a2a/{agent}")):
-                artifacts.append(item)
         elif delivery in {"rejected", "expired", "unknown", "revoked"}:
             status = "failed"
         else:
@@ -196,6 +209,8 @@ class A2AGateway:
             status,
             event=event,
             artifacts=artifacts,
+            message=response_message,
+            history=history,
             metadata={
                 "link.nodeId": self.node.cfg.nodeId,
                 "link.agentId": agent,
@@ -203,7 +218,7 @@ class A2AGateway:
                 "link.delivery": delivery,
             },
         )
-        return task, event, None
+        return task, event, reply
 
     def _card(self, request, name, agent):
         adapter = agent.runner.adapter if agent.runner else None
@@ -380,8 +395,8 @@ class A2AGateway:
         try:
             await response.write(("data: " + json.dumps(_success(ident, initial), ensure_ascii=False) + "\n\n").encode())
             for _ in range(120):
-                task, event, _ = self._task_view(agent, task_id, request)
-                await response.write(("data: " + json.dumps(status_event(task, event), ensure_ascii=False) + "\n\n").encode())
+                task, _, _ = self._task_view(agent, task_id, request)
+                await response.write(("data: " + json.dumps(status_event(task), ensure_ascii=False) + "\n\n").encode())
                 if task.status.state in {"completed", "failed", "canceled", "rejected"}:
                     break
                 await asyncio.sleep(0.5)

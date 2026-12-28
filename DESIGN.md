@@ -9,8 +9,8 @@
 | 已实现 | 本机 Web 控制台、节点邀请、静态房间、单中继、节点与已绑定 App 的自动 WebRTC 直连和断线恢复 |
 | 已实现 | MCP 工具、后台运行器、ACP 会话内的受限转委托、本机任务交接 |
 | 已实现 | [Android 客户端](link_app/README.md)、 [个人设备绑定](docs/device-protocol.md)、双向 TLS、扫码绑定节点管理员、会话切换、联系人审批与状态订阅 |
-| 当前实现 | A2A Gateway、统一 Work 事件映射、设备与节点可靠投递、原生 session 映射 |
-| 后续设计 | 系统推送、操作审批、多中继容灾、外部 A2A Client |
+| 当前实现 | A2A Gateway、受控 A2A Client、统一 Work 事件映射、设备与节点可靠投递、原生 session 映射 |
+| 后续设计 | 外部 A2A Client 的 Node 策略接入、系统推送、操作审批、多中继容灾 |
 
 以下章节同时说明已落地的机制与产品目标。可运行的命令和配置见 [README](README.md)。
 

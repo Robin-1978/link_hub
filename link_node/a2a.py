@@ -284,7 +284,7 @@ def event_artifact(event: Event, *, base_url: str | None = None) -> A2AArtifact 
     )
 
 
-def task_status(status: str) -> A2AStatus:
+def task_status(status: str, message: A2AMessage | None = None) -> A2AStatus:
     if status in {
         "submitted",
         "working",
@@ -294,8 +294,8 @@ def task_status(status: str) -> A2AStatus:
         "canceled",
         "rejected",
     }:
-        return A2AStatus(state=status)
-    return A2AStatus(state=A2A_STATES.get(status, "failed"))
+        return A2AStatus(state=status, message=message)
+    return A2AStatus(state=A2A_STATES.get(status, "failed"), message=message)
 
 
 def work_projection(event: Event, delivery: str, task_state: str | None = None):
@@ -336,13 +336,16 @@ def task_from_store(
     *,
     event: Event | None = None,
     artifacts: list[A2AArtifact] | None = None,
+    message: A2AMessage | None = None,
+    history: list[A2AMessage] | None = None,
     metadata: dict[str, Any] | None = None,
 ) -> A2ATask:
     return A2ATask(
         id=task_id,
         contextId=context_id,
-        status=task_status(status),
+        status=task_status(status, message),
         artifacts=artifacts,
+        history=history,
         metadata=metadata
         or ({"link.eventId": event.eventId, "link.caseId": event.caseId} if event else None),
     )

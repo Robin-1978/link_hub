@@ -1,7 +1,6 @@
 """A2A Gateway contract tests against a real local Node."""
 
 import asyncio
-import json
 
 import aiohttp
 import pytest
@@ -58,6 +57,15 @@ async def test_a2a_card_message_task_and_auth(tmp_path):
             assert task["contextId"] == "mobile-1"
             assert task["status"]["state"] == "submitted"
 
+            node.store.send(
+                "lab/bot",
+                "lab/owner",
+                "状态正常",
+                "message",
+                threadId=task["contextId"],
+                replyTo=task["metadata"]["link.eventId"],
+            )
+
             payload.update(
                 id="get-1",
                 method="tasks/get",
@@ -66,6 +74,9 @@ async def test_a2a_card_message_task_and_auth(tmp_path):
             async with client.post(base, json=payload, headers=headers) as response:
                 current = await response.json()
             assert current["result"]["task"]["metadata"]["link.eventId"]
+            assert current["result"]["task"]["status"]["state"] == "completed"
+            assert current["result"]["task"]["status"]["message"]["parts"][0]["text"] == "状态正常"
+            assert current["result"]["task"]["history"][-1]["role"] == "agent"
 
             payload.update(id="stream-1", method="message/stream", params={
                 "message": {
