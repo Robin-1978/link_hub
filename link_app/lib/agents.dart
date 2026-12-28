@@ -237,6 +237,10 @@ class _AgentCardState extends State<_AgentCard> {
     final String? provider = source?['provider'] ?? widget.agent['provider'];
     final isOpenCode = (provider ?? widget.name) == 'opencode';
     final canDevelop = !opening && node.canSend && provider != null;
+    final running = widget.agent['state'] == 'running';
+    final agentState = running
+        ? tr(context, '运行中', 'Working')
+        : tr(context, '空闲', 'Idle');
     final linkLabel = node.connecting
         ? tr(context, '连接中', 'Connecting')
         : !node.online
@@ -291,9 +295,9 @@ class _AgentCardState extends State<_AgentCard> {
             ),
             onTap: canDevelop ? develop : null,
             trailing: Tooltip(
-              message: linkLabel,
+              message: '$agentState · $linkLabel',
               child: Semantics(
-                label: linkLabel,
+                label: '$agentState · $linkLabel',
                 child: Icon(Icons.circle, size: 11, color: linkColor),
               ),
             ),

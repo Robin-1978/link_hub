@@ -137,6 +137,7 @@ class Management:
             human=agent.human,
             runner=agent.runner.kind if agent.runner else None,
             automatic=bool(agent.runner and agent.runner.onRequest),
+            state=self.node.node_status(name)["agents"][name]["state"],
         )
         return info
 

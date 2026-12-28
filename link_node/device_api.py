@@ -85,13 +85,24 @@ class Session:
                     management.revision,
                     self.node.membership.online,
                     self.node.membership.number,
+                    tuple(
+                        (name, self.node.node_status(name)["agents"][name]["state"])
+                        for name in self.node.cfg.agents
+                    ),
                 ),
                 self.node.requests.revision,
             ), view
         row = self.node.store.db.execute(
             "SELECT revision FROM revisions WHERE owner=?", (self.address,)
         ).fetchone()
-        return ((row[0] if row else 0, self.node.requests.revision), self.identity(self.name))
+        return (
+            (
+                row[0] if row else 0,
+                self.node.requests.revision,
+                self.node.node_status(self.name)["agents"][self.name]["state"],
+            ),
+            self.identity(self.name),
+        )
 
     def _identity_revisions(self, view):
         if not self.admin:

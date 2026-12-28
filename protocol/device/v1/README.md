@@ -141,6 +141,8 @@ sequenceDiagram
 
 管理员的 `sync.snapshot` 和 `events.subscribe` 额外返回 `admin`，包括 `identities`、`membership`、`pairing` 和 `devices`。快照不包含 Hub 令牌、MCP 令牌、设备私钥、一次性邀请码或网页所有者凭据。管理员在 `thread.list`、`message.list`、`message.sync`、`message.send`、`case.get` 和 `task.create` 中可以用 `asIdentity` 指定本机身份名称。省略时使用绑定的默认收件箱。旧绑定指定其他身份会被拒绝。
 
+身份视图的 `state` 只有 `idle` 或 `running`，由 Node 根据当前聊天和任务执行状态计算。订阅设备只在状态改变时收到 `sync.changed`，不会依赖 Agent 之间的高频 heartbeat。
+
 从 Node 0.12.0 起，快照中的 `peers[].autoReply` 表示当前身份是否为该联系人开启私信自动回复。仅在本机运行器支持时返回，管理员可用 `contact` 修改。仅当联系人为同节点 Agent 时会提供反向状态 `peers[].chatActive`，表示发给该联系人的新私信能否唤醒它。字段缺失表示未知。普通聊天沿用 `message.send`，回复带 `replyTo`，沿用 `threadId`。
 
 `peers[].internal=true` 表示本机管理员 owner 路由。它只用于 Agent 回传消息、问题和附件，客户端联系人列表应隐藏该条目。这个字段只在本机 owner 联系人上返回，缺失时按普通联系人处理。
