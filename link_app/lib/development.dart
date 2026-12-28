@@ -515,10 +515,10 @@ class _DevelopmentState extends State<DevelopmentPage>
           final fallback = state == 'running' || receipt != null
               // sync.changed is the normal path. This quiet read is a
               // recovery path for a missed notification or a relay switch.
-              // refresh() only rebuilds when the snapshot differs, so it does
-              // not cause the visible polling flicker from the old client.
-              ? const Duration(seconds: 5)
-              : const Duration(seconds: 20);
+              // Keep it low-frequency so a busy Agent is not polled every few
+              // seconds. refresh() only rebuilds when the snapshot differs.
+              ? const Duration(seconds: 15)
+              : const Duration(seconds: 30);
           timer = Timer(fallback, refresh);
         }
       }
@@ -801,13 +801,24 @@ class _DevelopmentState extends State<DevelopmentPage>
 
   String toolPreview(String text) {
     final split = text.indexOf('\n\n');
-    final head = split < 0 ? text : text.substring(0, split);
+    final head = (split < 0 ? text : text.substring(0, split))
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
     final output = split < 0 ? '' : text.substring(split + 2).trim();
     if (output.isEmpty) return text;
-    final excerpt = output.length <= 360
-        ? output
-        : '${output.substring(0, 360)}…';
-    return '$head\n\n$excerpt\n\n${tr(context, '输出较长，点击展开完整结果', 'Output is long. Tap to expand the full result')}';
+    // Tool output is useful as evidence, but a full terminal dump makes the
+    // mobile timeline hard to scan. Keep the collapsed preview to one line
+    // and leave the complete result behind the existing expand action.
+    final excerpt = output.replaceAll(RegExp(r'\s+'), ' ').trim();
+    final compact = excerpt.length <= 180
+        ? excerpt
+        : '${excerpt.substring(0, 180)}…';
+    return '$head · $compact';
+  }
+
+  bool toolNeedsCollapse(String text) {
+    final split = text.indexOf('\n\n');
+    return split >= 0 && text.substring(split + 2).trim().length > 180;
   }
 
   List<Json> _fileChanges(Json entry) => [
@@ -1224,21 +1235,16 @@ class _DevelopmentState extends State<DevelopmentPage>
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
-                              Text(
-                                '$chosenModelLabel · $chosenEffortLabel',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: scheme.onSurfaceVariant,
-                                ),
-                              ),
                             ],
                           ),
                         ),
                         PopupMenuButton<String>(
                           enabled: available && !loadingModels,
-                          tooltip: tr(context, '会话设置', 'Session settings'),
+                          tooltip: tr(
+                            context,
+                            '模型与推理设置 · $chosenModelLabel · $chosenEffortLabel',
+                            'Model and reasoning settings · $chosenModelLabel · $chosenEffortLabel',
+                          ),
                           icon: loadingModels
                               ? const SizedBox.square(
                                   dimension: 18,
@@ -1383,7 +1389,7 @@ class _DevelopmentState extends State<DevelopmentPage>
                               final role = e['role'];
                               final text = e['text'] as String? ?? '';
                               final collapsible =
-                                  role == 'tool' && text.length > 900;
+                                  role == 'tool' && toolNeedsCollapse(text);
                               final collapsed =
                                   collapsible && !expandedTools.contains(text);
                               final displayText = collapsed

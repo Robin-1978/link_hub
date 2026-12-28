@@ -70,7 +70,7 @@ class _ConversationState extends State<Conversation> {
   final message = TextEditingController();
   final keyboard = FocusNode();
   final timeline = ScrollController();
-  bool sending = false, loading = false, attaching = false;
+  bool sending = false, loading = false, refreshing = false, attaching = false;
   double? attachmentProgress;
   final downloadingAttachments = <String>{};
   final attachmentStatuses = <String, String>{};
@@ -598,12 +598,21 @@ class _ConversationState extends State<Conversation> {
   }
 
   Future<void> refreshConversation() async {
-    if (node.connecting) return;
+    if (node.connecting || refreshing) return;
+    if (mounted) setState(() => refreshing = true);
     try {
-      await node.refresh();
+      // SSE is the normal update path. A manual refresh should recover this
+      // conversation directly instead of synchronizing every contact again.
+      if (node.online) {
+        await node.refreshConversation(peer);
+      } else {
+        await node.refresh();
+      }
       if (mounted && member && threaded) await loadThread(fresh: true);
     } catch (e) {
       if (mounted) notice(context, e);
+    } finally {
+      if (mounted) setState(() => refreshing = false);
     }
   }
 
@@ -823,12 +832,19 @@ class _ConversationState extends State<Conversation> {
                   ),
                 ),
               IconButton(
-                onPressed: node.connecting ? null : refreshConversation,
-                icon: Icon(
-                  node.online
-                      ? Icons.refresh_rounded
-                      : Icons.cloud_off_outlined,
-                ),
+                onPressed: node.connecting || refreshing
+                    ? null
+                    : refreshConversation,
+                icon: refreshing
+                    ? const SizedBox.square(
+                        dimension: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Icon(
+                        node.online
+                            ? Icons.refresh_rounded
+                            : Icons.cloud_off_outlined,
+                      ),
                 tooltip: tr(
                   context,
                   node.online ? '刷新' : '重新连接',
