@@ -881,8 +881,14 @@ class _NodeCard extends StatelessWidget {
               style: TextStyle(color: scheme.onSurfaceVariant),
             ),
             Text(
-              '${manager == null ? tr(context, '个人设备', 'Personal device') : tr(context, '完整 Node 管理', 'Full Node management')} · '
-              '${group.sessions.length} ${tr(context, '个本机绑定', 'local binding(s)')} · ${stamp(statusSession.synced)}',
+              [
+                '${tr(context, 'Node', 'Node')} ${group.nodeVersion ?? tr(context, '版本未知', 'version unknown')}',
+                manager == null
+                    ? tr(context, '个人设备', 'Personal device')
+                    : tr(context, '完整 Node 管理', 'Full Node management'),
+                '${group.sessions.length} ${tr(context, '个本机绑定', 'local binding(s)')}',
+                stamp(statusSession.synced),
+              ].join(' · '),
               style: TextStyle(color: scheme.onSurfaceVariant),
             ),
             if (group.bindingLabels.length > 1)

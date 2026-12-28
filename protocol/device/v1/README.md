@@ -109,7 +109,7 @@ sequenceDiagram
 | 方法 | 参数 | 返回值或说明 |
 |---|---|---|
 | `device.offer` | `sdp` | 在绑定后的中继会话提交直连提议，返回应答 `sdp` |
-| `sync.snapshot` | `{}` | 当前身份、联系人、路径、房间和 `writable`。`threads=true` 表示支持单聊会话列表与筛选 |
+| `sync.snapshot` | `{}` | 当前 Node 版本、身份、联系人、路径、房间和 `writable`。`threads=true` 表示支持单聊会话列表与筛选 |
 | `events.subscribe` | `{}` | 返回同样的快照，并在当前连接订阅刷新通知 |
 | `audit.list` | 可选 `after`、`limit` | 仅管理员可读的非内容审计记录。记录动作、身份、目标和编号，不包含消息正文、凭据或模型输出 |
 | `thread.list` | `peer`，可选 `limit`、`before` | 单聊会话按本机最近活动排序。每项包含 `threadId`、首条记录前 80 字、最近事件时间和记录数。用 `nextBefore` 翻页 |

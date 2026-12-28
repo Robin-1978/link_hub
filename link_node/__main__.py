@@ -31,9 +31,7 @@ from .project_requests import Requests
 from .runners import invoke, worker
 from .store import Store
 from .transport import link
-
-
-NODE_VERSION = "0.22.0"
+from .version import NODE_VERSION
 
 
 class Node:

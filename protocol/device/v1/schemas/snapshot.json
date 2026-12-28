@@ -31,6 +31,7 @@
     },
     "rooms": {"type": "array", "items": {"$ref": "../../../common/v1/types.json#/definitions/Name"}},
     "writable": {"type": "boolean"},
+    "nodeVersion": {"type": "string", "minLength": 1, "maxLength": 32, "description": "运行中的 Link Node 版本"},
     "sync": {
       "type": "object", "additionalProperties": false,
       "required": ["revision", "scope"],

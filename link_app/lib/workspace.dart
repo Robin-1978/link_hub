@@ -50,6 +50,13 @@ class NodeGroup {
 
   String get connectionPath => statusSession.connectionPath;
 
+  String? get nodeVersion {
+    for (final session in sessions) {
+      if (session.nodeVersion case final value?) return value;
+    }
+    return null;
+  }
+
   int get agentCount {
     final identities = <String>{};
     for (final session in sessions) {

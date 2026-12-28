@@ -9,6 +9,7 @@ from . import development, projects
 from .catalog import Catalog
 from .config import DEFAULT_STUN
 from .model import Model
+from .version import NODE_VERSION
 
 
 def response(ident, result):
@@ -213,7 +214,11 @@ class Session:
                 self.subscribed = True
                 self.previous = version
                 self.notified = self._identity_revisions(version[1])
-            snapshot = version[1] | {"writable": bool(self.binding["writable"]), "threads": True}
+            snapshot = version[1] | {
+                "writable": bool(self.binding["writable"]),
+                "threads": True,
+                "nodeVersion": NODE_VERSION,
+            }
             policy = self.node.cfg.routing
             if policy.devices:
                 snapshot["p2p"] = "cloudflare" if policy.stun == DEFAULT_STUN else "host"

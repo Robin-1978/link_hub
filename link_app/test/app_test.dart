@@ -147,6 +147,7 @@ class FakeNode implements Channel {
           'human': true,
           'writable': writable,
           'threads': threads,
+              'nodeVersion': '0.22.1',
           'p2p': ?p2p,
           'admin': ?admin,
           'rooms': ['team'],
@@ -242,6 +243,13 @@ NodeSession createSession(FakeNode fake, {bool admin = false}) {
 }
 
 void main() {
+  test('Node snapshot exposes its release version', () async {
+    final fake = FakeNode();
+    final session = createSession(fake);
+    await session.start();
+    expect(session.nodeVersion, '0.22.1');
+  });
+
   test('owner contact labels stay at Node level', () {
     expect(peerLabel('june/owner'), 'june');
     expect(peerLabel('june/opencode'), 'june/opencode');

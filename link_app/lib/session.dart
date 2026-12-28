@@ -224,6 +224,7 @@ class NodeSession extends ChangeNotifier {
   Json get pairing => admin?['pairing'] ?? const <String, dynamic>{};
   Json get _scope => {if (_selected != null) 'asIdentity': _selected};
   String get label => device.endpoint.node;
+  String? nodeVersion;
   String status = '未连接';
   DateTime? synced;
   bool online = false;
@@ -478,6 +479,8 @@ class NodeSession extends ChangeNotifier {
       throw const LinkError('节点返回的身份与本机绑定不一致');
     }
     writable = snapshot['writable'] == true && device.endpoint.writable;
+    final version = snapshot['nodeVersion'];
+    nodeVersion = version is String && version.isNotEmpty ? version : null;
     supportsThreads = snapshot['threads'] == true;
     _ownerSnapshot = snapshot;
     admin = device.endpoint.admin ? snapshot['admin'] as Json? : null;

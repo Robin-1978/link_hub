@@ -45,9 +45,9 @@ A request is persisted by the sending Node before it travels over a direct path 
 | Component | Version | Runs on | Responsibility |
 |---|---:|---|---|
 | [link_hub](link_hub/__main__.py) | 0.4.0 | A server reachable by both sides | Credential checks, node discovery, routing and encrypted relay |
-| [link_node](link_node/__main__.py) | 0.22.0 | Each participating machine | Identity, sessions, attachments, devices, runners and A2A-aligned Work projections |
+| [link_node](link_node/__main__.py) | 0.22.1 | Each participating machine | Identity, sessions, attachments, devices, runners and A2A-aligned Work projections |
 | [link_mcp](link_mcp/__main__.py) | 0.10.0 | The IDE or ACP runner host | A unified Link tool entry point for Agents |
-| [link_app](link_app/README.md) | 0.0.58 | Android 10 and later | QR binding, bilingual workspace, development sessions and collaboration |
+| [link_app](link_app/README.md) | 0.0.59 | Android 10 and later | QR binding, bilingual workspace, development sessions and collaboration |
 
 ## Quick start
 
@@ -93,7 +93,7 @@ Client configuration, runner selection and session continuation are covered in [
 
 ## Mobile workspace
 
-The current public-preview APK is [`link-app-v0.0.58`](https://github.com/Robin-1978/link_hub/releases/tag/link-app-v0.0.58). The App keeps Chinese as the first-run language and provides English or system-following UI from Node settings. Agent-generated content remains in its original language. After binding, the mobile app lists authorized Agents grouped by physical Node. Open an Agent card to choose a workspace, native project and existing session, or create a new session. Node management keeps contacts available directly and folds device security and attachment maintenance into compact sections.
+The current public-preview APK is [`link-app-v0.0.59`](https://github.com/Robin-1978/link_hub/releases/tag/link-app-v0.0.59). The App keeps Chinese as the first-run language and provides English or system-following UI from Node settings. Agent-generated content remains in its original language. After binding, the mobile app lists authorized Agents grouped by physical Node. Open an Agent card to choose a workspace, native project and existing session, or create a new session. Node management keeps contacts available directly and folds device security and attachment maintenance into compact sections.
 
 Attachment status appears inside the current message card. Android files are stored under `Internal storage / Download / Link`. Tapping again verifies and reuses the saved file instead of transferring it again. The App checks public GitHub Releases directly and does not route update traffic through the Hub or Node.
 
