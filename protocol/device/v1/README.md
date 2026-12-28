@@ -119,6 +119,8 @@ sequenceDiagram
 | `message.send` | `to`、`text`、`clientRequestId`，可选 `work`、`responsePolicy` | 统一发送入口。省略 `work` 是普通消息，`work` 包含 `capability` 和可选 `ttl` 时创建可追踪工作。`responsePolicy=none` 只送达，不唤醒接收端 Agent |
 | `task.create` | 旧版设备协议字段 | 保留用于旧设备迁移，新的 App 和 Node 管理接口不再使用 |
 
+`work.capability` 是节点内部的工作标签，用于区分一次可追踪工作和有效期。它不代表平台能力目录，也不要求用户为 Agent 配置或搜索能力。
+
 查询联系人时使用完整地址，如 `west/bot`。查询房间时给快照中的房间名加上 `#`。分页默认 25 条，最多 50 条。节点可为满足字节限制缩小单页。回复追问时，在 `message.send` 中携带原 `threadId`、`caseId` 和指向问题事件的 `replyTo`。
 
 **增量同步**　Node 0.11.1 在每个可用身份的快照中提供 `sync.scope` 和 `sync.revision`。未声明时用 `message.list`。每条设备绑定按身份和联系人或房间分别保留游标。范围变化或修订回退时丢弃旧缓存。身份修订不变时跳过消息请求。

@@ -22,7 +22,7 @@
 
 1. **MCP 版本要按客户端处理。** [版本兼容规则](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning)允许同时服务旧式 `initialize` 和新版逐请求客户端。[官方 Go SDK 兼容表](https://github.com/modelcontextprotocol/go-sdk)列出 v1.7.0 起可覆盖这两代协议。先测常用客户端的工具发现、调用和取消，再决定是否启用 [MCP Tasks 扩展](https://tasks.extensions.modelcontextprotocol.io/specification/2026-07-28/tasks)。扩展缺失时工具直接返回本地请求编号。
 2. **ACP 的权限请求是可选行为。** [工具调用规范](https://agentclientprotocol.com/protocol/v1/tool-calls)允许 Agent 自行执行工具，也允许向客户端请求许可。接上 ACP 后仍需在操作系统层限制工作区、网络和凭据。仅看到进度通知的客户端无法事前阻止工具执行。
-3. **外部 A2A 服务的可靠性需要单独确认。** [A2A 规范第 3.3.1 节及任务历史规则](https://a2a-protocol.org/latest/specification/)允许发送方用 `messageId` 标识消息，服务端去重是可选能力，断线重订阅也可能遗漏中间消息。双方通过 [Agent Card 和扩展协商](https://a2a-protocol.org/latest/topics/extensions/)确认协作语义。未确认时不自动重放可能产生外部影响的委托。
+3. **Link 自己负责内部交付。** A2A 的 Message、Task、Artifact 和状态语义只用于 Link 内部建模。Link Node Protocol 负责编号、去重、补发和附件回执，当前不连接外部 A2A 服务，也不交换 Agent Card。
 
 ## 产品接入与认证
 

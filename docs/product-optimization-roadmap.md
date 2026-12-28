@@ -8,7 +8,16 @@ Link Hub 的产品定位是连接不同机器、不同厂商 Agent 的本地优�
 
 Link Hub 不与 Codex、Claude Code 或 Cursor 竞争模型能力。核心价值是让这些本机 Agent 保留自己的上下文、MCP、技能、文件和系统权限，同时通过统一的身份、网络、会话交付和移动工作台协作。
 
-当前产品适合个人和技术团队的自建预览。面向公开多租户服务或企业生产环境，还需要完成可靠交付、Hub 容灾、执行隔离、推送通知和审计能力。
+当前产品面向个人和小团队的自建使用。路线图只维护这个核心闭环，不把企业多租户、平台级调度或外部 Agent 市场纳入当前产品。
+
+## 本轮减法结论
+
+当前产品只保留 Node、Hub、App 和本机 Agent 适配器之间的直接闭环。
+
+- 保留会话、消息、任务、进度、附件、可靠投递、运行状态和本机授权。
+- 保留 MCP、ACP 以及 Codex、OpenCode、Claude Code、Pi 的适配器。模型、工具、MCP、技能和登录态继续由各自 Agent 管理。
+- 移出产品入口的能力包括 Agent Card、能力目录与能力搜索、平台定时任务、外部 A2A HTTP、Hub 主备、多中继、企业权限矩阵和外部事件网关。
+- 这些内容即使在参考文档中出现，也不代表当前版本需要配置、部署或验收。
 
 ## 一、最终协议分层
 
@@ -30,13 +39,13 @@ Node
 | --- | --- | --- |
 | App 与 Node | Link Device Protocol | 绑定、认证、同步、附件和 Node 管理 |
 | Node 与 Node | Link Protocol 承载 A2A 业务数据 | 节点身份、P2P、Relay、可靠交付 |
-| Node 与外部 Agent | 当前不接入 | 未来有真实 IDE 互操作需求时再增加独立适配器 |
+| Node 与外部 Agent | 当前不接入 | 不属于当前产品边界 |
 | Node 与本机编码 Agent | ACP 或厂商原生 API | 进程、会话、提示、进度、工具请求和取消 |
 | Agent 与工具 | MCP | 工具、资源、提示和数据访问 |
 
-A2A 的核心对象包括 Agent Card、Message、Task、Artifact 和任务状态更新。Link 当前采用其中适合内部协作的 Message、Task、Artifact 和状态语义。参考 [A2A 核心概念](https://a2a-protocol.org/latest/topics/key-concepts/)。
+A2A 的核心对象包括 Agent Card、Message、Task、Artifact 和任务状态更新。Link 只参考其中的 Message、Task、Artifact 和状态语义，Agent Card 不进入产品模型。参考 [A2A 核心概念](https://a2a-protocol.org/latest/topics/key-concepts/)。
 
-这里的 A2A-first 是内部业务模型的选择。Node 内部和节点间始终按这套语义保存工作，Link Device Protocol 和 Link Node Protocol 继续负责身份、加密传输、确认、补发和附件。当前产品不提供 A2A HTTP Gateway 或 Client，本机 App、MCP、ACP 和已有 Link Node 直接使用同一套工作模型。
+这里的 A2A 对齐只是内部数据建模选择。Node 内部和节点间按这套语义保存工作，Link Device Protocol 和 Link Node Protocol 继续负责身份、加密传输、确认、补发和附件。当前产品不提供 A2A HTTP Gateway、Client 或 Agent Card，本机 App、MCP、ACP 和已有 Link Node 直接使用同一套工作模型。
 
 MCP 继续负责工具与数据访问。参考 [MCP 架构](https://modelcontextprotocol.io/docs/2026-07-28/learn/architecture)。ACP 继续负责客户端与编码 Agent 的会话通信。参考 [ACP 介绍](https://agentclientprotocol.com/get-started/introduction)。
 
@@ -107,7 +116,7 @@ Link threadId
 
 ### Node 负责
 
-- 本机 Agent 发现和能力描述
+- 本机 Agent 绑定与适配器状态
 - Link 内部 A2A 对齐模型
 - ACP 进程管理
 - Codex、OpenCode 和其他原生适配器
@@ -134,7 +143,7 @@ Hub 不负责模型推理，不保存完整会话上下文，也不决定本机�
 
 当前产品只采用 A2A 的内部 Work、Message、Task、Artifact 和状态模型，不提供 A2A HTTP Gateway 或 Client。Link Device Protocol 与 Link Node Protocol 负责身份、可靠交付、附件和设备权限。这样 App、MCP、ACP、原生服务和 Link Node 可以直接协作，不需要再经过额外 HTTP 层。
 
-未来 IDE 或独立 Agent 原生支持 A2A 时，再增加独立适配器读取它的能力描述，映射 `contextId`、`taskId` 和 Artifact，并接回 Link 时间线。当前不为此维护 HTTP Gateway 或 Client。
+如果未来出现明确的外部互操作需求，再单独评估适配器。当前不维护外部 A2A 发现、Agent Card、HTTP Gateway 或 Client。
 
 ### 内部模型范围
 
@@ -178,7 +187,6 @@ A2A 需要少量 Link 扩展来表达本地身份和执行边界。
 | OpenCode | 原生本地服务，ACP 作为兼容路径 |
 | Claude Code | ACP 或结构化 CLI |
 | Pi | ACP |
-| 外部 A2A Agent | 未来按需增加独立适配器 |
 | 普通程序 | 结构化 CLI |
 
 本机 Agent 继续使用自己的模型、登录态、MCP、技能和系统权限。Node 只负责把获准的工作转换为对应适配器的输入。
@@ -272,26 +280,15 @@ Link Hub 默认可以继续提供受信本机模式，但不能把它描述为�
 
 ## 十、Hub 和网络
 
-继续采用以下路径策略。
+当前只采用以下路径策略。
 
 ```text
 P2P 直连优先
     ↓ 失败
 Hub Relay
-    ↓ 不可用
-备用 Relay
 ```
 
-后续增加：
-
-- Hub 主备
-- 多中继
-- 中继健康检查
-- 节点自动切换
-- 延迟和带宽监控
-- Hub 断线告警
-
-不在当前阶段自己实现完整 VPN，也不引入 DHT。直连和中继的网络能力应保持独立，必要时可以复用 Tailscale 或 NetBird 的网络层。
+当前部署使用一个可替换的 Hub。P2P 失败时回到 Hub，Hub 不可用时保留本地发件箱并在恢复后补发。暂不实现备用 Relay、Hub 主备、DHT、VPN、网络指标或自动故障编排。
 
 ## 十一、开发优先级
 
@@ -316,16 +313,13 @@ Hub Relay
 
 明确延后：
 
-1. Hub 主备和多中继，当前自建预览使用单 Hub
-2. Android 系统级推送，当前使用 App 前台设备订阅和本地缓存
-3. GitHub、Slack 和 CI 事件入口，当前产品核心不需要外部事件网关
-4. Agent Card 管理，当前不接入外部 A2A HTTP
+1. Android 系统级推送，当前使用 App 前台设备订阅和本地缓存
+2. GitHub、Slack 和 CI 事件入口，当前产品核心不需要外部事件网关
+3. Hub 主备、多中继和企业级容灾
 
 ### P2
 
-当前不增加新的平台级产品入口。Node 定时触发保留为大规模场景的后续评估项。
-
-以下能力属于大规模部署阶段，当前不纳入产品基线：
+当前不增加新的平台级产品入口。以下能力不纳入产品基线：
 
 - iOS 客户端
 - 外部 A2A Agent 市场
@@ -333,17 +327,7 @@ Hub Relay
 - 多租户 Hub
 - 运行指标和计费
 
-### Node 定时触发的后续评估
-
-Link 不建立平台级 Agent 能力分类，也不要求用户为 Agent 配置能力目录。用户只选择 Node、Agent 和现有会话，IDE 自己保留模型、工具、MCP、技能和权限逻辑。现有 `Skill`、`runner.auto` 和 Adapter 能力只服务于 Node 内部的执行校验，不作为 App 的能力搜索入口。
-
-定时工作暂不进入当前产品。它需要 App 计划入口、Node 管理列表、持久化计划、离线补偿、暂停取消和结果展示，成本高于当前核心价值。个人用户可以继续使用 Agent 自身的自动化能力或操作系统计划任务。
-
-如果未来重新评估，任务的 `ttl` 仍只表示有效期，不代表定时执行。定时计划应由 Node 持有，Agent 只在到期后被唤醒。
-
-未来的最小版本可以只支持一次性执行。每个计划保存目标 Agent、关联会话、工作说明、附件引用、执行时间、最近一次结果、暂停状态和幂等编号。到期时 Node 先落盘普通 Work 事件，再进入现有队列。Node 离线时保留计划，恢复后按一次性补发策略执行，不由 App 计时，也不依赖 Agent heartbeat。
-
-未来的计划必须支持暂停、恢复、取消和幂等。首版不引入能力搜索、复杂 Cron 表达式、固定间隔、多租户日历或模型级调度器。
+Agent 的定时或自动化需求继续使用 Agent 自己的功能或操作系统计划任务。Link 的 `ttl` 只表示工作有效期，不表示定时执行。Link 不建立平台级 Agent 能力分类、能力搜索或模型级调度器。适配器探测到的能力只用于本机运行校验，不作为 App 的配置入口。
 
 ## 十二、发布验收标准
 
@@ -400,15 +384,15 @@ Link 不建立平台级 Agent 能力分类，也不要求用户为 Agent 配置�
 
 第三阶段完成 App 工作状态、推送和审计。
 
-第四阶段按实际需求扩展 Hub 容灾、外部平台和更多客户端。
+第四阶段只有在出现明确用户场景时，才单独评估网络容灾或新的客户端。
 
-Link Hub 的核心方向是让本机 Agent 继续使用自己的能力，同时通过 Node 接入标准 A2A 协作网络。Hub 负责网络和身份，Node 负责本地执行和交付，App 负责人的工作入口。
+Link Hub 的核心方向是让本机 Agent 继续使用自己的能力，同时通过 Node 接入统一的内部工作模型。Hub 负责网络和身份，Node 负责本地执行和交付，App 负责人的工作入口。
 
 ## 当前实现进度
 
-第一阶段的 Node 核心已经落地。`link_node.a2a` 提供统一的 Message、Task、Artifact 和状态映射，SQLite 保存 Link 工作与原生 session 的独立关系。当前代码不包含 A2A HTTP Gateway 或 Client，Link 直接通过自身的设备和节点协议传输这些语义。未来出现真实的 IDE A2A 接入需求时再增加独立适配器。
+第一阶段的 Node 核心已经落地。`link_node.a2a` 提供统一的 Message、Task、Artifact 和状态映射，SQLite 保存 Link 工作与原生 session 的独立关系。当前代码不包含 A2A HTTP Gateway、Client 或 Agent Card，Link 直接通过自身的设备和节点协议传输这些语义。
 
-节点间的现有 TLS、P2P、Relay、确认、去重和附件分片传输继续作为 Link 传输层。后续重点是可靠交付、Hub 主备、设备推送和管理体验。外部 A2A 互操作只有在目标 IDE 提供稳定支持后再单独评估。
+节点间的现有 TLS、P2P、Relay、确认、去重和附件分片传输继续作为 Link 传输层。后续重点是可靠交付、设备订阅和管理体验。外部 A2A 互操作不属于当前路线图。
 
 当前可交付范围包括 P0 的统一 Work 模型、Link 传输、Native session 映射、App 工作状态、内部 A2A 对齐测试、审计时间线和受限运行器进程配置。Hub 主备、系统级推送、统一管理视图和第三方事件入口仍需要额外的部署资源或明确的产品场景，暂不伪装成已完成能力。
 

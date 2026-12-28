@@ -28,7 +28,7 @@
 
 | 参考系统 | 可核验的做法 | Link Hub 采用的部分 |
 |---|---|---|
-| [Bitcoin Core](https://developer.bitcoin.org/devguide/p2p_network.html) 和 [IPFS](https://docs.ipfs.tech/how-to/modify-bootstrap-list/) | Bitcoin 使用种子、邻居介绍和本地持久化地址。IPFS 允许替换初始节点列表 | 用邀请和已验证联系人启动。只在许可范围内介绍节点。私聊、工具权限和完整能力目录不做全网传播 |
+| [Bitcoin Core](https://developer.bitcoin.org/devguide/p2p_network.html) 和 [IPFS](https://docs.ipfs.tech/how-to/modify-bootstrap-list/) | Bitcoin 使用种子、邻居介绍和本地持久化地址。IPFS 允许替换初始节点列表 | 用邀请和已验证联系人启动。只在许可范围内介绍节点。私聊、工具权限和内部 Agent 配置不做全网传播 |
 | [Tailscale](https://tailscale.com/docs/reference/connection-types) | 先经 DERP 建连，再尝试直连或使用可达的 Peer Relay，定期重试更优路径 | 允许首条消息先经中继到达。后续连接改善时重用同一协作单和消息编号 |
 | [Syncthing](https://docs.syncthing.net/users/relaying.html) | 中继期间继续尝试直连。[中继服务](https://docs.syncthing.net/users/strelaysrv.html)支持私有部署、全局和单会话限速 | 由管理员启用受控中继，普通成员默认不承担他人的转发成本 |
 | [NetBird](https://docs.netbird.io/selfhosted/maintenance/scaling/high-availability) | 管理、信令和中继分别扩容。管理和信令的官方多活方案要求 Enterprise 商业许可 | 区分增加中继容量和管理服务高可用。预算评估分别计算，不把双中继宣传成全系统高可用 |

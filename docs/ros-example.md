@@ -64,7 +64,7 @@ sequenceDiagram
 
 对同一任务补充输入时沿用接单方给出的标识。需要对方做独立工作时，反向新建任务，携带共同的 `caseId` 和触发它的消息编号。[终态任务](https://a2a-protocol.org/latest/topics/life-of-a-task/)保留历史，后续修订另建任务。请求方定期调用 `GetTask`，支持流式订阅时可减少等待。等待结果不占用本机执行锁，避免双方互等。
 
-以下是双方按内部 Link 策略确认后的第一条业务委托。A2A 扩展概念只用于说明能力协商，Link 当前通过节点配置和本地联系人策略完成确认，不发送 Agent Card 或 `A2A-Extensions` HTTP 头。
+以下是双方按内部 Link 策略确认后的第一条业务委托。这里的字段只用于说明工作类型和本机联系人策略，Link 不发送 Agent Card 或 `A2A-Extensions` HTTP 头。
 
 下面是 Link 内部事件的伪报文，时间和编号仅为样例。`parts[].data` 内的字段由 Link Hub 约定。它用于说明 A2A 对齐的语义，不是可调用的 HTTP 请求。
 

@@ -25,8 +25,6 @@ Link protocol and runner lifecycle
         +-- generic ACP adapter
         |       +-- Claude Agent ACP
         |       +-- Pi ACP
-        |       +-- Cursor Agent ACP
-        |       +-- Grok Build ACP
         |       +-- OpenCode ACP
         |       +-- Codex ACP
         |
@@ -43,8 +41,6 @@ Link protocol and runner lifecycle
 | `opencode` | OpenCode | `opencode acp` | OpenCode local API |
 | `claude` | Claude Code | `claude-agent-acp` | None yet |
 | `pi` | Pi | `pi-acp` | None yet |
-| `cursor` | Cursor Agent | `cursor-agent-acp` | Deferred |
-| `grok-build` | Grok Build | `grok agent stdio` | None yet |
 
 The executable can be overridden for a local installation. Arguments after the
 executable remain owned by the registry entry. Node never downloads or updates
@@ -77,15 +73,16 @@ real prompt also needs the provider configured for the local CLI. A missing
 model endpoint or an unavailable upstream is reported by that provider and
 does not mean the ACP bridge failed.
 
-## Capability probing
+## Runtime probing
 
 Each registry entry declares the ACP lifecycle vocabulary `probe`, `start`,
 `emit`, `stream`, `resume` and `cancel`. Codex and OpenCode additionally
 declare `inspect` because Link has native project projections for those two
 providers. The declaration describes the adapter contract, not a promise from
 a particular installed provider. A successful probe and the provider's
-runtime capabilities decide which actions Node and App enable.
-`adapter_descriptor()` exposes only this redacted metadata to Agent Cards.
+runtime response decide which controls Node and App enable for that Agent.
+`adapter_descriptor()` only exposes this redacted metadata to the local Node and
+its bound App. It is not a public capability catalog or an Agent Card.
 
 `probe-acp` starts only the selected process, sends `initialize`, records the
 declared protocol and authentication methods, then closes the process without a
@@ -93,9 +90,9 @@ prompt. A configured Agent is considered ready only after this probe and a
 normal session test succeed.
 
 The App should show model, reasoning effort, image, file, permission, resume
-and diff controls only when the selected Agent advertises the corresponding
-capability. Missing capability means unavailable for that Agent version. It
-does not become a fake disabled control.
+and diff controls only when the selected Agent reports the corresponding
+feature. Missing features remain absent for that Agent version. Link does not
+turn them into a platform-wide capability catalog.
 
 ## Session boundary
 
