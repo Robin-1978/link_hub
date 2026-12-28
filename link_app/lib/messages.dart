@@ -131,13 +131,27 @@ class MessageBubble extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     if (type != 'message' || event['room'] != null || !own)
-                      Text(
-                        peerLabel(event['sender']),
-                        style: const TextStyle(
-                          color: teal,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              peerLabel(event['sender']),
+                              style: const TextStyle(
+                                color: teal,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          if (!own &&
+                              (event['text'] as String? ?? '')
+                                  .trim()
+                                  .isNotEmpty)
+                            MarkdownCopyButton(
+                              event['text'] as String,
+                              color: scheme.onSurfaceVariant,
+                            ),
+                        ],
                       ),
                     if (type != 'message')
                       Padding(
@@ -164,7 +178,8 @@ class MessageBubble extends StatelessWidget {
                             final attachmentStatus = id == null
                                 ? null
                                 : attachmentStatuses?[id];
-                            final saved = attachmentStatus?.startsWith('已保存') == true;
+                            final saved =
+                                attachmentStatus?.startsWith('已保存') == true;
                             final image = (attachment['mime'] as String? ?? '')
                                 .startsWith('image/');
                             final failed =
@@ -279,7 +294,8 @@ class MessageBubble extends StatelessWidget {
                                           ],
                                         ),
                                       ),
-                                      if (onAttachment != null || onOpenAttachment != null)
+                                      if (onAttachment != null ||
+                                          onOpenAttachment != null)
                                         downloading
                                             ? const SizedBox.square(
                                                 dimension: 20,
@@ -289,12 +305,17 @@ class MessageBubble extends StatelessWidget {
                                                     ),
                                               )
                                             : IconButton(
-                                                onPressed: () => saved && onOpenAttachment != null
-                                                    ? onOpenAttachment!(attachment)
+                                                onPressed: () =>
+                                                    saved &&
+                                                        onOpenAttachment != null
+                                                    ? onOpenAttachment!(
+                                                        attachment,
+                                                      )
                                                     : onAttachment!(attachment),
                                                 icon: Icon(
                                                   saved
-                                                      ? Icons.open_in_new_rounded
+                                                      ? Icons
+                                                            .open_in_new_rounded
                                                       : Icons.download_outlined,
                                                 ),
                                                 tooltip: failed
@@ -432,7 +453,9 @@ class _CasePageState extends State<CasePage> {
         attachment,
         onProgress: (done, total) {
           if (!mounted || total <= 0) return;
-          setState(() => attachmentStatuses[id] = '正在保存 ${done * 100 ~/ total}%');
+          setState(
+            () => attachmentStatuses[id] = '正在保存 ${done * 100 ~/ total}%',
+          );
         },
       );
       if (mounted) {
@@ -470,7 +493,9 @@ class _CasePageState extends State<CasePage> {
         attachment,
         onProgress: (done, total) {
           if (!mounted || total <= 0) return;
-          setState(() => attachmentStatuses[id] = '正在准备预览 ${done * 100 ~/ total}%');
+          setState(
+            () => attachmentStatuses[id] = '正在准备预览 ${done * 100 ~/ total}%',
+          );
         },
       );
       if (!mounted) return;

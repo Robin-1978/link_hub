@@ -4,6 +4,34 @@ import 'package:flutter/services.dart';
 import 'localization.dart';
 import 'ui.dart';
 
+/// Copy the original Markdown source instead of the visually rendered text.
+/// This keeps headings, tables and fenced code blocks intact on the clipboard.
+class MarkdownCopyButton extends StatelessWidget {
+  const MarkdownCopyButton(this.value, {super.key, this.color});
+  final String value;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      tooltip: tr(context, '复制结果', 'Copy result'),
+      visualDensity: VisualDensity.compact,
+      constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+      padding: EdgeInsets.zero,
+      color: color,
+      onPressed: value.trim().isEmpty
+          ? null
+          : () async {
+              await Clipboard.setData(ClipboardData(text: value));
+              if (context.mounted) {
+                notice(context, tr(context, '结果已复制', 'Result copied'));
+              }
+            },
+      icon: const Icon(Icons.copy_all_rounded, size: 17),
+    );
+  }
+}
+
 /// A small, dependency-free Markdown reader for agent output.
 /// It covers headings, lists, block quotes, tables, links, inline styles and
 /// fenced code blocks. The parser intentionally keeps the original text so

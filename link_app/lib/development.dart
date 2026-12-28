@@ -1476,6 +1476,14 @@ class _DevelopmentState extends State<DevelopmentPage>
                                                   fontWeight: FontWeight.w700,
                                                 ),
                                               ),
+                                              if (!own &&
+                                                  text.trim().isNotEmpty) ...[
+                                                const Spacer(),
+                                                MarkdownCopyButton(
+                                                  text,
+                                                  color: accent,
+                                                ),
+                                              ],
                                             ],
                                           ),
                                           const SizedBox(height: 7),
