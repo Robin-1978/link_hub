@@ -821,7 +821,10 @@ class NodeSession extends ChangeNotifier {
 
   /// Return the verified private copy used by previews and exports. A cached
   /// copy remains previewable while the Node is temporarily offline.
-  Future<File> ensureAttachmentFile(Json attachment) async {
+  Future<File> ensureAttachmentFile(
+    Json attachment, {
+    void Function(int done, int total)? onProgress,
+  }) async {
     final documents = await getApplicationDocumentsDirectory();
     final directory = Directory('${documents.path}/attachments');
     await directory.create(recursive: true);
@@ -831,7 +834,10 @@ class NodeSession extends ChangeNotifier {
     final part = File('${destination.path}.part');
     // Keep the user-visible download idempotent. The private copy is the
     // verified source for previews and the Android MediaStore export.
-    if (await _validAttachmentCopy(destination, attachment)) return destination;
+    if (await _validAttachmentCopy(destination, attachment)) {
+      onProgress?.call((attachment['size'] as num).toInt(), (attachment['size'] as num).toInt());
+      return destination;
+    }
     final channel = _channel;
     if (channel == null || !online) throw const LinkError('节点离线');
     var offset = 0;
@@ -855,6 +861,7 @@ class NodeSession extends ChangeNotifier {
         }
         output.add(data);
         offset += data.length;
+        onProgress?.call(offset, (attachment['size'] as num).toInt());
         if (chunk['complete'] == true) break;
       }
       await output.flush();
@@ -875,8 +882,11 @@ class NodeSession extends ChangeNotifier {
     }
   }
 
-  Future<String> downloadAttachment(Json attachment) async {
-    final file = await ensureAttachmentFile(attachment);
+  Future<String> downloadAttachment(
+    Json attachment, {
+    void Function(int done, int total)? onProgress,
+  }) async {
+    final file = await ensureAttachmentFile(attachment, onProgress: onProgress);
     if (!Platform.isAndroid) return file.path;
     final location = await _files.invokeMethod<String>('exportAttachment', {
       'path': file.path,
@@ -889,6 +899,15 @@ class NodeSession extends ChangeNotifier {
       throw const LinkError('无法确认系统下载目录中的附件');
     }
     return location;
+  }
+
+  Future<void> openAttachment(Json attachment) async {
+    final file = await ensureAttachmentFile(attachment);
+    if (!Platform.isAndroid) return;
+    await _files.invokeMethod<void>('openAttachment', {
+      'path': file.path,
+      'mime': attachment['mime'] as String? ?? 'application/octet-stream',
+    });
   }
 
   static Future<bool> _validAttachmentCopy(File file, Json attachment) async {

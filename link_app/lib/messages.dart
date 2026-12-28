@@ -20,6 +20,7 @@ class MessageBubble extends StatelessWidget {
     this.onCase,
     this.onTask,
     this.onAttachment,
+    this.onOpenAttachment,
     this.onPreviewAttachment,
     this.downloadingAttachments,
     this.attachmentStatuses,
@@ -29,6 +30,7 @@ class MessageBubble extends StatelessWidget {
   final VoidCallback? onReply, onCase;
   final void Function(Json, bool)? onTask;
   final Future<void> Function(Json)? onAttachment;
+  final Future<void> Function(Json)? onOpenAttachment;
   final Future<void> Function(Json)? onPreviewAttachment;
   final Set<String>? downloadingAttachments;
   final Map<String, String>? attachmentStatuses;
@@ -162,6 +164,7 @@ class MessageBubble extends StatelessWidget {
                             final attachmentStatus = id == null
                                 ? null
                                 : attachmentStatuses?[id];
+                            final saved = attachmentStatus?.startsWith('已保存') == true;
                             final image = (attachment['mime'] as String? ?? '')
                                 .startsWith('image/');
                             final failed =
@@ -174,6 +177,8 @@ class MessageBubble extends StatelessWidget {
                                     ? null
                                     : image && onPreviewAttachment != null
                                     ? () => onPreviewAttachment!(attachment)
+                                    : saved && onOpenAttachment != null
+                                    ? () => onOpenAttachment!(attachment)
                                     : onAttachment == null
                                     ? null
                                     : () => onAttachment!(attachment),
@@ -274,7 +279,7 @@ class MessageBubble extends StatelessWidget {
                                           ],
                                         ),
                                       ),
-                                      if (onAttachment != null)
+                                      if (onAttachment != null || onOpenAttachment != null)
                                         downloading
                                             ? const SizedBox.square(
                                                 dimension: 20,
@@ -284,16 +289,25 @@ class MessageBubble extends StatelessWidget {
                                                     ),
                                               )
                                             : IconButton(
-                                                onPressed: () =>
-                                                    onAttachment!(attachment),
-                                                icon: const Icon(
-                                                  Icons.download_outlined,
+                                                onPressed: () => saved && onOpenAttachment != null
+                                                    ? onOpenAttachment!(attachment)
+                                                    : onAttachment!(attachment),
+                                                icon: Icon(
+                                                  saved
+                                                      ? Icons.open_in_new_rounded
+                                                      : Icons.download_outlined,
                                                 ),
                                                 tooltip: failed
                                                     ? tr(
                                                         context,
                                                         '重试保存',
                                                         'Retry save',
+                                                      )
+                                                    : saved
+                                                    ? tr(
+                                                        context,
+                                                        '打开附件',
+                                                        'Open attachment',
                                                       )
                                                     : tr(
                                                         context,
@@ -414,7 +428,13 @@ class _CasePageState extends State<CasePage> {
     setState(() => downloadingAttachments.add(id));
     setState(() => attachmentStatuses[id] = '正在保存…');
     try {
-      final location = await widget.node.downloadAttachment(attachment);
+      final location = await widget.node.downloadAttachment(
+        attachment,
+        onProgress: (done, total) {
+          if (!mounted || total <= 0) return;
+          setState(() => attachmentStatuses[id] = '正在保存 ${done * 100 ~/ total}%');
+        },
+      );
       if (mounted) {
         setState(() => attachmentStatuses[id] = '已保存到 $location');
       }
@@ -422,6 +442,14 @@ class _CasePageState extends State<CasePage> {
       if (mounted) setState(() => attachmentStatuses[id] = '保存失败：$e');
     } finally {
       if (mounted) setState(() => downloadingAttachments.remove(id));
+    }
+  }
+
+  Future<void> openAttachment(Json attachment) async {
+    try {
+      await widget.node.openAttachment(attachment);
+    } catch (e) {
+      if (mounted) notice(context, e);
     }
   }
 
@@ -438,7 +466,13 @@ class _CasePageState extends State<CasePage> {
       attachmentStatuses[id] = '正在准备预览…';
     });
     try {
-      final file = await widget.node.ensureAttachmentFile(attachment);
+      final file = await widget.node.ensureAttachmentFile(
+        attachment,
+        onProgress: (done, total) {
+          if (!mounted || total <= 0) return;
+          setState(() => attachmentStatuses[id] = '正在准备预览 ${done * 100 ~/ total}%');
+        },
+      );
       if (!mounted) return;
       await showDialog<void>(
         context: context,
@@ -574,6 +608,7 @@ class _CasePageState extends State<CasePage> {
                 e,
                 own: e['sender'] == widget.node.address,
                 onAttachment: downloadAttachment,
+                onOpenAttachment: openAttachment,
                 onPreviewAttachment: previewAttachment,
                 downloadingAttachments: downloadingAttachments,
                 attachmentStatuses: attachmentStatuses,

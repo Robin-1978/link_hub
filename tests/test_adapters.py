@@ -107,7 +107,8 @@ def test_acp_presets(client, command):
 def test_registry_keeps_native_project_adapters_separate_from_generic_acp():
     assert ADAPTER_REGISTRY["codex"].project_provider == "codex"
     assert ADAPTER_REGISTRY["opencode"].project_provider == "opencode"
-    assert ADAPTER_REGISTRY["claude"].project_provider is None
+    assert ADAPTER_REGISTRY["claude"].project_provider == "claude"
+    assert ADAPTER_REGISTRY["pi"].project_provider == "pi"
     assert ADAPTER_REGISTRY["pi"].protocol == "acp"
 
 

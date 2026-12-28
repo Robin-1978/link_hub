@@ -13,6 +13,7 @@ from link_node.__main__ import Node
 from link_node.config import Hub, Runner, initialize
 from link_node.device_api import Session
 from link_node.project_adapters import (
+    ACPProject,
     Codex,
     Entry,
     OpenCode,
@@ -71,6 +72,49 @@ def test_node_admin_binding_gets_native_sources_without_extra_phone_permission(m
     assert snapshot["admin"]["developmentSources"]
 
 
+@pytest.mark.asyncio
+async def test_generic_acp_client_has_a_persistent_work_projection(machine, monkeypatch, tmp_path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    machine.cfg.agents["bot"].runner = Runner(kind="acp", adapter="claude")
+    monkeypatch.setattr(development, "native_client", lambda *_: str(tmp_path / "claude-agent-acp"))
+
+    async def prompt(self, text, native, check):
+        check()
+        return f"回答：{text}", native or "acp-session"
+
+    monkeypatch.setattr(ACPProject, "_prompt", prompt)
+    machine.management.owner_action(
+        "enable-development",
+        json.dumps({"device": "phone", "workspace": str(workspace)}).encode(),
+    )
+    phone = device(machine, "phone")
+    source = phone.version()[1]["admin"]["developmentSources"][0]
+    assert source["provider"] == "claude"
+
+    async def run(method, **params):
+        return await phone.dispatch(
+            rpc.Request(
+                jsonrpc="2.0",
+                id="req",
+                method="development." + method,
+                params=dict(source=source["id"], **params),
+            )
+        )
+
+    project = (await run("list"))["items"][0]["id"]
+    opened = await run("create", project=project, text="检查服务", clientRequestId="acp-1")
+    page = await projects.dispatch(machine, "phone", rpc.DevelopmentRead(share=opened["share"]))
+    assert [item["text"] for item in page["messages"]] == ["检查服务", "回答：检查服务"]
+    await projects.dispatch(
+        machine,
+        "phone",
+        rpc.DevelopmentSend(share=opened["share"], text="继续", clientRequestId="acp-2"),
+    )
+    page = await projects.dispatch(machine, "phone", rpc.DevelopmentRead(share=opened["share"]))
+    assert page["messages"][-1]["text"] == "回答：继续"
+
+
 def test_codex_file_changes_keep_the_native_diff():
     entries = codex_display(
         {
@@ -84,7 +128,22 @@ def test_codex_file_changes_keep_the_native_diff():
             ],
         }
     )
-    assert entries == [("tool", "修改文件\nupdate · src/app.py\n@@ -1 +1 @@\n-old\n+new")]
+    assert entries == [
+        (
+            "tool",
+            "修改文件\nupdate · src/app.py\n@@ -1 +1 @@\n-old\n+new",
+            {
+                "kind": "file_change",
+                "changes": [
+                    {
+                        "path": "src/app.py",
+                        "changeKind": "update",
+                        "diff": "@@ -1 +1 @@\n-old\n+new",
+                    }
+                ],
+            },
+        )
+    ]
 
 
 def test_native_queue_projection_is_bounded_and_hides_metadata():

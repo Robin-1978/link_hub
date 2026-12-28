@@ -116,7 +116,8 @@ public class MainActivity extends FlutterActivity {
             });
         new MethodChannel(engine.getDartExecutor().getBinaryMessenger(), "dev.linkhub.link_app/files")
             .setMethodCallHandler((call, result) -> {
-                if (!"exportAttachment".equals(call.method)) {
+                if (!"exportAttachment".equals(call.method) &&
+                    !"openAttachment".equals(call.method)) {
                     result.notImplemented();
                     return;
                 }
@@ -133,6 +134,17 @@ public class MainActivity extends FlutterActivity {
                     File input = new File(source);
                     if (!input.isFile()) {
                         result.error("files", "Attachment file is missing", null);
+                        return;
+                    }
+                    if ("openAttachment".equals(call.method)) {
+                        Uri uri = FileProvider.getUriForFile(this,
+                            getPackageName() + ".updates", input);
+                        Intent intent = new Intent(Intent.ACTION_VIEW)
+                            .setDataAndType(uri, mime == null || mime.isEmpty()
+                                ? "application/octet-stream" : mime)
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        startActivity(intent);
+                        result.success(true);
                         return;
                     }
                     String safeName = name.replaceAll("[/\\\\]", "_").trim();

@@ -455,7 +455,13 @@ class _ConversationState extends State<Conversation> {
       });
     }
     try {
-      final location = await node.downloadAttachment(attachment);
+      final location = await node.downloadAttachment(
+        attachment,
+        onProgress: (done, total) {
+          if (!mounted || total <= 0) return;
+          setState(() => attachmentStatuses[id] = '正在保存 ${done * 100 ~/ total}%');
+        },
+      );
       if (mounted) {
         setState(() => attachmentStatuses[id] = '已保存到 $location');
       }
@@ -465,6 +471,14 @@ class _ConversationState extends State<Conversation> {
       }
     } finally {
       if (mounted) setState(() => downloadingAttachments.remove(id));
+    }
+  }
+
+  Future<void> openAttachment(Json attachment) async {
+    try {
+      await node.openAttachment(attachment);
+    } catch (e) {
+      if (mounted) notice(context, e);
     }
   }
 
@@ -481,7 +495,13 @@ class _ConversationState extends State<Conversation> {
       attachmentStatuses[id] = '正在准备预览…';
     });
     try {
-      final file = await node.ensureAttachmentFile(attachment);
+      final file = await node.ensureAttachmentFile(
+        attachment,
+        onProgress: (done, total) {
+          if (!mounted || total <= 0) return;
+          setState(() => attachmentStatuses[id] = '正在准备预览 ${done * 100 ~/ total}%');
+        },
+      );
       if (!mounted) return;
       await showDialog<void>(
         context: context,
@@ -921,6 +941,7 @@ class _ConversationState extends State<Conversation> {
                                       ? null
                                       : () => showCase(workTaskId(event)!),
                                   onAttachment: downloadAttachment,
+                                  onOpenAttachment: openAttachment,
                                   onPreviewAttachment: previewAttachment,
                                   downloadingAttachments:
                                       downloadingAttachments,

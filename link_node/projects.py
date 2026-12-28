@@ -69,9 +69,11 @@ def progress(state, entries):
         if role == "user":
             part["origin"] = "native"
         if isinstance(metadata, dict):
-            for key in ("clientRequestId", "origin", "delivery"):
+            for key in ("clientRequestId", "origin", "delivery", "kind", "path", "changeKind"):
                 if isinstance(metadata.get(key), str) and metadata[key]:
                     part[key] = metadata[key]
+            if isinstance(metadata.get("changes"), list):
+                part["changes"] = metadata["changes"][:8]
         remaining -= len(json.dumps(part, ensure_ascii=False).encode()) + 4
         if remaining < 0 or len(result["messages"]) == 24:
             break
@@ -149,7 +151,10 @@ async def dispatch(node, device, query):
             raise PermissionError()
         return row
 
-    grant = check()
+    grant = dict(check())
+    # Generic ACP projections persist their bounded Link-side transcript in
+    # the Node database. Native Codex/OpenCode adapters ignore this handle.
+    grant["_db"] = db
     send = isinstance(query, DevelopmentSend)
     models = isinstance(query, DevelopmentModels)
     interrupt = isinstance(query, DevelopmentInterrupt)

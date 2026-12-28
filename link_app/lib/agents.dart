@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'development.dart';
@@ -170,8 +172,8 @@ class _AgentUpgradeHint extends StatelessWidget {
   Widget build(BuildContext context) => Text(
     tr(
       context,
-      '$label 尚未发现可用的 Codex 或 OpenCode 客户端',
-      'No usable Codex or OpenCode client was found on $label',
+      '$label 尚未发现可用的本机 Agent 客户端',
+      'No usable native Agent client was found on $label',
     ),
     style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
   );
@@ -190,6 +192,10 @@ class _AgentCard extends StatefulWidget {
 class _AgentCardState extends State<_AgentCard> {
   bool opening = false;
   NodeSession get node => widget.node;
+  Json? get recentSession => node.projects
+      .where((item) => item['agent'] == widget.name)
+      .firstOrNull;
+
   Future<void> develop() async {
     if (opening) return;
     setState(() => opening = true);
@@ -211,8 +217,8 @@ class _AgentCardState extends State<_AgentCard> {
           context,
           tr(
             context,
-            '请先在 ${node.label} 所在电脑配置并启动 Codex 或 OpenCode',
-            'Configure and start Codex or OpenCode on ${node.label} first.',
+            '请先在 ${node.label} 所在电脑配置并启动本机 Agent 客户端',
+            'Configure and start a native Agent client on ${node.label} first.',
           ),
         );
         return;
@@ -227,6 +233,28 @@ class _AgentCardState extends State<_AgentCard> {
     } finally {
       if (mounted) setState(() => opening = false);
     }
+  }
+
+  Future<void> resumeRecent() async {
+    final recent = recentSession;
+    if (opening || recent == null || !node.canSend) return;
+    setState(() => opening = true);
+    try {
+      if (mounted) {
+        await Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => DevelopmentPage(node, recent)),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => opening = false);
+    }
+  }
+
+  Future<void> chooseSession() async {
+    if (opening || !node.canSend || widget.source == null) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => ProjectPicker(node, widget.source!)),
+    );
   }
 
   @override
@@ -294,12 +322,56 @@ class _AgentCardState extends State<_AgentCard> {
               overflow: TextOverflow.ellipsis,
             ),
             onTap: canDevelop ? develop : null,
-            trailing: Tooltip(
-              message: linkLabel,
-              child: Semantics(
-                label: '$agentState · $linkLabel',
-                child: Icon(Icons.circle, size: 11, color: linkColor),
-              ),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Tooltip(
+                  message: linkLabel,
+                  child: Semantics(
+                    label: '$agentState · $linkLabel',
+                    child: Icon(Icons.circle, size: 11, color: linkColor),
+                  ),
+                ),
+                if (recentSession != null)
+                  IconButton(
+                    onPressed: canDevelop ? resumeRecent : null,
+                    icon: const Icon(Icons.play_arrow_rounded, size: 20),
+                    tooltip: tr(
+                      context,
+                      '继续最近会话',
+                      'Resume recent session',
+                    ),
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.all(4),
+                  ),
+                if (canDevelop)
+                  PopupMenuButton<String>(
+                    padding: EdgeInsets.zero,
+                    tooltip: tr(context, '工作会话', 'Work sessions'),
+                    onSelected: (value) {
+                      if (value == 'recent') {
+                        unawaited(resumeRecent());
+                      } else {
+                        unawaited(chooseSession());
+                      }
+                    },
+                    itemBuilder: (context) => [
+                      if (recentSession != null)
+                        PopupMenuItem(
+                          value: 'recent',
+                          child: Text(
+                            tr(context, '继续最近会话', 'Resume recent session'),
+                          ),
+                        ),
+                      PopupMenuItem(
+                        value: 'choose',
+                        child: Text(
+                          tr(context, '选择其他会话', 'Choose another session'),
+                        ),
+                      ),
+                    ],
+                  ),
+              ],
             ),
           ),
         ],

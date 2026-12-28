@@ -19,15 +19,28 @@ def provider(agent):
         return None
     if runner.adapter:
         return adapter_spec(runner.adapter).project_provider
-    return {"codex-acp": "codex", "opencode": "opencode", "opencode-cli": "opencode"}.get(
-        Path(runner.argv[0]).stem.lower()
-    )
+    return {
+        "codex-acp": "codex",
+        "opencode": "opencode",
+        "opencode-cli": "opencode",
+        "claude-agent-acp": "claude",
+        "pi-acp": "pi",
+        "cursor-agent": "cursor",
+        "grok": "grok-build",
+    }.get(Path(runner.argv[0]).stem.lower())
 
 
 def native_client(kind, runner):
     # An ACP wrapper is not a general-purpose native CLI. Windows installations may
     # have both a GUI opencode.exe and an explicitly configured opencode-cli.exe.
     command = runner.command()[0]
+    if runner.adapter:
+        path = Path(command)
+        if path.is_absolute() and path.is_file():
+            return str(path)
+        resolved = shutil.which(command)
+        if resolved:
+            return resolved
     if Path(command).stem.lower() in (kind, kind + "-cli"):
         if Path(command).is_absolute() and Path(command).is_file():
             return command
@@ -71,7 +84,7 @@ def configure(node, device, enabled, workspace=None):
         if executable:
             selected[kind] = (name, executable, workspace or None)
     if not selected:
-        raise ValueError("未找到可用的 Codex 或 OpenCode。请检查 Agent 的运行器和本机客户端路径")
+        raise ValueError("未找到可用的本机 Agent 客户端。请检查 Agent 的运行器和客户端路径")
     with db:
         for row in db.execute(
             "SELECT * FROM development_sources WHERE device=?", (device,)

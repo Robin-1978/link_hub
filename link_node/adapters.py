@@ -44,16 +44,17 @@ ADAPTER_REGISTRY = {
         capabilities=ADAPTER_OPERATIONS,
     ),
     "claude": AdapterSpec(
-        "claude", "Claude Code", ("claude-agent-acp",)
+        "claude", "Claude Code", ("claude-agent-acp",), project_provider="claude"
     ),
-    "pi": AdapterSpec("pi", "Pi", ("pi-acp",)),
+    "pi": AdapterSpec("pi", "Pi", ("pi-acp",), project_provider="pi"),
     "cursor": AdapterSpec(
-        "cursor", "Cursor Agent", ("cursor-agent", "acp")
+        "cursor", "Cursor Agent", ("cursor-agent", "acp"), project_provider="cursor"
     ),
     "grok-build": AdapterSpec(
         "grok-build",
         "Grok Build",
         ("grok", "agent", "stdio"),
+        project_provider="grok-build",
     ),
 }
 

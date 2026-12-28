@@ -39,7 +39,7 @@ class CachedChat {
 /// Per-binding encrypted rows. The checkpoint is written after the rows so
 /// replaying an interrupted batch is an upsert, never a skipped delivery.
 /// Displayable native progress kept on the phone for the selected development
-/// session. Native session context remains owned by Codex or OpenCode.
+/// session. Native session context remains owned by the selected Agent client.
 class DeviceCache {
   DeviceCache(this.storage, this.id, {this.days = 30, DateTime Function()? now})
     : _now = now ?? DateTime.now;
@@ -78,9 +78,17 @@ class DeviceCache {
   Json _developmentMessage(Json item) => {
     'role': item['role'],
     'text': item['text'],
-    for (final key in const ['clientRequestId', 'origin', 'delivery'])
+    for (final key in const [
+      'clientRequestId',
+      'origin',
+      'delivery',
+      'kind',
+      'path',
+      'changeKind',
+    ])
       if (item[key] is String && (item[key] as String).isNotEmpty)
         key: item[key],
+    if (item['changes'] is List) 'changes': item['changes'],
   };
 
   List<Json> _developmentMessages(Object? value) => [
@@ -93,9 +101,12 @@ class DeviceCache {
     if (a['clientRequestId'] is String && b['clientRequestId'] is String) {
       return a['clientRequestId'] == b['clientRequestId'] &&
           a['role'] == b['role'] &&
-          a['text'] == b['text'];
+          a['text'] == b['text'] &&
+          a['kind'] == b['kind'];
     }
-    return a['role'] == b['role'] && a['text'] == b['text'];
+    return a['role'] == b['role'] &&
+        a['text'] == b['text'] &&
+        a['kind'] == b['kind'];
   }
 
   bool _staleMessage(Json old, Json incoming) {

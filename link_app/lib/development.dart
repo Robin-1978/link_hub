@@ -15,6 +15,10 @@ import 'wire.dart';
 String agentName(String name) => switch (name) {
   'codex' => 'Codex',
   'opencode' => 'OpenCode',
+  'claude' => 'Claude Code',
+  'pi' => 'Pi',
+  'cursor' => 'Cursor Agent',
+  'grok-build' => 'Grok Build',
   _ => name,
 };
 
@@ -165,7 +169,9 @@ class _DevelopmentState extends State<DevelopmentPage>
           a[i]['text'] != b[i]['text'] ||
           a[i]['clientRequestId'] != b[i]['clientRequestId'] ||
           a[i]['origin'] != b[i]['origin'] ||
-          a[i]['delivery'] != b[i]['delivery']) {
+          a[i]['delivery'] != b[i]['delivery'] ||
+          a[i]['kind'] != b[i]['kind'] ||
+          a[i]['changes'] != b[i]['changes']) {
         return false;
       }
     }
@@ -779,6 +785,184 @@ class _DevelopmentState extends State<DevelopmentPage>
     return '$head\n\n$excerpt\n\n${tr(context, '输出较长，点击展开完整结果', 'Output is long. Tap to expand the full result')}';
   }
 
+  List<Json> _fileChanges(Json entry) => [
+    for (final item in (entry['changes'] as List? ?? const []))
+      if (item is Json && item['path'] is String) item,
+  ];
+
+  Color _diffColor(BuildContext context, String line) {
+    final scheme = Theme.of(context).colorScheme;
+    if (line.startsWith('+++') || line.startsWith('---')) {
+      return scheme.onSurfaceVariant;
+    }
+    if (line.startsWith('+')) return Colors.green.shade700;
+    if (line.startsWith('-')) return Colors.red.shade700;
+    if (line.startsWith('@@')) return scheme.primary;
+    return scheme.onSurface;
+  }
+
+  Future<void> _showDiff(Json entry) async {
+    final changes = _fileChanges(entry);
+    if (changes.isEmpty) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (context) {
+        final scheme = Theme.of(context).colorScheme;
+        return FractionallySizedBox(
+          heightFactor: .88,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 24),
+            children: [
+              Text(
+                tr(context, '文件变更', 'File changes'),
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 8),
+              for (final change in changes) ...[
+                Row(
+                  children: [
+                    Icon(Icons.insert_drive_file_outlined,
+                        size: 17, color: scheme.primary),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        change['path'],
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    if (change['changeKind'] is String)
+                      BadgeText(change['changeKind'], color: scheme.primary),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: scheme.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: SelectableText.rich(
+                    TextSpan(
+                      children: [
+                        for (final line in (change['diff'] as String? ?? '')
+                            .split('\n'))
+                          TextSpan(
+                            text: '$line\n',
+                            style: TextStyle(
+                              color: _diffColor(context, line),
+                              fontFamily: 'monospace',
+                              fontSize: 12,
+                              height: 1.35,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+              ],
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _fileChangeCard(BuildContext context, Json entry) {
+    final scheme = Theme.of(context).colorScheme;
+    final changes = _fileChanges(entry);
+    if (changes.isEmpty) return const SizedBox.shrink();
+    final paths = changes.map((item) => item['path'] as String).toList();
+    return Align(
+      alignment: Alignment.center,
+      child: FractionallySizedBox(
+        widthFactor: .96,
+        child: Card(
+          color: scheme.surfaceContainerHighest,
+          margin: const EdgeInsets.only(bottom: 12),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () => _showDiff(entry),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+              child: Row(
+                children: [
+                  Icon(Icons.difference_outlined, color: scheme.primary),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          tr(context, '文件变更', 'File changes'),
+                          style: TextStyle(
+                            color: scheme.primary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        Text(
+                          paths.join(' · '),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Icon(Icons.chevron_right_rounded),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  String? get _resultSummary {
+    if (state != 'idle') return null;
+    for (final entry in entries.reversed) {
+      if (entry['role'] == 'assistant' && entry['text'] is String) {
+        final text = (entry['text'] as String).trim();
+        if (text.isNotEmpty) return text;
+      }
+    }
+    return null;
+  }
+
+  Future<void> _showResultSummary(String text) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 28),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                tr(context, '本轮结果', 'Latest result'),
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 10),
+              MarkupText(text),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<bool> _loadModels() async {
     if (loadingModels) return false;
     setState(() => loadingModels = true);
@@ -826,8 +1010,8 @@ class _DevelopmentState extends State<DevelopmentPage>
                 currentModel ??
                     tr(
                       context,
-                      '由 Codex 或 OpenCode 决定',
-                      'Chosen by Codex or OpenCode',
+                      '由原生 Agent 客户端决定',
+                      'Chosen by the native Agent client',
                     ),
               ),
               trailing: selectedModel == null
@@ -971,6 +1155,7 @@ class _DevelopmentState extends State<DevelopmentPage>
                 '$agent 尚未就绪，请先在电脑上启动并登录原生客户端。',
                 '$agent is not ready. Start and sign in to the native client on the computer first.',
               );
+    final summary = _resultSummary;
     final canStop =
         available &&
         prompt == null &&
@@ -1169,6 +1354,25 @@ class _DevelopmentState extends State<DevelopmentPage>
                         ],
                       ),
                     ),
+                  if (summary != null)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 0, 14, 6),
+                      child: Card(
+                        margin: EdgeInsets.zero,
+                        child: ListTile(
+                          dense: true,
+                          leading: const Icon(Icons.check_circle_outline_rounded, color: teal),
+                          title: const LocalizedText('本轮结果', english: 'Latest result'),
+                          subtitle: Text(
+                            summary,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          trailing: const Icon(Icons.chevron_right_rounded),
+                          onTap: () => _showResultSummary(summary),
+                        ),
+                      ),
+                    ),
                   Expanded(
                     child: entries.isEmpty
                         ? Center(
@@ -1194,6 +1398,10 @@ class _DevelopmentState extends State<DevelopmentPage>
                             itemCount: entries.length,
                             itemBuilder: (context, i) {
                               final e = entries[entries.length - 1 - i];
+                              if (e['kind'] == 'file_change' &&
+                                  _fileChanges(e).isNotEmpty) {
+                                return _fileChangeCard(context, e);
+                              }
                               final own =
                                   e['role'] == 'user' &&
                                   e['origin'] != 'native';

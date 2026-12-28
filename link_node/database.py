@@ -34,6 +34,7 @@ def open_database(path):
         CREATE TABLE IF NOT EXISTS development_sessions(
             id TEXT PRIMARY KEY, source TEXT NOT NULL, title TEXT NOT NULL,
             directory TEXT NOT NULL, native TEXT NOT NULL, touched INTEGER NOT NULL,
+            messages TEXT NOT NULL DEFAULT '[]',
             UNIQUE(source,native));
         CREATE VIEW IF NOT EXISTS development_grants AS
             SELECT a.*,s.device,s.agent,s.provider,s.executable
@@ -165,6 +166,12 @@ def open_database(path):
         if "accessed" not in {row["name"] for row in db.execute("PRAGMA table_info(attachments)")}:
             db.execute("ALTER TABLE attachments ADD COLUMN accessed INTEGER NOT NULL DEFAULT 0")
             db.execute("UPDATE attachments SET accessed=created WHERE accessed=0")
+        if "messages" not in {
+            row["name"] for row in db.execute("PRAGMA table_info(development_sessions)")
+        }:
+            db.execute(
+                "ALTER TABLE development_sessions ADD COLUMN messages TEXT NOT NULL DEFAULT '[]'"
+            )
         db.execute("CREATE INDEX IF NOT EXISTS collaboration_tasks ON tasks(collaboration,status)")
         db.execute("""CREATE INDEX IF NOT EXISTS chat_queue ON events(owner,seq)
                       WHERE chat='ready'""")

@@ -7,7 +7,7 @@
         "workspace": {"type": "boolean"},
         "id": {"$ref": "../../../common/v1/types.json#/definitions/ID"},
         "agent": {"$ref": "../../../common/v1/types.json#/definitions/Name"},
-        "provider": {"enum": ["codex", "opencode"]}
+        "provider": {"enum": ["codex", "opencode", "claude", "pi", "cursor", "grok-build"]}
       }
     },
     "Catalog": {
@@ -40,7 +40,7 @@
       "type": "object", "additionalProperties": false, "required": ["id", "provider", "title"],
       "properties": {
         "id": {"$ref": "../../../common/v1/types.json#/definitions/ID"},
-        "provider": {"enum": ["codex", "opencode"]},
+        "provider": {"enum": ["codex", "opencode", "claude", "pi", "cursor", "grok-build"]},
         "agent": {"$ref": "../../../common/v1/types.json#/definitions/Name"},
         "pending": {"$ref": "../../../common/v1/types.json#/definitions/ID"},
         "title": {"type": "string", "minLength": 1, "maxLength": 80}
@@ -69,7 +69,24 @@
         "queued": {"type": "integer", "minimum": 0},
         "messages": {"type": "array", "maxItems": 24, "items": {
           "type": "object", "additionalProperties": false, "required": ["role", "text"],
-          "properties": {"role": {"enum": ["user", "assistant", "progress", "tool"]}, "text": {"$ref": "../../../common/v1/types.json#/definitions/Text"}}
+          "properties": {
+            "role": {"enum": ["user", "assistant", "progress", "tool"]},
+            "text": {"$ref": "../../../common/v1/types.json#/definitions/Text"},
+            "origin": {"type": "string", "maxLength": 32},
+            "delivery": {"type": "string", "maxLength": 32},
+            "clientRequestId": {"$ref": "../../../common/v1/types.json#/definitions/ID"},
+            "kind": {"type": "string", "maxLength": 32},
+            "path": {"type": "string", "maxLength": 512},
+            "changeKind": {"type": "string", "maxLength": 32},
+            "changes": {"type": "array", "maxItems": 8, "items": {
+              "type": "object", "additionalProperties": false,
+              "properties": {
+                "path": {"type": "string", "maxLength": 512},
+                "changeKind": {"type": "string", "maxLength": 32},
+                "diff": {"type": "string", "maxLength": 12000}
+              }
+            }}
+          }
         }}
       }
     },

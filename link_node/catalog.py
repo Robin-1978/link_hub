@@ -133,7 +133,12 @@ class Catalog:
         key = source["id"]
         cached = self.indexes.get(key)
         if refresh or not cached or cached[0] < time.monotonic():
-            grant = dict(source, directory=str(Path.home()), native=None)
+            grant = dict(
+                source,
+                directory=str(Path.home()),
+                native=None,
+                _db=self.db,
+            )
             async with PROVIDERS[source["provider"]](grant).connect() as adapter:
                 entries = [entry async for entry in adapter.entries()]
             projects = await asyncio.to_thread(index, key, self.home, entries)
@@ -204,7 +209,9 @@ class Catalog:
                 db.execute("DELETE FROM development_sessions WHERE id=?", (oldest,))
             share = new_id()
             db.execute(
-                """INSERT INTO development_sessions VALUES(:share,:id,:title,:directory,:native,0)""",
+                """INSERT INTO development_sessions
+                   (id,source,title,directory,native,touched)
+                   VALUES(:share,:id,:title,:directory,:native,0)""",
                 dict(grant, share=share),
             )
         db.execute("UPDATE development_sessions SET touched=? WHERE id=?", (time.time_ns(), share))
@@ -247,6 +254,7 @@ class Catalog:
             directory=str(path),
             native=entry.native if entry else None,
             title=label(entry.title if entry else path.name) or "未命名会话",
+            _db=self.db,
         )
 
         def check():
@@ -284,6 +292,8 @@ class Catalog:
                         (share, key, request),
                     )
                     self.indexes.pop(key, None)
+            if create and hasattr(adapter, "persist_initial"):
+                await adapter.persist_initial(share)
             return dict(state="opened", share=share)
 
         try:
