@@ -45,7 +45,7 @@ A request is persisted by the sending Node before it travels over a direct path 
 | Component | Version | Runs on | Responsibility |
 |---|---:|---|---|
 | [link_hub](link_hub/__main__.py) | 0.4.0 | A server reachable by both sides | Credential checks, node discovery, routing and encrypted relay |
-| [link_node](link_node/__main__.py) | 0.23.1 | Each participating machine | Identity, sessions, attachments, devices, runners and A2A-aligned Work projections |
+| [link_node](link_node/__main__.py) | 0.23.2 | Each participating machine | Identity, sessions, attachments, devices, runners and A2A-aligned Work projections |
 | [link_mcp](link_mcp/__main__.py) | 0.10.0 | The IDE or ACP runner host | A unified Link tool entry point for Agents |
 | [link_app](link_app/README.md) | 0.0.63 | Android 10 and later | QR binding, bilingual workspace, development sessions and collaboration |
 
@@ -99,7 +99,7 @@ This iteration adds attachment upload progress, a conversation-only recovery rea
 
 Attachment status appears inside the current message card. Android files are stored under `Internal storage / Download / Link`. Tapping again verifies and reuses the saved file instead of transferring it again. The App checks public GitHub Releases directly and does not route update traffic through the Hub or Node.
 
-The 0.0.63 work page keeps terminal output previews to one compact line with an explicit expand action. Manual refresh reads the open conversation directly, and quiet recovery reads back off to 15 or 30 seconds because SSE is the normal update path. The model and reasoning controls remain available in the session settings menu without occupying a permanent second header row.
+The 0.0.63 work page keeps terminal output previews to one compact line with an explicit expand action. Manual refresh reads the open conversation directly, and quiet recovery reads back off to 15 or 30 seconds because SSE is the normal update path. The model and reasoning controls remain available in the session settings menu without occupying a permanent second header row. A busy Codex session uses Codex's durable `thread/queue/add` queue, so Link and the IDE share the same queued follow-up inputs. Codex's separate `Messages to be submitted after next tool call` list is a TUI-local steer buffer and is not exposed by the public app-server protocol. Link shows it after Codex admits the input to the shared transcript or queue.
 
 ## Security boundaries
 

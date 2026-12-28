@@ -94,43 +94,20 @@ class Codex:
         finally:
             self._rpc_pending.pop(ident, None)
 
-    async def queue_native(self, text):
-        """Use Codex's public queue command for an active turn.
+    async def queue_native(self, text, key):
+        """Add a follow-up to Codex's shared, durable queue.
 
-        Codex keeps queued submissions in its own queue database and advances
-        them after the current tool step. Calling the CLI here follows the
-        same path as a local Codex user, instead of maintaining a second Link
-        queue that needs a manual start action.
+        The TUI ``codex queue`` command uses this same app-server method. Keep
+        the submission on the watcher's connection so the daemon broadcasts
+        ``thread/queue/changed`` to the IDE and Link at the same time, and
+        preserve the Link request id for reconciliation after the turn starts.
         """
-        env = {
-            key: value
-            for key, value in os.environ.items()
-            if key not in ("OPENCODE_SERVER_URL", "OPENCODE_SERVER")
-        }
-        env.setdefault("CODEX_HOME", str(Path.home() / ".codex"))
-        process = await asyncio.create_subprocess_exec(
-            self.grant["executable"],
-            "queue",
-            "--thread",
-            self.ident,
-            "--message",
-            text,
-            cwd=self.grant["directory"],
-            env=env,
-            stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            **hidden_process_kwargs(),
+        await self.rpc(
+            "thread/queue/add",
+            threadId=self.ident,
+            input=[{"type": "text", "text": text}],
+            clientUserMessageId=key,
         )
-        try:
-            _, error = await asyncio.wait_for(process.communicate(), 15)
-        except asyncio.TimeoutError:
-            process.kill()
-            await process.wait()
-            raise ValueError("Codex 原生队列响应超时") from None
-        if process.returncode:
-            detail = error.decode(errors="replace").strip()
-            raise ValueError(detail[:240] or "Codex 原生队列拒绝了输入")
 
     async def _read_loop(self):
         try:
@@ -458,6 +435,13 @@ class Codex:
             turn_id = (params.get("turn") or {}).get("id") or params.get("turnId")
             if turn_id == self.live_turn:
                 self.live_turn = None
+        elif method == "thread/queue/changed":
+            # Queue changes are emitted by the shared Codex daemon when the
+            # IDE or Link adds/removes a durable follow-up. They are not turn
+            # transcript items, but they must still wake the phone so it can
+            # read the authoritative queue instead of waiting for fallback
+            # polling.
+            self.live_revision += 1
         if method == "serverRequest/resolved":
             if self.pending is not None:
                 self.pending.pop(params["requestId"], None)
@@ -538,7 +522,7 @@ class Codex:
         )
         if state in ("running", "waiting"):
             check()
-            await self.queue_native(text)
+            await self.queue_native(text, key)
             return "queued"
         info = (await self.rpc("thread/resume", threadId=self.ident, excludeTurns=True))["thread"]
         check_project(self.grant, info["cwd"])
@@ -546,7 +530,7 @@ class Codex:
             raise ValueError("unexpected session")
         check()
         if info["status"]["type"] == "active":
-            await self.queue_native(text)
+            await self.queue_native(text, key)
             return "queued"
         if model is not None:
             params["model"] = model

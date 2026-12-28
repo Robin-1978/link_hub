@@ -715,14 +715,45 @@ async def test_codex_queue_does_not_steer_and_only_returns_visible_text():
         }
 
     client.rpc = rpc_call
-    async def queue_native(text):
-        calls.append(("codex queue", text))
+    async def queue_native(text, key):
+        calls.append(("codex queue", text, key))
 
     client.queue_native = queue_native
     assert await client.read("running") == ("running", [("assistant", "1"), ("assistant", "2")])
     assert await client.send("running", "next", "id", lambda: None) == "queued"
-    assert [method for method, _ in calls] == ["thread/turns/list", "codex queue"]
-    assert calls[-1][1] == "next"
+    assert [item[0] for item in calls] == ["thread/turns/list", "codex queue"]
+    assert calls[-1][1:] == ("next", "id")
+
+
+async def test_codex_queue_change_wakes_the_native_projection():
+    client = Codex(dict(native="native"))
+    before = client.live_revision
+    client.event(
+        dict(method="thread/queue/changed", params={"threadId": "native"})
+    )
+    assert client.live_revision == before + 1
+
+
+async def test_codex_queue_native_uses_the_shared_app_server_queue():
+    client = Codex(dict(native="native"))
+    calls = []
+
+    async def rpc_call(method, **params):
+        calls.append((method, params))
+        return {"queuedSubmission": {"id": "queued-1"}}
+
+    client.rpc = rpc_call
+    await client.queue_native("继续测试", "app-request-1")
+    assert calls == [
+        (
+            "thread/queue/add",
+            {
+                "threadId": "native",
+                "input": [{"type": "text", "text": "继续测试"}],
+                "clientUserMessageId": "app-request-1",
+            },
+        )
+    ]
 
 
 async def test_codex_interrupt_starts_the_parked_queue():
