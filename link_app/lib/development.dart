@@ -1389,8 +1389,7 @@ class _DevelopmentState extends State<DevelopmentPage>
                                   !own && e['role'] != 'assistant';
                               final role = e['role'];
                               final text = e['text'] as String? ?? '';
-                              final entryId =
-                                  '$share:${e['eventId'] ?? e['id'] ?? e['clientRequestId'] ?? i}';
+                              final entryId = ttsEntryId(share, e);
                               final collapsible =
                                   role == 'tool' && toolNeedsCollapse(text);
                               final collapsed =

@@ -170,6 +170,28 @@ def test_native_user_projection_keeps_request_id_for_reconciliation():
     ]
 
 
+def test_native_assistant_projection_has_a_stable_playback_id():
+    first = codex_display(
+        {"type": "agentMessage", "id": "item-42", "text": "完成"}
+    )
+    second = codex_display(
+        {"type": "agentMessage", "id": "item-42", "text": "完成"}
+    )
+    assert first == second
+    assert first[0][0:2] == ("assistant", "完成")
+    assert first[0][2]["entryId"].startswith("codex:")
+
+
+def test_progress_keeps_the_stable_playback_id():
+    page = projects.progress(
+        "idle",
+        [("assistant", "完成", {"entryId": "codex:stable-1"})],
+    )
+    assert page["messages"] == [
+        {"role": "assistant", "text": "完成", "entryId": "codex:stable-1"}
+    ]
+
+
 def test_codex_model_projection_includes_reasoning_efforts():
     model = Codex._model_item(
         {
@@ -568,7 +590,9 @@ async def test_codex_live_events_are_readable_and_versioned():
     )
     assert client.live_revision > before
     assert client.live_active
-    assert client.live_entries() == [("assistant", "实时输出")]
+    live = client.live_entries()
+    assert live[0][0:2] == ("assistant", "实时输出")
+    assert live[0][2]["entryId"].startswith("codex:")
     client.event(
         dict(
             method="turn/completed",
@@ -717,7 +741,13 @@ async def test_codex_queue_does_not_steer_and_only_returns_visible_text():
         calls.append(("codex queue", text, key))
 
     client.queue_native = queue_native
-    assert await client.read("running") == ("running", [("assistant", "1"), ("assistant", "2")])
+    state, entries = await client.read("running")
+    assert state == "running"
+    assert [entry[0:2] for entry in entries] == [
+        ("assistant", "1"),
+        ("assistant", "2"),
+    ]
+    assert all(entry[2]["entryId"].startswith("codex:") for entry in entries)
     assert await client.send("running", "next", "id", lambda: None) == "queued"
     assert [item[0] for item in calls] == ["thread/turns/list", "codex queue"]
     assert calls[-1][1:] == ("next", "id")

@@ -8,7 +8,14 @@ from time import monotonic
 from urllib.parse import quote, urlencode
 
 from .opencode_service import OpenCodeService, OpenCodeServiceUnavailable, discover_service
-from .project_common import Entry, _queued_entries, _short, check_project, cli
+from .project_common import (
+    Entry,
+    _queued_entries,
+    _short,
+    check_project,
+    cli,
+    stable_entry_id,
+)
 from .project_requests import opencode_prompt
 
 
@@ -310,9 +317,19 @@ class OpenCode:
                         metadata["clientRequestId"] = request
                 entries.append(("user", item["text"], metadata))
             elif item["type"] == "assistant":
-                for part in item.get("content", []):
+                for part_index, part in enumerate(item.get("content", [])):
                     if part["type"] == "text":
-                        entries.append(("assistant", _short(part.get("text", ""))))
+                        entries.append(
+                            (
+                                "assistant",
+                                _short(part.get("text", "")),
+                                {
+                                    "entryId": stable_entry_id(
+                                        item, "opencode", part_index
+                                    )
+                                },
+                            )
+                        )
                     elif part["type"] == "reasoning":
                         entries.append(
                             ("progress", "思考摘要\n" + _short(part.get("text", "") or "正在分析"))

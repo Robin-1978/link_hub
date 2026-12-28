@@ -70,7 +70,15 @@ def progress(state, entries):
         if role == "user":
             part["origin"] = "native"
         if isinstance(metadata, dict):
-            for key in ("clientRequestId", "origin", "delivery", "kind", "path", "changeKind"):
+            for key in (
+                "entryId",
+                "clientRequestId",
+                "origin",
+                "delivery",
+                "kind",
+                "path",
+                "changeKind",
+            ):
                 if isinstance(metadata.get(key), str) and metadata[key]:
                     part[key] = metadata[key]
             if isinstance(metadata.get("changes"), list):

@@ -1,6 +1,7 @@
 """Shared helpers for provider-backed development sessions."""
 
 import asyncio
+import hashlib
 import json
 import os
 from dataclasses import dataclass
@@ -20,6 +21,37 @@ class Entry:
 def _short(value, limit=6000):
     text = value if isinstance(value, str) else str(value)
     return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def stable_entry_id(item, namespace, suffix=None):
+    """Return an opaque identifier that stays with one native transcript item.
+
+    Provider item ids are deliberately hashed before they cross the Node
+    boundary.  This gives the App a stable key for local UI state without
+    exposing provider internals.  The content fallback is only for older
+    providers that do not return an item id.
+    """
+    value = item if isinstance(item, dict) else {}
+    ident = next(
+        (
+            value.get(key)
+            for key in ("id", "itemId", "clientUserMessageId", "clientId")
+            if isinstance(value.get(key), (str, int)) and str(value.get(key))
+        ),
+        None,
+    )
+    if ident is None:
+        fallback = {
+            key: value.get(key)
+            for key in ("type", "text", "summaryText", "command", "query")
+            if value.get(key) is not None
+        }
+        ident = json.dumps(fallback, ensure_ascii=False, sort_keys=True, default=str)
+    source = f"{namespace}\0{ident}"
+    if suffix is not None:
+        source += f"\0{suffix}"
+    digest = hashlib.sha256(source.encode("utf-8")).hexdigest()
+    return f"{namespace}:{digest[:32]}"
 
 
 def _queued_text(item):
@@ -114,7 +146,13 @@ def codex_display(item):
             metadata["clientRequestId"] = request
         return [("user", _short(text), metadata)]
     if kind == "agentMessage":
-        return [("assistant", _short(item.get("text", "")))]
+        return [
+            (
+                "assistant",
+                _short(item.get("text", "")),
+                {"entryId": stable_entry_id(item, "codex")},
+            )
+        ]
     if kind == "reasoning":
         summary = "\n".join(item.get("summary") or [])
         if not summary:

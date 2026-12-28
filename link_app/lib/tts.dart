@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:crypto/crypto.dart';
 
 import 'localization.dart';
 import 'ui.dart';
@@ -33,6 +35,25 @@ String speechText(String markdown) {
   value = value.replaceAll(RegExp(r'^\s*\d+[.)]\s+', multiLine: true), '');
   value = value.replaceAll('|', ' ');
   return value.replaceAll(RegExp(r'\s+'), ' ').trim();
+}
+
+/// Build a playback key that is independent of the current list position.
+/// Native adapters provide `entryId`; the digest keeps older entries stable
+/// while they are being upgraded to that field.
+String ttsEntryId(String scope, Map<String, dynamic> entry) {
+  for (final key in const ['entryId', 'eventId', 'id', 'clientRequestId']) {
+    final value = entry[key];
+    if (value != null && value.toString().trim().isNotEmpty) {
+      return '$scope:${value.toString()}';
+    }
+  }
+  final role = entry['role']?.toString() ?? '';
+  final text = entry['text']?.toString() ?? '';
+  final timestamp = entry['createdAt']?.toString() ?? '';
+  final digest = sha256
+      .convert(utf8.encode('$scope\u0000$role\u0000$timestamp\u0000$text'))
+      .toString();
+  return '$scope:hash:$digest';
 }
 
 class LinkTtsController extends ChangeNotifier {

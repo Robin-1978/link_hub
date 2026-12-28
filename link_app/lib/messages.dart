@@ -342,7 +342,7 @@ class MessageBubble extends StatelessWidget {
                           children: [
                             if (type == 'result')
                               TtsButton(
-                                '${event['eventId'] ?? event['id'] ?? event['createdAt']}',
+                                ttsEntryId('messages', event),
                                 event['text'] as String,
                                 color: scheme.onSurfaceVariant,
                               ),
