@@ -334,6 +334,19 @@
     {
       "request": {
         "jsonrpc": "2.0",
+        "id": "audit1",
+        "method": "audit.list",
+        "params": {"after": 0, "limit": 50}
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": "audit1",
+        "result": {"entries": [], "nextCursor": 0, "more": false}
+      }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
         "id": "att-put",
         "method": "attachment.put",
         "params": {

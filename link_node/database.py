@@ -61,6 +61,11 @@ def open_database(path):
             id TEXT PRIMARY KEY, owner TEXT NOT NULL, request TEXT NOT NULL,
             version INTEGER DEFAULT 1, status TEXT DEFAULT 'ready',
             claim TEXT, checkpoint TEXT DEFAULT '', automatic INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS audit_events(
+            seq INTEGER PRIMARY KEY AUTOINCREMENT, created INTEGER NOT NULL,
+            actor TEXT NOT NULL, action TEXT NOT NULL, target TEXT,
+            event_id TEXT, detail TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS audit_recent ON audit_events(seq);
         -- External A2A identifiers are scoped to the local Agent and never
         -- replace Link's durable thread, event, or task identifiers.
         CREATE TABLE IF NOT EXISTS a2a_contexts(

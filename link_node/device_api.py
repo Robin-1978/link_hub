@@ -212,6 +212,11 @@ class Session:
                 raise PermissionError()
             Model.model_validate(args)
             return self.node.system_resources()
+        if method == rpc.AUDIT_LIST:
+            if not self.admin:
+                raise PermissionError()
+            query = rpc.AuditList.model_validate(args)
+            return self.node.store.audit_log(after=query.after, limit=query.limit)
         if method == rpc.THREAD_LIST:
             query = rpc.ThreadList.model_validate(args)
             return management.threads(

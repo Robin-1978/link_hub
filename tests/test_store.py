@@ -37,6 +37,15 @@ def task(db):
     ]
 
 
+def test_audit_log_has_non_content_work_records(local):
+    sent = local.send("lab/one", "lab/two", "private text", "message")
+    page = local.audit_log(limit=10)
+    entries = [item for item in page["entries"] if item["eventId"] == sent["eventId"]]
+    assert entries and entries[-1]["action"] == "event.appended"
+    assert "private text" not in json.dumps(entries)
+    assert local.audit_log(after=entries[-1]["seq"])["entries"] == []
+
+
 def test_thread_selection_retries_and_history_scope(local):
     a, b = "lab/one", "lab/two"
     first = local.send(a, b, "one", "request_task", capability="check")

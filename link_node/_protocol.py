@@ -22,6 +22,7 @@ DEVICE_BIND = 'device.bind'
 SYNC_SNAPSHOT = 'sync.snapshot'
 EVENTS_SUBSCRIBE = 'events.subscribe'
 SYSTEM_SNAPSHOT = 'system.snapshot'
+AUDIT_LIST = 'audit.list'
 DEVICE_OFFER = 'device.offer'
 DEVELOPMENT_LIST = 'development.list'
 DEVELOPMENT_FOLDERS = 'development.folders'
@@ -92,6 +93,11 @@ class DeviceBind(Model):
     code: Token
     routeToken: Token
     certificate: Annotated[str, Field(max_length=8192)]
+
+
+class AuditList(Model):
+    after: Annotated[int, Field(ge=0)] = 0
+    limit: Annotated[int, Field(ge=1, le=100)] = 50
 
 
 class DeviceOffer(Model):

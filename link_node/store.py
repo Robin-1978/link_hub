@@ -80,12 +80,84 @@ class Store:
             raise ValueError("request expired or clock out of sync")
         return agent
 
+    def audit(self, actor, action, target=None, event_id=None, detail=None):
+        """Append a bounded, non-content audit record.
+
+        Audit rows intentionally keep identifiers and state transitions only.
+        Message text, credentials and provider output never enter this table.
+        """
+        if not isinstance(actor, str) or not actor or len(actor) > 127:
+            raise ValueError("invalid audit actor")
+        if not isinstance(action, str) or not action or len(action) > 80:
+            raise ValueError("invalid audit action")
+        if target is not None and (not isinstance(target, str) or len(target) > 127):
+            raise ValueError("invalid audit target")
+        if event_id is not None and (not isinstance(event_id, str) or len(event_id) > 96):
+            raise ValueError("invalid audit event")
+        if detail is None:
+            detail = {}
+        if not isinstance(detail, dict):
+            raise ValueError("audit detail must be an object")
+        encoded = json.dumps(detail, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        if len(encoded.encode()) > 4096:
+            raise ValueError("audit detail is too large")
+        self.db.execute(
+            "INSERT INTO audit_events(created,actor,action,target,event_id,detail) VALUES(?,?,?,?,?,?)",
+            (int(time.time()), actor, action, target, event_id, encoded),
+        )
+
+    def audit_log(self, *, after=0, limit=50, actor=None):
+        """Read a bounded audit page using a monotonic cursor."""
+        if type(after) is not int or after < 0:
+            raise ValueError("invalid audit cursor")
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise ValueError("invalid audit limit")
+        if actor is not None and (not isinstance(actor, str) or len(actor) > 127):
+            raise ValueError("invalid audit actor")
+        rows = self.db.execute(
+            """SELECT seq,created,actor,action,target,event_id,detail
+               FROM audit_events
+               WHERE seq>? AND (? IS NULL OR actor=?)
+               ORDER BY seq LIMIT ?""",
+            (after, actor, actor, limit),
+        ).fetchall()
+        entries = []
+        for row in rows:
+            try:
+                detail = json.loads(row["detail"])
+            except (TypeError, ValueError):
+                detail = {}
+            entries.append(
+                {
+                    "seq": row["seq"],
+                    "created": row["created"],
+                    "actor": row["actor"],
+                    "action": row["action"],
+                    "target": row["target"],
+                    "eventId": row["event_id"],
+                    "detail": detail,
+                }
+            )
+        return {
+            "entries": entries,
+            "nextCursor": rows[-1]["seq"] if rows else after,
+            "more": len(rows) == limit,
+        }
+
     def _insert(self, owner, peer, e, state, parent=None, client_key=None):
-        return self.db.execute(
+        result = self.db.execute(
             """INSERT INTO events(owner,id,peer,thread,body,state,parent,client_key)
                VALUES (?,?,?,?,?,?,?,?)""",
             (owner, e.eventId, peer, e.threadId, e.model_dump_json(), state, parent, client_key),
         )
+        self.audit(
+            e.sender,
+            "event.appended",
+            e.to,
+            e.eventId,
+            {"kind": e.kind, "state": state, "threadId": e.threadId, "caseId": e.caseId},
+        )
+        return result
 
     def _receive(self, e: Event):
         prior = self.db.execute(
@@ -842,6 +914,13 @@ class Store:
             if not changed.rowcount:
                 raise ValueError("task is already claimed or stale")
             self._report(req, "started", "Task accepted")
+            self.audit(
+                owner,
+                "task.claimed",
+                req.sender,
+                taskId,
+                {"version": expectedVersion + 1, "takeover": takeover},
+            )
         return {
             "taskId": taskId,
             "version": expectedVersion + 1,
@@ -882,6 +961,13 @@ class Store:
                     taskId,
                 ),
             )
+            self.audit(
+                owner,
+                "task.finished",
+                req.sender,
+                taskId,
+                {"status": status, "version": row["version"] + 1},
+            )
         return {"taskId": taskId, "status": status, "version": row["version"] + 1}
 
     def cancel(self, owner, taskId, expectedVersion, *, notify_optional=False):
@@ -908,6 +994,14 @@ class Store:
                 if not notify_optional:
                     raise
             self.collaborations.clear_empty()
+            req = Event.model_validate_json(row["request"])
+            self.audit(
+                owner,
+                "task.canceled",
+                req.sender,
+                taskId,
+                {"version": row["version"] + 1},
+            )
         return {"status": "canceled", "taskId": taskId}
 
     def answer(self, owner, req, answer_id):

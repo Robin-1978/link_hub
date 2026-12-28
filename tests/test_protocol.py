@@ -255,6 +255,7 @@ async def test_device_wire_contract(site, monkeypatch):
             await client.call(channel, "sync.snapshot")
             await client.call(channel, "events.subscribe")
             await client.call(channel, "system.snapshot")
+            assert (await client.call(channel, "audit.list"))["result"]["entries"] is not None
             attachment = {
                 "id": "device-att-1",
                 "name": "hello.txt",

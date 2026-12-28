@@ -55,6 +55,17 @@
       "errors": [{"$ref": "#/components/errors/InvalidParams"}]
     },
     {
+      "name": "audit.list",
+      "summary": "读取 Node 的非内容审计记录。仅管理员可读，记录不包含消息正文、凭据或模型输出。",
+      "paramStructure": "by-name",
+      "params": [
+        {"name": "after", "required": false, "schema": {"type": "integer", "minimum": 0, "default": 0}},
+        {"name": "limit", "required": false, "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 50}}
+      ],
+      "result": {"name": "audit", "schema": {"$ref": "schemas/audit.json"}},
+      "errors": [{"$ref": "#/components/errors/InvalidParams"}]
+    },
+    {
       "name": "device.offer",
       "summary": "已绑定设备在双向 TLS 中发起 WebRTC 直连。仅接受数据通道，直连后再次校验绑定证书。",
       "paramStructure": "by-name",
