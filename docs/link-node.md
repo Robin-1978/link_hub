@@ -4,7 +4,7 @@
 
 | 已实现 | 后续设计 |
 |---|---|
-| 本机身份和联系人、MCP、ACP、后台运行器、[设备绑定与会话访问](device-protocol.md) | 运行器远程控制、多入口 YAML 配置、操作审批、完整 A2A 互通 |
+| 本机身份和联系人、MCP、ACP、后台运行器、A2A Gateway、[设备绑定与会话访问](device-protocol.md) | 运行器远程控制、多入口 YAML 配置、操作审批 |
 
 [部署边界](#部署边界) · [本地用户](#节点本地用户) · [管理接口](#本机与远程管理接口) · [多入口配置](#身份与入口绑定) · [运行器选择](#如何选择运行器) · [适配器接口](#适配器接口) · [反向委托](#一次跨网反向委托) · [故障恢复](#可靠交付与并发控制) · [验收](#开发顺序与验收)
 
@@ -64,7 +64,34 @@ flowchart TB
 | [MCP 工具](../link_node/__main__.py) | 本机 Agent 令牌或单次运行授权 | 仅允许该身份或本轮任务获准的工具 |
 | [节点间协作](../link_node/transport.py) | 固定的对端节点证书、联系人及能力列表 | 收发事件、委托任务、持久化回执 |
 
-本机 Web 保留 `GET /api/state`、`GET /api/events` 和 `POST /api/{operation}`。Hub 不转发本机端口或所有者链接。设备通过[设备协议](../protocol/device/v1/README.md)按绑定取得视图，仅管理员可以切换发件身份。跨网投递由所属节点使用[节点协议](../protocol/node/v1/README.md)完成。
+本机 Web 保留 `GET /api/state`、`GET /api/events` 和 `POST /api/{operation}`。Hub 不转发本机端口或所有者链接。设备通过[设备协议](../protocol/device/v1/README.md)按绑定取得视图，仅管理员可以切换发件身份。跨网投递由所属节点使用[节点协议](../protocol/node/v1/README.md)完成。Node 也可以按需启动 A2A Gateway，对外提供标准 Agent Card 和工作操作。
+
+### App 工作协议和 A2A
+
+App 到 Node 的连接仍使用 `link.device.v1`。该协议负责设备证书、绑定、管理员权限、订阅、缓存同步和撤销。App 提交的工作内容可以使用与 A2A 对齐的 Message、Task、Artifact 和状态事件模型，但 App 不需要直接暴露为公网 A2A Agent。
+
+```text
+App -- Link Device Protocol carrying Work events --> Node
+Node -- A2A Gateway or Link transport --> remote Node / Agent
+```
+
+这样 App、Node 和远程 Agent 可以共享同一条工作时间线，同时保留设备通道的本地权限边界。Node 仍然负责把工作交给 Codex、OpenCode、Claude Code 或其他本机运行器，远程 Agent 不能通过 A2A 改变本机执行权限。
+
+### Node A2A Gateway
+
+Node 通过 `link_node serve <目录> --a2a [端口]` 启动一个只绑定 `127.0.0.1` 的 A2A Gateway。默认端口为 `8788`，传 `0` 可使用随机端口。运行时的 `owner.key` 是 Gateway 的 Bearer 密钥，不能放入 Hub、日志或仓库。启动后，私有目录内的 `a2a.url` 只记录本机入口，不记录密钥。
+
+每个非人类 Agent 都有独立入口。
+
+```text
+GET  /a2a/<agent>/.well-known/agent-card.json
+POST /a2a/<agent>              JSON-RPC message/send、message/stream、tasks/get、tasks/cancel
+GET  /a2a/<agent>/artifacts/<id>
+```
+
+Gateway 只接受本机管理员身份发起的请求，目标 Agent、联系人、能力、时效和附件权限仍由 Node 的本地策略检查。A2A 的 `contextId`、`taskId` 和 `messageId` 分别保存到 Node 的映射表，内部 `threadId`、事件编号和原生 `sessionId` 不被外部编号替换。普通 `message/send` 也会进入统一 Work 时间线，返回可查询的 A2A Task 视图，收到 Agent 回复后变为 `completed`。
+
+Gateway 不是模型服务。它不保存模型上下文，不调用 MCP 工具，也不绕过 ACP、Codex App Server 或 OpenCode 原生服务。公网接入需要单独的 TLS 反向代理和访问策略，不能直接把 Node 端口暴露到公网。
 
 ### 私信自动回复
 
@@ -108,7 +135,8 @@ flowchart TB
 |---|---|---|
 | 正在运行的 Agent 要找人、发消息或查进度 | `link_mcp` 的 MCP 工具，或本机受控接口 | 立即返回本地请求编号。普通工具调用不承诺主动唤醒已关闭的 IDE |
 | 节点要让某个 Agent 开始工作 | 优先用 Agent Client Protocol（ACP）v1 子进程。已有非交互命令时使用结构化 CLI。无模型的程序也可接入 | 共用本机领取、调度、权限和事件处理。新建会话即可接续，原生历史恢复为可选项 |
-| 节点间互相委托，或接入已有 Agent 服务 | A2A 1.0 | 节点间传递消息、任务与证据。外部服务只使用已协商的能力，不能假定它有 Link Hub 的去重、交接或审批语义 |
+| App 提交工作给所属 Node | Link Device Protocol，工作内容采用 A2A 对齐模型 | 设备证书、绑定、缓存和 Node 管理仍由设备协议负责。App 不直接连接远程 Agent |
+| 节点间互相委托，或接入已有 Agent 服务 | Link transport 承载 A2A 业务模型 | 通过 Agent Card、Message、Task、Artifact 和状态更新互通。Link 的去重、交接、附件和审批作为本地扩展保留 |
 
 需要厂商专用事件时，可增加 SDK 适配器。直接调用云端或本地模型时，需要一个负责提示、工具循环、预算和停止条件的运行器。多种产品可以共用 ACP 客户端和进程管理器，CLI 的参数和输出解析按产品及版本分别维护。[规范和产品对照](adapter-practices.md)列出了选型理由。
 

@@ -9,7 +9,8 @@
 | 已实现 | 本机 Web 控制台、节点邀请、静态房间、单中继、节点与已绑定 App 的自动 WebRTC 直连和断线恢复 |
 | 已实现 | MCP 工具、后台运行器、ACP 会话内的受限转委托、本机任务交接 |
 | 已实现 | [Android 客户端](link_app/README.md)、 [个人设备绑定](docs/device-protocol.md)、双向 TLS、扫码绑定节点管理员、会话切换、联系人审批与状态订阅 |
-| 后续设计 | 系统推送、操作审批、多中继容灾、完整 A2A 互通 |
+| 当前实现 | A2A Gateway、统一 Work 事件映射、设备与节点可靠投递、原生 session 映射 |
+| 后续设计 | 系统推送、操作审批、多中继容灾、外部 A2A Client |
 
 以下章节同时说明已落地的机制与产品目标。可运行的命令和配置见 [README](README.md)。
 
@@ -80,6 +81,8 @@ flowchart LR
 从 Node 0.13.0 开始，MCP 的直接委托只需要目标和工作描述。目标 Node 检查本机配置的项目归属。跨项目请求进入 `approval`，此时前台不能领取，后台不能执行。所有者首次批准后释放该方向的待办。授权绑定已配对的成员、证书及运行器策略，重启后仍有效。反向授权独立。撤销会阻止后续领取，终止未完成任务并废弃旧的任务上下文。已产生的外部效果需要单独核对。
 
 所有者从绑定手机接续的是电脑上明确选定的那一条会话。手机和 Node 使用同一条设备连接。Node 根据本机分享记录选择 Codex App Server 或 OpenCode 原生接口。普通私信仍使用独立的聊天上下文。手机没有指定任意路径、原生会话编号、可执行程序或持久批准策略的接口。
+
+手机与 Node 的安全通道继续使用 `link.device.v1`。手机提交工作时，Node 使用与 A2A 对齐的 Message、Task、Artifact 和状态事件模型，再按本机权限交给 Agent。手机不是直接暴露在公网的 A2A Agent，设备绑定、证书、缓存、撤销和 Node 管理仍由设备协议负责。Node 现在提供只绑定本机回环地址的 A2A Gateway，代表本机 Agent 暴露 Agent Card、`message/send`、`message/stream`、`tasks/get`、`tasks/cancel` 和附件查询。公网接入必须由单独的 TLS 反向代理保护。
 
 ### 设备绑定与撤销
 
@@ -269,7 +272,7 @@ sequenceDiagram
 
 - **工具接入。** 本机 `link_mcp` 通过 [MCP 工具](https://modelcontextprotocol.io/specification/2026-07-28/server/tools)服务交互端。支持 [Tasks 扩展](https://tasks.extensions.modelcontextprotocol.io/specification/2026-07-28/tasks)时可返回异步句柄，否则返回本地请求编号。普通工具客户端是否能被唤醒由宿主决定。
 - **本机运行。** `link_node` 通过 [Agent Client Protocol v1](https://agentclientprotocol.com/protocol/v1/overview) 或非交互 CLI 启动运行器。SDK、模型 API 和普通程序通过同一套本机接口接入。每个绑定单独检查认证、可见材料、并发和工具权限。无需让每个程序都实现 MCP 或 A2A。
-- **跨节点协作。** 当前 [`linkhub.case.v1`](protocol/node/v1/README.md) 使用 `SendMessage` 投递事件。多方消息按收件人投递，共享 `eventId`。任务回执的 `id` 对应请求事件编号，`contextId` 对应 `threadId`。后续接入外部 [A2A 1.0](https://a2a-protocol.org/latest/specification/) 服务时，按接收者独立保存对方分配的任务和上下文编号。
+- **跨节点协作。** [`linkhub.case.v1`](protocol/node/v1/README.md) 负责节点间的认证和事件传输，业务模型使用 `Message`、`Task`、`Artifact` 和任务状态。Node A2A Gateway 对外提供标准 Agent Card 和 A2A 操作。多方消息按收件人投递，共享 `eventId`。外部服务分配的 `contextId`、`taskId` 和消息编号由接收 Node 独立保存，不能直接当作 Link 的内部编号。
 
 ### 开发优先级
 

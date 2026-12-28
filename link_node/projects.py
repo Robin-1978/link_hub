@@ -247,9 +247,13 @@ async def dispatch(node, device, query):
     try:
         client = await node.requests.ensure(grant)
         if client:
-            return await asyncio.wait_for(perform(client), 12)
+            # Native project operations are state queries or submissions, not
+            # short RPCs.  The adapter owns its connection timeout and returns
+            # a durable state.  Do not translate a long-running local Agent
+            # into an ``offline`` result at the Node boundary.
+            return await perform(client)
         async with PROVIDERS[grant["provider"]](grant).connect() as adapter:
-            return await asyncio.wait_for(perform(adapter), 12)
+            return await perform(adapter)
     except PermissionError:
         raise
     except UNAVAILABLE as error:

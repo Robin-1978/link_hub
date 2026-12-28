@@ -1,8 +1,8 @@
 # Local Agent Adapter Registry
 
 Link Node uses one provider-neutral ACP client for local Agent processes. The
-registry in `link_node/adapters.py` contains only launch metadata and a small
-amount of capability metadata. It does not contain model credentials, user
+registry in `link_node/adapters.py` contains launch metadata and declared
+lifecycle capability metadata. It does not contain model credentials, user
 permissions or provider conversation history.
 
 ## Generic and provider-specific code
@@ -78,6 +78,14 @@ model endpoint or an unavailable upstream is reported by that provider and
 does not mean the ACP bridge failed.
 
 ## Capability probing
+
+Each registry entry declares the ACP lifecycle vocabulary `probe`, `start`,
+`emit`, `stream`, `resume` and `cancel`. Codex and OpenCode additionally
+declare `inspect` because Link has native project projections for those two
+providers. The declaration describes the adapter contract, not a promise from
+a particular installed provider. A successful probe and the provider's
+runtime capabilities decide which actions Node and App enable.
+`adapter_descriptor()` exposes only this redacted metadata to Agent Cards.
 
 `probe-acp` starts only the selected process, sends `initialize`, records the
 declared protocol and authentication methods, then closes the process without a

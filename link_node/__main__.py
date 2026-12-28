@@ -18,6 +18,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from . import _protocol as rpc
+from .a2a_gateway import A2AGateway
 from . import owner_cli
 from .adapters import ADAPTER_REGISTRY, adapter_command
 from .config import Config, Hub, Runner, initialize
@@ -33,7 +34,7 @@ from .store import Store
 from .transport import link
 
 
-NODE_VERSION = "0.20.7"
+NODE_VERSION = "0.21.0"
 
 
 class Node:
@@ -315,10 +316,11 @@ class Node:
                 )
             )
 
-    async def run(self, web_port=None):
+    async def run(self, web_port=None, a2a_port=None):
         jobs = []
         try:
             (self.home / "console.url").unlink(missing_ok=True)
+            (self.home / "a2a.url").unlink(missing_ok=True)
             async with local_server(self.home, self.cfg.nodeId, self.serve_client) as server:
                 save(self.home / "owner.key", self.owner_key.encode())
                 jobs.append(asyncio.create_task(self.maintain()))
@@ -329,12 +331,15 @@ class Node:
                     from .console import Console
 
                     jobs.append(asyncio.create_task(Console(self).run(web_port)))
+                if a2a_port is not None:
+                    jobs.append(asyncio.create_task(A2AGateway(self).run(a2a_port)))
                 for name, agent in self.cfg.agents.items():
                     if agent.runner:
                         jobs.append(asyncio.create_task(worker(self, name, agent.runner)))
                 await asyncio.gather(server.serve_forever(), *jobs)
         finally:
             (self.home / "owner.key").unlink(missing_ok=True)
+            (self.home / "a2a.url").unlink(missing_ok=True)
             await self.management.pairing.close()
             jobs.extend(self.links.values())
             for job in jobs:
@@ -350,9 +355,9 @@ class Node:
             self.store.expire()
 
 
-async def serve(node, web_port=None):
+async def serve(node, web_port=None, a2a_port=None):
     loop = asyncio.get_running_loop()
-    task = asyncio.create_task(node.run(web_port))
+    task = asyncio.create_task(node.run(web_port, a2a_port))
     installed = False
     try:
         # asyncio.run handles Ctrl+C on Windows, whose loop has no signal API.
@@ -401,6 +406,14 @@ def main():
         const=8787,
         metavar="PORT",
         help="serve the local console on 127.0.0.1 (default 8787, 0 for auto)",
+    )
+    start.add_argument(
+        "--a2a",
+        type=int,
+        nargs="?",
+        const=8788,
+        metavar="PORT",
+        help="serve the authenticated A2A Gateway on 127.0.0.1 (default 8788, 0 for auto)",
     )
     commands.add_parser("console", help="show the private owner URL").add_argument(
         "home", type=Path
@@ -477,7 +490,7 @@ def main():
                 node.store.db.close()
             return
         try:
-            asyncio.run(serve(node, args.web))
+            asyncio.run(serve(node, args.web, args.a2a))
         except KeyboardInterrupt:
             pass
 

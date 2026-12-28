@@ -10,6 +10,12 @@ from dataclasses import dataclass
 import json
 
 
+ADAPTER_OPERATIONS = frozenset(
+    {"probe", "start", "emit", "inspect", "stream", "resume", "cancel"}
+)
+ACP_OPERATIONS = ADAPTER_OPERATIONS - {"inspect"}
+
+
 @dataclass(frozen=True)
 class AdapterSpec:
     """A launch recipe and metadata for one local Agent runtime."""
@@ -19,20 +25,35 @@ class AdapterSpec:
     command: tuple[str, ...]
     protocol: str = "acp"
     project_provider: str | None = None
+    capabilities: frozenset[str] = ACP_OPERATIONS
 
 
 ADAPTER_REGISTRY = {
     "codex": AdapterSpec(
-        "codex", "Codex", ("codex-acp",), project_provider="codex"
+        "codex",
+        "Codex",
+        ("codex-acp",),
+        project_provider="codex",
+        capabilities=ADAPTER_OPERATIONS,
     ),
     "opencode": AdapterSpec(
-        "opencode", "OpenCode", ("opencode", "acp"), project_provider="opencode"
+        "opencode",
+        "OpenCode",
+        ("opencode", "acp"),
+        project_provider="opencode",
+        capabilities=ADAPTER_OPERATIONS,
     ),
-    "claude": AdapterSpec("claude", "Claude Code", ("claude-agent-acp",)),
+    "claude": AdapterSpec(
+        "claude", "Claude Code", ("claude-agent-acp",)
+    ),
     "pi": AdapterSpec("pi", "Pi", ("pi-acp",)),
-    "cursor": AdapterSpec("cursor", "Cursor Agent", ("cursor-agent", "acp")),
+    "cursor": AdapterSpec(
+        "cursor", "Cursor Agent", ("cursor-agent", "acp")
+    ),
     "grok-build": AdapterSpec(
-        "grok-build", "Grok Build", ("grok", "agent", "stdio")
+        "grok-build",
+        "Grok Build",
+        ("grok", "agent", "stdio"),
     ),
 }
 
@@ -53,6 +74,31 @@ def adapter_command(adapter, executable=None):
     if executable:
         command[0] = executable
     return command
+
+
+def adapter_capabilities(adapter):
+    """Return the declared lifecycle operations for a registry entry.
+
+    The declaration is intentionally separate from runtime probing.  A
+    provider may advertise ``resume`` or ``stream`` and still fail a probe on
+    a particular installed version.  Callers must use the probe result before
+    enabling a UI action.
+    """
+
+    return frozenset(adapter_spec(adapter).capabilities)
+
+
+def adapter_descriptor(adapter):
+    """Return a redacted, serializable registry descriptor for Agent Cards."""
+
+    spec = adapter_spec(adapter)
+    return {
+        "id": spec.name,
+        "label": spec.label,
+        "protocol": spec.protocol,
+        "projectProvider": spec.project_provider,
+        "capabilities": sorted(spec.capabilities),
+    }
 
 
 async def acp(proc, cwd, prompt, servers, session=None, on_permission=None):

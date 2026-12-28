@@ -266,9 +266,12 @@ async def run_turn(node, job, runner, work, data, timeout, session=None):
         if servers:
             tasks.append(asyncio.create_task(wait_for_children()))
         try:
-            done, _ = await asyncio.wait(
-                tasks, timeout=timeout, return_when=asyncio.FIRST_COMPLETED
-            )
+            if timeout is None:
+                done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            else:
+                done, _ = await asyncio.wait(
+                    tasks, timeout=timeout, return_when=asyncio.FIRST_COMPLETED
+                )
             if len(tasks) > 1 and tasks[1] in done:
                 tasks[1].result()
                 return None
@@ -367,7 +370,12 @@ async def worker(node, name, runner):
             else:
                 session = NativeSession(node, req)
                 work = session.work
-            timeout = min(runner.timeout, req["expiresAt"] - time.time())
+            # A provider turn is not a request/response RPC.  It may spend a
+            # long time compiling, searching, or waiting on a native tool.
+            # The Node task deadline is the only execution boundary.  The
+            # old per-runner default made a healthy Agent look offline after
+            # 120 seconds and caused callers to submit duplicates.
+            timeout = max(1, req["expiresAt"] - time.time())
             outcome = await run_turn(node, job, runner, work, data, timeout, session)
             if outcome is None and node.store.task(owner, task_id)["version"] != job["version"]:
                 if session and node.store.task(owner, task_id)["status"] in {

@@ -10,6 +10,7 @@ from .collaboration import Collaborations
 from .config import Config
 from .database import open_database
 from .attachment_store import AttachmentStore
+from .a2a import work_projection
 from .events import Event, new_id
 from .sessions import prune_sessions
 
@@ -477,6 +478,66 @@ class Store:
             "nextBefore": rows[limit - 1]["last"] if len(rows) > limit else None,
         }
 
+    def a2a_context(self, agent, external_id, thread=None):
+        """Resolve an external A2A context to one durable Link thread."""
+        if not isinstance(agent, str) or not isinstance(external_id, str) or not external_id:
+            raise ValueError("invalid A2A context")
+        now = int(time.time())
+        row = self.db.execute(
+            "SELECT thread FROM a2a_contexts WHERE agent=? AND external_id=?",
+            (agent, external_id),
+        ).fetchone()
+        if row:
+            with self.db:
+                self.db.execute(
+                    "UPDATE a2a_contexts SET updated=? WHERE agent=? AND external_id=?",
+                    (now, agent, external_id),
+                )
+            return row["thread"]
+        thread = thread or new_id()
+        with self.db:
+            self.db.execute(
+                "INSERT INTO a2a_contexts(agent,external_id,thread,created,updated) VALUES(?,?,?,?,?)",
+                (agent, external_id, thread, now, now),
+            )
+        return thread
+
+    def a2a_bind_task(self, agent, external_id, internal_id, context, kind="task"):
+        """Persist the A2A task to Link task mapping idempotently."""
+        if not all(isinstance(value, str) and value for value in (agent, external_id, internal_id, context, kind)):
+            raise ValueError("invalid A2A task mapping")
+        now = int(time.time())
+        with self.db:
+            prior = self.db.execute(
+                "SELECT internal_id,context,kind FROM a2a_tasks WHERE agent=? AND external_id=?",
+                (agent, external_id),
+            ).fetchone()
+            if prior:
+                if (
+                    prior["internal_id"] != internal_id
+                    or prior["context"] != context
+                    or prior["kind"] != kind
+                ):
+                    raise ValueError("conflicting A2A task id")
+                self.db.execute(
+                    "UPDATE a2a_tasks SET updated=? WHERE agent=? AND external_id=?",
+                    (now, agent, external_id),
+                )
+                return
+            self.db.execute(
+                "INSERT INTO a2a_tasks(agent,external_id,internal_id,context,kind,created,updated) VALUES(?,?,?,?,?,?,?)",
+                (agent, external_id, internal_id, context, kind, now, now),
+            )
+
+    def a2a_task(self, agent, external_id):
+        row = self.db.execute(
+            "SELECT * FROM a2a_tasks WHERE agent=? AND external_id=?",
+            (agent, external_id),
+        ).fetchone()
+        if not row:
+            raise ValueError("unknown A2A task")
+        return row
+
     def clear_thread(self, owner, peer, thread_id):
         """Delete one Link thread for a local identity.
 
@@ -646,6 +707,9 @@ class Store:
                     "status": row["status"],
                     "checkpoint": row["checkpoint"],
                 }
+                item["work"] = work_projection(e, row["state"], row["status"])
+            else:
+                item["work"] = work_projection(e, row["state"])
             if sync:
                 item = {"seq": cursor, "changedAt": row["changed"], "event": item}
             items.append(item)

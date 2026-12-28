@@ -6,7 +6,7 @@
   "propertyNames": {
     "anyOf": [
       {"$ref": "../../../common/v1/event.json#/definitions/FieldName"},
-      {"enum": ["sender", "delivery", "task"]}
+      {"enum": ["sender", "delivery", "task", "work"]}
     ]
   },
   "required": ["sender", "delivery"],
@@ -25,6 +25,19 @@
         "version": {"type": "integer", "minimum": 1},
         "status": {"$ref": "../../../common/v1/types.json#/definitions/TaskStatus"},
         "checkpoint": {"type": "string"}
+      }
+    },
+    "work": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type", "state", "threadId", "taskId"],
+      "properties": {
+        "id": {"$ref": "../../../common/v1/types.json#/definitions/ID"},
+        "type": {"type": "string", "enum": ["message", "input_required", "artifact", "task", "progress", "result", "error", "cancelled"]},
+        "state": {"type": "string", "enum": ["queued", "received", "running", "waiting_input", "waiting_approval", "completed", "failed", "cancelled", "unknown", "approval", "ready", "waiting", "waiting_children", "expired"]},
+        "threadId": {"$ref": "../../../common/v1/types.json#/definitions/ID"},
+        "taskId": {"anyOf": [{"$ref": "../../../common/v1/types.json#/definitions/ID"}, {"type": "null"}]},
+        "metadata": {"anyOf": [{"type": "object"}, {"type": "null"}]}
       }
     }
   },
