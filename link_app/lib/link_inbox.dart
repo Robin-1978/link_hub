@@ -6,6 +6,7 @@ import 'inbox.dart';
 import 'localization.dart';
 import 'session.dart';
 import 'ui.dart';
+import 'work.dart';
 
 class LinkInboxCard extends StatelessWidget {
   const LinkInboxCard(this.sessions, this.inbox, {super.key});
@@ -139,15 +140,11 @@ class ActivityCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bad = [
-      'rejected',
-      'expired',
-      'unknown',
-      'revoked',
-    ].contains(event['delivery']);
-    final label = bad
-        ? deliveryLabel(context, event['delivery'])
-        : kindLabel(context, event['kind']);
+    final bad = workFailed(event);
+    final waiting = workWaiting(event);
+    final label = bad || waiting
+        ? workStateLabel(context, workStateOf(event))
+        : workTypeLabel(context, workTypeOf(event));
     final attachments =
         (event['attachments'] as List?)?.cast<Json>() ?? const [];
     return Card(
@@ -155,10 +152,7 @@ class ActivityCard extends StatelessWidget {
         contentPadding: const EdgeInsets.symmetric(vertical: 6, horizontal: 16),
         title: Row(
           children: [
-            BadgeText(
-              label,
-              color: bad || event['kind'] == 'blocked' ? amber : teal,
-            ),
+            BadgeText(label, color: bad || waiting ? amber : teal),
             const SizedBox(width: 8),
             Expanded(
               child: Text(

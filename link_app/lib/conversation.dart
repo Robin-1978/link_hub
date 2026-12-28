@@ -11,6 +11,7 @@ import 'session.dart';
 import 'threads.dart';
 import 'ui.dart';
 import 'wire.dart';
+import 'work.dart';
 
 export 'messages.dart' show CasePage;
 
@@ -22,7 +23,8 @@ void openConversation(
   String? initialThread,
 }) {
   final pending = session.outstanding(peer)?['threadId'];
-  if (pending != null && pending != (initialThread ?? focus?['threadId'])) {
+  final focusThread = focus == null ? null : workOf(focus)['threadId'];
+  if (pending != null && pending != (initialThread ?? focusThread)) {
     notice(
       context,
       tr(
@@ -91,9 +93,11 @@ class _ConversationState extends State<Conversation> {
     if (threaded) {
       threadId =
           widget.initialThread ??
-          event?['threadId'] ??
+          (event == null ? null : workOf(event)['threadId']) ??
           node.draftThreads(peer).lastOrNull ??
-          node.history[peer]?.events.lastOrNull?['threadId'] ??
+          (node.history[peer]?.events.lastOrNull == null
+              ? null
+              : workOf(node.history[peer]!.events.last)['threadId']) ??
           newThreadId();
       thread = cachedHistory();
     }
@@ -101,7 +105,10 @@ class _ConversationState extends State<Conversation> {
     refreshTimer = Timer.periodic(const Duration(seconds: 8), (_) {
       if (mounted && node.online) unawaited(node.refresh());
     });
-    if (event?['kind'] == 'question' && node.canDraft && message.text.isEmpty) {
+    if (event != null &&
+        workTypeOf(event) == 'input_required' &&
+        node.canDraft &&
+        message.text.isEmpty) {
       reply = event;
     }
     node.addListener(changed);
@@ -111,7 +118,10 @@ class _ConversationState extends State<Conversation> {
   History cachedHistory() {
     final current = node.history[peer];
     return History(
-      current?.events.where((e) => e['threadId'] == threadId).toList() ?? [],
+      current?.events
+              .where((e) => workOf(e)['threadId'] == threadId)
+              .toList() ??
+          [],
       current?.before,
     );
   }
@@ -169,7 +179,10 @@ class _ConversationState extends State<Conversation> {
       return;
     }
     threadId ??=
-        node.history[peer]?.events.lastOrNull?['threadId'] ?? newThreadId();
+        (node.history[peer]?.events.lastOrNull == null
+            ? null
+            : workOf(node.history[peer]!.events.last)['threadId']) ??
+        newThreadId();
     if (signaled) {
       unawaited(loadThread(fresh: true));
     } else {
@@ -285,9 +298,10 @@ class _ConversationState extends State<Conversation> {
   }
 
   void answer(Json event) {
-    if (threaded && event['threadId'] != threadId) {
+    final eventThread = workOf(event)['threadId'];
+    if (threaded && eventThread != threadId) {
       saveDraft();
-      threadId = event['threadId'];
+      threadId = eventThread;
       thread = cachedHistory();
       restoreDraft();
       unawaited(loadThread());
@@ -898,14 +912,14 @@ class _ConversationState extends State<Conversation> {
                                       enabled &&
                                           event['sender'] != identity &&
                                           !sending &&
-                                          (event['kind'] != 'message' ||
-                                              event['caseId'] != null ||
+                                          (workTypeOf(event) != 'message' ||
+                                              workTaskId(event) != null ||
                                               peer.startsWith('#'))
                                       ? () => answer(event)
                                       : null,
-                                  onCase: event['caseId'] == null
+                                  onCase: workTaskId(event) == null
                                       ? null
-                                      : () => showCase(event['caseId']),
+                                      : () => showCase(workTaskId(event)!),
                                   onAttachment: downloadAttachment,
                                   onPreviewAttachment: previewAttachment,
                                   downloadingAttachments:

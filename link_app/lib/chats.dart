@@ -7,6 +7,7 @@ import 'localization.dart';
 import 'session.dart';
 import 'threads.dart';
 import 'ui.dart';
+import 'work.dart';
 
 String _path(BuildContext context, NodeSession s, String peer) {
   if (!s.online) return tr(context, '离线', 'Offline');
@@ -323,7 +324,10 @@ class _PeerTile extends StatelessWidget {
     final threaded = s.supportsThreads && !peer.startsWith('#');
     final topics = threaded ? cachedTopics(s, peer) : const <String, Topic>{};
     final String? id = threaded
-        ? (s.draftThreads(peer).lastOrNull ?? messages.lastOrNull?['threadId'])
+        ? (s.draftThreads(peer).lastOrNull ??
+              (messages.lastOrNull == null
+                  ? null
+                  : workOf(messages.last)['threadId']))
         : null;
     final draft = s.draft(peer, id);
     final topic = topics[id];
@@ -332,7 +336,7 @@ class _PeerTile extends StatelessWidget {
         .where(
           (e) =>
               e['sender'] != s.address &&
-              e['kind'] != 'started' &&
+              workTypeOf(e) != 'progress' &&
               !s.seen(peer, e),
         )
         .length;

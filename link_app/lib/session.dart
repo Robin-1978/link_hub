@@ -13,6 +13,7 @@ import 'channel.dart';
 import 'direct.dart';
 import 'identity.dart';
 import 'wire.dart';
+import 'work.dart';
 
 typedef ChatDraft = ({String text, String? capability, Json? reply});
 
@@ -722,7 +723,7 @@ class NodeSession extends ChangeNotifier {
         cache != null) {
       final page = history[peer];
       final matched =
-          page?.events.where((e) => e['threadId'] == id).toList() ?? [];
+          page?.events.where((e) => workOf(e)['threadId'] == id).toList() ?? [];
       if (matched.isNotEmpty) return History(matched, page?.before);
     }
     return History.read(
@@ -943,8 +944,8 @@ class NodeSession extends ChangeNotifier {
       if (reply == null) 'threadId': ?threadId,
       if (reply != null) ...{
         'replyTo': reply['eventId'],
-        'threadId': reply['threadId'],
-        if (reply['caseId'] != null) 'caseId': reply['caseId'],
+        'threadId': workOf(reply)['threadId'],
+        if (workTaskId(reply) case final taskId) 'caseId': taskId,
       },
     };
     await _submit(peer, params);

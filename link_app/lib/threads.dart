@@ -6,13 +6,14 @@ import 'identity.dart';
 import 'localization.dart';
 import 'session.dart';
 import 'ui.dart';
+import 'work.dart';
 
 String newThreadId() => 't-${randomToken()}';
 
 String compactLine(String text) => text.replaceAll(RegExp(r'\s+'), ' ').trim();
 
 String threadTitle(List<Json> events) {
-  final opening = events.where((e) => e['kind'] != 'started').firstOrNull;
+  final opening = events.where((e) => workTypeOf(e) != 'progress').firstOrNull;
   return opening == null ? '新会话' : compactLine(opening['text']);
 }
 
@@ -30,11 +31,11 @@ class Topic {
 Map<String, Topic> cachedTopics(NodeSession node, String peer) {
   final topics = <String, Topic>{};
   for (final event in node.history[peer]?.events ?? const <Json>[]) {
-    final id = event['threadId'] as String;
+    final id = workOf(event)['threadId'] as String;
     final topic = topics.putIfAbsent(id, () => Topic(id));
     topic.events.add(event);
     if (event['sender'] != node.address &&
-        event['kind'] != 'started' &&
+        workTypeOf(event) != 'progress' &&
         !node.seen(peer, event)) {
       topic.unread++;
     }

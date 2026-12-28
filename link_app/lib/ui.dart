@@ -172,6 +172,39 @@ String deliveryLabel(BuildContext context, Object? value) {
   return tr(context, deliveries[key] ?? '待核对', english[key] ?? 'Needs review');
 }
 
+String workTypeLabel(BuildContext context, Object? value) {
+  final key = value is String ? value : '';
+  const labels = {
+    'message': ('消息', 'Message'),
+    'input_required': ('需要输入', 'Input needed'),
+    'artifact': ('附件', 'Artifact'),
+    'task': ('任务', 'Task'),
+    'progress': ('进度', 'Progress'),
+    'result': ('结果', 'Result'),
+    'error': ('异常', 'Error'),
+    'cancelled': ('已取消', 'Canceled'),
+  };
+  final pair = labels[key];
+  return tr(context, pair?.$1 ?? key, pair?.$2 ?? key);
+}
+
+String workStateLabel(BuildContext context, Object? value) {
+  final key = value is String ? value : '';
+  const labels = {
+    'queued': ('排队中', 'Queued'),
+    'received': ('已收到', 'Received'),
+    'running': ('进行中', 'Running'),
+    'waiting_input': ('等待输入', 'Waiting for input'),
+    'waiting_approval': ('等待确认', 'Waiting for approval'),
+    'completed': ('已完成', 'Completed'),
+    'failed': ('失败', 'Failed'),
+    'cancelled': ('已取消', 'Canceled'),
+    'unknown': ('待核对', 'Needs review'),
+  };
+  final pair = labels[key];
+  return tr(context, pair?.$1 ?? key, pair?.$2 ?? key);
+}
+
 String pathLabel(BuildContext context, Object? value) {
   final key = value is String ? value : '';
   const english = {

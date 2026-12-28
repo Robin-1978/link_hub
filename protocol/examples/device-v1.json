@@ -547,7 +547,14 @@
               "text": "请核对当前构建版本",
               "createdAt": 1800000000,
               "sender": "east/robin",
-              "delivery": "delivered"
+              "delivery": "delivered",
+              "work": {
+                "id": "m-1",
+                "type": "message",
+                "state": "received",
+                "threadId": "thread-1",
+                "taskId": null
+              }
             },
             {
               "eventId": "t-2",
@@ -560,7 +567,14 @@
               "createdAt": 1800000010,
               "expiresAt": 1800003610,
               "sender": "east/robin",
-              "delivery": "delivered"
+              "delivery": "delivered",
+              "work": {
+                "id": "t-2",
+                "type": "task",
+                "state": "queued",
+                "threadId": "thread-2",
+                "taskId": "case-42"
+              }
             }
           ],
           "nextBefore": 1
@@ -593,7 +607,14 @@
               "createdAt": 1800000010,
               "expiresAt": 1800003610,
               "sender": "east/robin",
-              "delivery": "delivered"
+              "delivery": "delivered",
+              "work": {
+                "id": "t-2",
+                "type": "task",
+                "state": "queued",
+                "threadId": "thread-2",
+                "taskId": "case-42"
+              }
             }
           ],
           "nextCursor": 2

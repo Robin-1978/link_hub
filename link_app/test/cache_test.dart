@@ -255,32 +255,48 @@ void main() {
         'replyTo': 'q2',
         'sender': s.address,
         'kind': 'message',
+        'work': {
+          'id': 'r2',
+          'type': 'message',
+          'state': 'received',
+          'threadId': 'th1',
+          'taskId': null,
+        },
       },
       {
         ...known,
         'eventId': 't1',
         'kind': 'request_task',
-        'task': {'status': 'completed'},
+        'work': {
+          'id': 't1',
+          'type': 'task',
+          'state': 'completed',
+          'threadId': 'th1',
+          'taskId': 'case1',
+        },
       },
     ], null);
     expect(Inbox([s]).pending, 0);
     expect(Inbox([s]).unread, isEmpty);
   });
 
-  test('read activity remains available as a recent conversation entry', () async {
-    final s = session(SyncNode(), cache());
-    await s.start();
-    final first = Inbox([s]);
-    expect(first.attention, hasLength(1));
-    expect(first.newCount, 1);
-    first.markAll();
-    final afterRead = Inbox([s]);
-    expect(afterRead.attention, isEmpty);
-    expect(afterRead.unread, isEmpty);
-    expect(afterRead.newCount, 0);
-    expect(afterRead.recent, hasLength(1));
-    expect(afterRead.recent.single.$3['eventId'], 'q1');
-  });
+  test(
+    'read activity remains available as a recent conversation entry',
+    () async {
+      final s = session(SyncNode(), cache());
+      await s.start();
+      final first = Inbox([s]);
+      expect(first.attention, hasLength(1));
+      expect(first.newCount, 1);
+      first.markAll();
+      final afterRead = Inbox([s]);
+      expect(afterRead.attention, isEmpty);
+      expect(afterRead.unread, isEmpty);
+      expect(afterRead.newCount, 0);
+      expect(afterRead.recent, hasLength(1));
+      expect(afterRead.recent.single.$3['eventId'], 'q1');
+    },
+  );
 
   test(
     'the inbox shows at most one preview per topic, including alerts',
@@ -290,13 +306,42 @@ void main() {
       final question = s.history[peer]!.events.single;
       s.history[peer] = History([
         question,
-        {...question, 'eventId': 'newer', 'kind': 'blocked'},
-        {...question, 'eventId': 'last', 'kind': 'message'},
+        {
+          ...question,
+          'eventId': 'newer',
+          'kind': 'blocked',
+          'work': {
+            'id': 'newer',
+            'type': 'error',
+            'state': 'waiting_input',
+            'threadId': 'th1',
+            'taskId': 'case1',
+          },
+        },
+        {
+          ...question,
+          'eventId': 'last',
+          'kind': 'message',
+          'work': {
+            'id': 'last',
+            'type': 'message',
+            'state': 'received',
+            'threadId': 'th1',
+            'taskId': null,
+          },
+        },
         {
           ...question,
           'eventId': 'other',
           'threadId': 'other',
           'kind': 'message',
+          'work': {
+            'id': 'other',
+            'type': 'message',
+            'state': 'received',
+            'threadId': 'other',
+            'taskId': null,
+          },
         },
       ], null);
       final inbox = Inbox([s]);

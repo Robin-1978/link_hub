@@ -53,26 +53,23 @@ MCP 继续负责工具与数据访问。参考 [MCP 架构](https://modelcontext
 
 App 不再把聊天、任务、问题、证据和附件做成互相割裂的产品入口。Node 内部使用一个统一的 `Work` 工作对象和事件时间线。
 
-### 工作事件
+### 工作类型
+
+App 和 Node 只使用 `work.type` 作为工作类型。原始 `kind` 只属于事件传输层，不参与界面和收件箱判断。
 
 - `message`
-- `question`
-- `progress`
-- `evidence`
-- `artifact`
-- `approval_required`
 - `input_required`
+- `artifact`
+- `task`
+- `progress`
 - `result`
 - `error`
 - `cancelled`
 
 ### 工作状态
 
-- `draft`
 - `queued`
-- `sent`
 - `received`
-- `accepted`
 - `running`
 - `waiting_input`
 - `waiting_approval`
@@ -92,7 +89,7 @@ App 不再把聊天、任务、问题、证据和附件做成互相割裂的产�
 | 追问 | Message |
 | 取消操作 | Cancel Task |
 
-App 展示一条连续时间线。协议层仍区分 Message 和 Task，因为它们的生命周期不同。
+App 展示一条连续时间线。协议层保留 Message、Task 和 Artifact 的语义，但界面只消费统一的 `work` 投影。原始 `task.status` 只在 Node 的任务存储和管理接口中使用。
 
 ## 三、会话和上下文
 

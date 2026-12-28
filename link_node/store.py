@@ -760,8 +760,15 @@ class Store:
         events = []
         for row in rows:
             cursor = row["seq"]
-            event = Event.model_validate_json(row["body"]).model_dump(exclude_none=True)
-            events.append(event | {"delivery": row["state"]})
+            parsed = Event.model_validate_json(row["body"])
+            event = parsed.model_dump(exclude_none=True)
+            events.append(
+                event
+                | {
+                    "delivery": row["state"],
+                    "work": work_projection(parsed, row["state"]),
+                }
+            )
         return {"events": events, "nextCursor": cursor}
 
     def sent_count(self, owner, parent):
@@ -968,10 +975,15 @@ class Store:
                ORDER BY seq LIMIT 10""",
             (req["to"], req["sender"], req["threadId"], cursor, req["caseId"]),
         ).fetchall()
+        events = []
+        for row in rows:
+            parsed = Event.model_validate_json(row["body"])
+            events.append(
+                parsed.model_dump(exclude_none=True)
+                | {"delivery": "received", "work": work_projection(parsed, "received")}
+            )
         return {
-            "events": [
-                Event.model_validate_json(r["body"]).model_dump(exclude_none=True) for r in rows
-            ],
+            "events": events,
             "nextCursor": rows[-1]["seq"] if rows else cursor,
         }
 

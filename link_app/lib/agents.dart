@@ -295,7 +295,7 @@ class _AgentCardState extends State<_AgentCard> {
             ),
             onTap: canDevelop ? develop : null,
             trailing: Tooltip(
-              message: '$agentState · $linkLabel',
+              message: linkLabel,
               child: Semantics(
                 label: '$agentState · $linkLabel',
                 child: Icon(Icons.circle, size: 11, color: linkColor),

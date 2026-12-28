@@ -54,11 +54,6 @@ WORK_STATES = {
     "failed",
     "cancelled",
     "unknown",
-    "approval",
-    "ready",
-    "waiting",
-    "waiting_children",
-    "expired",
 }
 
 # Link keeps a few operational states that are more specific than the public
@@ -192,11 +187,6 @@ class Work(Model):
         "failed",
         "cancelled",
         "unknown",
-        "approval",
-        "ready",
-        "waiting",
-        "waiting_children",
-        "expired",
     ]
     threadId: str = Field(min_length=1, max_length=96)
     taskId: str | None = None

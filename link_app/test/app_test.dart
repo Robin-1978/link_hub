@@ -31,6 +31,13 @@ final question = <String, dynamic>{
   'eventId': 'q1',
   'threadId': 'th1',
   'caseId': 'case1',
+  'work': {
+    'id': 'q1',
+    'type': 'input_required',
+    'state': 'waiting_input',
+    'threadId': 'th1',
+    'taskId': 'case1',
+  },
   'createdAt': 1700000000,
 };
 Json ticket() {
@@ -1256,9 +1263,19 @@ void main() {
           'threadId': 'previous',
           'text': '之前的消息',
           'eventId': 'other',
+          'work': {
+            ...question['work'] as Json,
+            'id': 'other',
+            'threadId': 'previous',
+          },
           '_seq': 7,
         },
-        {...question, 'text': '最新讨论', '_seq': 9},
+        {
+          ...question,
+          'text': '最新讨论',
+          'work': {...question['work'] as Json, 'id': 'q1'},
+          '_seq': 9,
+        },
       ], null);
       expect(cachedTopics(session, peer).keys, ['previous', 'th1']);
       await tester.pumpWidget(
@@ -1405,7 +1422,18 @@ void main() {
           home: Conversation(
             session: session,
             peer: peer,
-            focus: {...question, 'kind': 'result', 'eventId': 'result-id'},
+            focus: {
+              ...question,
+              'kind': 'result',
+              'eventId': 'result-id',
+              'work': {
+                'id': 'result-id',
+                'type': 'result',
+                'state': 'completed',
+                'threadId': 'th1',
+                'taskId': null,
+              },
+            },
           ),
         ),
       );

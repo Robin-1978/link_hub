@@ -7,6 +7,7 @@ import 'localization.dart';
 import 'markup.dart';
 import 'session.dart';
 import 'ui.dart';
+import 'work.dart';
 
 class MessageBubble extends StatelessWidget {
   const MessageBubble(
@@ -48,26 +49,22 @@ class MessageBubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final kind = event['kind'];
-    final task = event['task'] as Json?;
+    final work = workOf(event);
+    final type = work['type'] as String;
+    final state = work['state'] as String;
     final attachments =
         (event['attachments'] as List?)?.cast<Json>() ?? const [];
-    final failed = [
-      'rejected',
-      'expired',
-      'revoked',
-      'unknown',
-    ].contains(event['delivery']);
+    final failed = workFailed(event);
     final plain =
-        kind == 'message' && event['room'] == null && event['caseId'] == null;
+        type == 'message' && event['room'] == null && workTaskId(event) == null;
     final receipt = own && (latest || event['delivery'] != 'delivered');
     final hasActions =
         onCase != null ||
         onReply != null ||
-        task != null ||
+        type == 'task' ||
         attachments.isNotEmpty;
     final position = own ? Alignment.centerRight : Alignment.centerLeft;
-    if (kind == 'started' && onCase != null) {
+    if (type == 'progress' && state == 'running' && onCase != null) {
       return Center(
         child: TextButton.icon(
           icon: const Icon(Icons.play_circle_outline_rounded, size: 16),
@@ -131,7 +128,7 @@ class MessageBubble extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    if (kind != 'message' || event['room'] != null || !own)
+                    if (type != 'message' || event['room'] != null || !own)
                       Text(
                         peerLabel(event['sender']),
                         style: const TextStyle(
@@ -140,18 +137,18 @@ class MessageBubble extends StatelessWidget {
                           fontWeight: FontWeight.w600,
                         ),
                       ),
-                    if (kind != 'message')
+                    if (type != 'message')
                       Padding(
                         padding: const EdgeInsets.only(top: 6),
                         child: BadgeText(
-                          kindLabel(context, kind),
-                          color: kind == 'blocked' ? amber : teal,
+                          workTypeLabel(context, type),
+                          color: failed || workWaiting(event) ? amber : teal,
                         ),
                       ),
-                    if (kind != 'message') const SizedBox(height: 6),
+                    if (type != 'message') const SizedBox(height: 6),
                     MarkupText(
                       event['text'] as String? ?? '',
-                      dense: kind != 'message',
+                      dense: type != 'message',
                     ),
                     for (final attachment in attachments)
                       Padding(
@@ -314,9 +311,9 @@ class MessageBubble extends StatelessWidget {
                           },
                         ),
                       ),
-                    if (task != null)
+                    if (type == 'task' || workTaskId(event) != null)
                       Text(
-                        localizedTaskStatus(context, task['status']),
+                        workStateLabel(context, state),
                         style: TextStyle(color: scheme.onSurfaceVariant),
                       ),
                     if (hasActions || receipt || (!plain && own))
@@ -353,24 +350,29 @@ class MessageBubble extends StatelessWidget {
                                 english: 'Reply',
                               ),
                             ),
-                          if (!own && onTask != null && task != null) ...[
-                            if (task['status'] == 'ready')
+                          if (!own && onTask != null && type == 'task') ...[
+                            if (state == 'queued')
                               TextButton(
-                                onPressed: () => onTask!(task, true),
+                                onPressed: () => onTask!({
+                                  'taskId': workTaskId(event),
+                                  'status': state,
+                                }, true),
                                 child: const LocalizedText(
                                   '提交结果',
                                   english: 'Submit result',
                                 ),
                               ),
                             if ([
-                              'ready',
+                              'queued',
                               'running',
-                              'waiting',
-                              'waiting_children',
-                              'blocked',
-                            ].contains(task['status']))
+                              'waiting_input',
+                              'waiting_approval',
+                            ].contains(state))
                               TextButton(
-                                onPressed: () => onTask!(task, false),
+                                onPressed: () => onTask!({
+                                  'taskId': workTaskId(event),
+                                  'status': state,
+                                }, false),
                                 child: const LocalizedText(
                                   '取消任务',
                                   english: 'Cancel task',

@@ -1,6 +1,6 @@
-import 'cache.dart';
 import 'identity.dart';
 import 'session.dart';
+import 'work.dart';
 
 typedef Activity = (NodeSession, String, Json);
 
@@ -23,34 +23,30 @@ class Inbox {
         final resolved = {
           for (final e in events)
             if (e['replyTo'] != null &&
-                !failedDeliveries.contains(e['delivery']) &&
+                !workFailed(e) &&
                 (e['sender'] == s.address ||
-                    const ['result', 'canceled'].contains(e['kind'])))
+                    const ['result', 'cancelled'].contains(workTypeOf(e))))
               e['replyTo'],
         };
         final latest = <String, Activity>{};
         final important = <String, Activity>{};
         for (final e in events) {
-          final failed = failedDeliveries.contains(e['delivery']);
+          final type = workTypeOf(e);
+          final failed = workFailed(e);
+          final work = workOf(e);
           if (!failed &&
               (e['sender'] == s.address ||
-                  const ['started', 'canceled'].contains(e['kind']) ||
+                  const ['progress', 'cancelled'].contains(type) ||
                   resolved.contains(e['eventId']))) {
             continue;
           }
-          if (e['kind'] == 'request_task' &&
-              !failed &&
-              const [
-                'completed',
-                'canceled',
-                'expired',
-              ].contains(e['task']?['status'])) {
+          if (type == 'task' && !failed && workTerminal(e)) {
             continue;
           }
           final item = (s, entry.key, e);
           final String id = entry.key.startsWith('#') || !s.supportsThreads
               ? entry.key
-              : e['threadId'];
+              : work['threadId'];
           final recentKey = '${s.address}|${entry.key}|$id';
           final previous = recentByThread[recentKey];
           if (previous == null ||
@@ -59,7 +55,9 @@ class Inbox {
           }
           if (s.seen(entry.key, e)) continue;
           newCount++;
-          if (failed || e['kind'] == 'question' || e['kind'] == 'blocked') {
+          if (failed ||
+              workWaiting(e) ||
+              const {'error', 'input_required'}.contains(type)) {
             important[id] = item;
           } else {
             latest[id] = item;
