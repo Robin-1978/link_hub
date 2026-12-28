@@ -61,8 +61,8 @@ WORK_STATES = {
 }
 
 # Link keeps a few operational states that are more specific than the public
-# Work vocabulary.  Normalize them at the projection boundary so App and
-# App and Link clients never need to understand the internal task state names.
+# Work vocabulary. Normalize them at the projection boundary so App and Link
+# clients never need to understand the internal task state names.
 WORK_STATE_MAP = {
     "approval": "waiting_approval",
     "ready": "queued",
