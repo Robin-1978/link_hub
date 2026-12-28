@@ -12,7 +12,7 @@ Link Hub 不与 Codex、Claude Code 或 Cursor 竞争模型能力。核心价值
 
 ## 一、最终协议分层
 
-采用 A2A-first 的业务架构，保留 Link 的网络和设备协议。
+采用 A2A-aligned 的内部业务模型，保留 Link 的网络和设备协议。
 
 ```text
 App
@@ -22,7 +22,7 @@ Node
  ├── MCP      Agent → 工具和数据
  ├── ACP      Node → 本机编码 Agent
  ├── Native   Codex App Server / OpenCode Service
- ├── A2A      Node ↔ 外部 Agent
+ ├── Work     A2A-aligned Message / Task / Artifact
  └── Link     Node ↔ Node、Hub、设备和中继
 ```
 
@@ -30,11 +30,11 @@ Node
 | --- | --- | --- |
 | App 与 Node | Link Device Protocol | 绑定、认证、同步、附件和 Node 管理 |
 | Node 与 Node | Link Protocol 承载 A2A 业务数据 | 节点身份、P2P、Relay、可靠交付 |
-| Node 与外部 Agent | 可选 A2A 适配层 | 需要外部互操作时才使用 Agent Card、Message、Task、Artifact 和任务状态 |
+| Node 与外部 Agent | 当前不接入 | 未来有真实 IDE 互操作需求时再增加独立适配器 |
 | Node 与本机编码 Agent | ACP 或厂商原生 API | 进程、会话、提示、进度、工具请求和取消 |
 | Agent 与工具 | MCP | 工具、资源、提示和数据访问 |
 
-A2A 的核心对象包括 Agent Card、Message、Task、Artifact 和任务状态更新。参考 [A2A 核心概念](https://a2a-protocol.org/latest/topics/key-concepts/)。
+A2A 的核心对象包括 Agent Card、Message、Task、Artifact 和任务状态更新。Link 当前采用其中适合内部协作的 Message、Task、Artifact 和状态语义。参考 [A2A 核心概念](https://a2a-protocol.org/latest/topics/key-concepts/)。
 
 这里的 A2A-first 是内部业务模型的选择。Node 内部和节点间始终按这套语义保存工作，Link Device Protocol 和 Link Node Protocol 继续负责身份、加密传输、确认、补发和附件。当前产品不提供 A2A HTTP Gateway 或 Client，本机 App、MCP、ACP 和已有 Link Node 直接使用同一套工作模型。
 
@@ -130,15 +130,14 @@ Link threadId
 
 Hub 不负责模型推理，不保存完整会话上下文，也不决定本机是否执行。
 
-## 五、外部 A2A 互操作边界
+## 五、内部模型边界
 
 当前产品只采用 A2A 的内部 Work、Message、Task、Artifact 和状态模型，不提供 A2A HTTP Gateway 或 Client。Link Device Protocol 与 Link Node Protocol 负责身份、可靠交付、附件和设备权限。这样 App、MCP、ACP、原生服务和 Link Node 可以直接协作，不需要再经过额外 HTTP 层。
 
-未来 IDE 或独立 Agent 原生支持 A2A 时，再增加独立适配器读取 Agent Card，映射 `contextId`、`taskId` 和 Artifact，并接回 Link 时间线。当前不为此维护 HTTP Gateway 或 Client。
+未来 IDE 或独立 Agent 原生支持 A2A 时，再增加独立适配器读取它的能力描述，映射 `contextId`、`taskId` 和 Artifact，并接回 Link 时间线。当前不为此维护 HTTP Gateway 或 Client。
 
 ### 内部模型范围
 
-- Agent Card
 - Message
 - Task
 - Artifact
@@ -308,13 +307,19 @@ Hub Relay
 
 ### P1
 
-1. Hub 主备和多中继
-2. App 系统推送
-3. 工作审计时间线（已实现 Node 审计读取和非内容事件记录）
-4. 受限执行模式（已实现进程环境配置，操作系统沙箱仍由部署环境提供）
-5. Agent Card 管理（等外部 IDE 或 Agent 出现实际 A2A 接入需求后再实现）
-6. GitHub、Slack 和 CI 事件入口（暂不纳入核心产品）
-7. Web 管理端（本机控制台已存在，统一管理视图仍待补齐）
+已完成：
+
+1. 工作审计时间线，包含 Node 审计读取和非内容事件记录
+2. 受限执行模式，使用进程环境配置，操作系统沙箱仍由部署环境提供
+3. Agent 运行状态和低频订阅通知
+4. 本机 Web 管理控制台和设备管理入口
+
+明确延后：
+
+1. Hub 主备和多中继，当前自建预览使用单 Hub
+2. Android 系统级推送，当前使用 App 前台设备订阅和本地缓存
+3. GitHub、Slack 和 CI 事件入口，当前产品核心不需要外部事件网关
+4. Agent Card 管理，当前不接入外部 A2A HTTP
 
 ### P2
 
@@ -392,3 +397,16 @@ Link Hub 的核心方向是让本机 Agent 继续使用自己的能力，同时�
 节点间的现有 TLS、P2P、Relay、确认、去重和附件分片传输继续作为 Link 传输层。后续重点是可靠交付、Hub 主备、设备推送和管理体验。外部 A2A 互操作只有在目标 IDE 提供稳定支持后再单独评估。
 
 当前可交付范围包括 P0 的统一 Work 模型、Link 传输、Native session 映射、App 工作状态、内部 A2A 对齐测试、审计时间线和受限运行器进程配置。Hub 主备、系统级推送、统一管理视图和第三方事件入口仍需要额外的部署资源或明确的产品场景，暂不伪装成已完成能力。
+
+## 十四、当前发布结论
+
+当前版本适合受信用户的自建预览和小团队内测。Node、Hub、App、MCP、ACP、附件、会话、审计和断线恢复形成完整闭环。单 Hub、前台设备订阅和受信运行器是当前部署边界，公开多租户、系统级推送和操作系统级沙箱不属于这个版本的承诺。
+
+发布前可以直接执行 `scripts/release-check.sh`，也可以逐项执行以下验收：
+
+1. `python scripts/generate_protocol.py --check`
+2. `ruff check link_node tests`
+3. `python -m pip check`
+4. `pytest -q`
+5. `source /ssd/ssd-cache/per-mobile/env.sh && cd link_app && flutter analyze`
+6. 在目标机器分别验证 Node 服务、Hub `/healthz`、App 绑定、消息、附件、会话接续和断线补发
