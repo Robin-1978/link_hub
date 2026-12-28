@@ -928,41 +928,6 @@ class _DevelopmentState extends State<DevelopmentPage>
     );
   }
 
-  String? get _resultSummary {
-    if (state != 'idle') return null;
-    for (final entry in entries.reversed) {
-      if (entry['role'] == 'assistant' && entry['text'] is String) {
-        final text = (entry['text'] as String).trim();
-        if (text.isNotEmpty) return text;
-      }
-    }
-    return null;
-  }
-
-  Future<void> _showResultSummary(String text) async {
-    await showModalBottomSheet<void>(
-      context: context,
-      useSafeArea: true,
-      showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 28),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                tr(context, '本轮结果', 'Latest result'),
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-              const SizedBox(height: 10),
-              MarkupText(text),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
   Future<bool> _loadModels() async {
     if (loadingModels) return false;
     setState(() => loadingModels = true);
@@ -1155,7 +1120,6 @@ class _DevelopmentState extends State<DevelopmentPage>
                 '$agent 尚未就绪，请先在电脑上启动并登录原生客户端。',
                 '$agent is not ready. Start and sign in to the native client on the computer first.',
               );
-    final summary = _resultSummary;
     final canStop =
         available &&
         prompt == null &&
@@ -1352,25 +1316,6 @@ class _DevelopmentState extends State<DevelopmentPage>
                             ),
                           ),
                         ],
-                      ),
-                    ),
-                  if (summary != null)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(14, 0, 14, 6),
-                      child: Card(
-                        margin: EdgeInsets.zero,
-                        child: ListTile(
-                          dense: true,
-                          leading: const Icon(Icons.check_circle_outline_rounded, color: teal),
-                          title: const LocalizedText('本轮结果', english: 'Latest result'),
-                          subtitle: Text(
-                            summary,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          trailing: const Icon(Icons.chevron_right_rounded),
-                          onTap: () => _showResultSummary(summary),
-                        ),
                       ),
                     ),
                   Expanded(
