@@ -66,18 +66,6 @@ def open_database(path):
             actor TEXT NOT NULL, action TEXT NOT NULL, target TEXT,
             event_id TEXT, detail TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS audit_recent ON audit_events(seq);
-        -- External A2A identifiers are scoped to the local Agent and never
-        -- replace Link's durable thread, event, or task identifiers.
-        CREATE TABLE IF NOT EXISTS a2a_contexts(
-            agent TEXT NOT NULL, external_id TEXT NOT NULL, thread TEXT NOT NULL,
-            created INTEGER NOT NULL, updated INTEGER NOT NULL,
-            PRIMARY KEY(agent, external_id));
-        CREATE INDEX IF NOT EXISTS a2a_context_threads ON a2a_contexts(agent, thread);
-        CREATE TABLE IF NOT EXISTS a2a_tasks(
-            agent TEXT NOT NULL, external_id TEXT NOT NULL, internal_id TEXT NOT NULL,
-            context TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'task',
-            created INTEGER NOT NULL, updated INTEGER NOT NULL,
-            PRIMARY KEY(agent, external_id), UNIQUE(agent, internal_id));
         CREATE TABLE IF NOT EXISTS attachments(
             id TEXT PRIMARY KEY, owner TEXT NOT NULL, sender TEXT NOT NULL,
             recipient TEXT, name TEXT NOT NULL, mime TEXT NOT NULL,

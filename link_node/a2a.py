@@ -62,7 +62,7 @@ WORK_STATES = {
 
 # Link keeps a few operational states that are more specific than the public
 # Work vocabulary.  Normalize them at the projection boundary so App and
-# external A2A clients never need to understand the internal task state names.
+# App and Link clients never need to understand the internal task state names.
 WORK_STATE_MAP = {
     "approval": "waiting_approval",
     "ready": "queued",
@@ -165,7 +165,7 @@ class AgentCard(Model):
 class Work(Model):
     """The Node's canonical timeline projection.
 
-    This is the object shared by App, Node APIs and the A2A Gateway.  Link
+    This is the object shared by App, Node APIs and Link transport.  Link
     transport metadata stays outside the A2A Message and Task objects, while
     the user-facing timeline has one stable shape for chat, tasks and files.
     """

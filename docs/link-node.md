@@ -4,7 +4,7 @@
 
 | 已实现 | 后续设计 |
 |---|---|
-| 本机身份和联系人、MCP、ACP、后台运行器、A2A Gateway、[设备绑定与会话访问](device-protocol.md) | 运行器远程控制、多入口 YAML 配置、操作审批 |
+| 本机身份和联系人、MCP、ACP、后台运行器、A2A 对齐的 Work 模型、[设备绑定与会话访问](device-protocol.md) | 运行器远程控制、多入口 YAML 配置、操作审批 |
 
 [部署边界](#部署边界) · [本地用户](#节点本地用户) · [管理接口](#本机与远程管理接口) · [多入口配置](#身份与入口绑定) · [运行器选择](#如何选择运行器) · [适配器接口](#适配器接口) · [反向委托](#一次跨网反向委托) · [故障恢复](#可靠交付与并发控制) · [验收](#开发顺序与验收)
 
@@ -64,7 +64,7 @@ flowchart TB
 | [MCP 工具](../link_node/__main__.py) | 本机 Agent 令牌或单次运行授权 | 仅允许该身份或本轮任务获准的工具 |
 | [节点间协作](../link_node/transport.py) | 固定的对端节点证书、联系人及能力列表 | 收发事件、委托任务、持久化回执 |
 
-本机 Web 保留 `GET /api/state`、`GET /api/events` 和 `POST /api/{operation}`。Hub 不转发本机端口或所有者链接。设备通过[设备协议](../protocol/device/v1/README.md)按绑定取得视图，仅管理员可以切换发件身份。跨网投递由所属节点使用[节点协议](../protocol/node/v1/README.md)完成。Node 也可以按需启动 A2A Gateway，对外提供标准 Agent Card 和工作操作。
+本机 Web 保留 `GET /api/state`、`GET /api/events` 和 `POST /api/{operation}`。Hub 不转发本机端口或所有者链接。设备通过[设备协议](../protocol/device/v1/README.md)按绑定取得视图，仅管理员可以切换发件身份。跨网投递由所属节点使用[节点协议](../protocol/node/v1/README.md)完成。Node 内部 Work 使用 A2A 对齐语义，当前不提供 A2A HTTP endpoint。
 
 ### App 工作协议和 A2A
 
@@ -72,32 +72,10 @@ App 到 Node 的连接仍使用 `link.device.v1`。该协议负责设备证书�
 
 ```text
 App -- Link Device Protocol carrying Work events --> Node
-Node -- A2A Gateway or Link transport --> remote Node / Agent
+Node -- Link transport --> remote Node / Agent
 ```
 
-这样 App、Node 和远程 Agent 可以共享同一条工作时间线，同时保留设备通道的本地权限边界。Node 仍然负责把工作交给 Codex、OpenCode、Claude Code 或其他本机运行器，远程 Agent 不能通过 A2A 改变本机执行权限。
-
-### Node A2A Gateway
-
-Node 通过 `link_node serve <目录> --a2a [端口]` 启动一个只绑定 `127.0.0.1` 的 A2A Gateway。默认端口为 `8788`，传 `0` 可使用随机端口。运行时的 `owner.key` 是 Gateway 的 Bearer 密钥，不能放入 Hub、日志或仓库。启动后，私有目录内的 `a2a.url` 只记录本机入口，不记录密钥。
-
-每个非人类 Agent 都有独立入口。
-
-```text
-GET  /a2a/<agent>/.well-known/agent-card.json
-POST /a2a/<agent>              JSON-RPC message/send、message/stream、tasks/get、tasks/cancel
-GET  /a2a/<agent>/artifacts/<id>
-```
-
-Gateway 只接受本机管理员身份发起的请求，目标 Agent、联系人、能力、时效和附件权限仍由 Node 的本地策略检查。A2A 的 `contextId`、`taskId` 和 `messageId` 分别保存到 Node 的映射表，内部 `threadId`、事件编号和原生 `sessionId` 不被外部编号替换。普通 `message/send` 也会进入统一 Work 时间线，返回可查询的 A2A Task 视图，收到 Agent 回复后变为 `completed`。
-
-Gateway 不是模型服务。它不保存模型上下文，不调用 MCP 工具，也不绕过 ACP、Codex App Server 或 OpenCode 原生服务。公网接入需要单独的 TLS 反向代理和访问策略，不能直接把 Node 端口暴露到公网。
-
-### Node A2A Client
-
-`link_node.a2a_client.A2AClient` 是 Node 的可选出站边界，支持 Agent Card、`message/send`、`message/stream`、`tasks/get`、`tasks/cancel` 和同源 Artifact 下载。控制请求有独立的连接超时，流式工作没有固定总时限。调用方必须显式提供远端地址和 Bearer 密钥，客户端不会把外部地址或凭据写入 Node 配置，也不会自动授予本机 Agent 外部网络权限。后续接入本机 Agent 前，还要把目标地址、联系人和审计策略接入 Node 的本地策略。
-
-这里的“可选”只指外部 HTTP 互操作入口。Node 内部的工作时间线始终使用与 A2A 对齐的 Message、Task、Artifact 和状态语义，Link 的设备协议与节点协议负责本地认证、可靠交付和附件同步。已有 Link Node 之间不需要再绕到本机 HTTP Gateway，只有需要连接独立 A2A 服务时才启用 Gateway 或 Client。
+这样 App、Node 和远程 Agent 可以共享同一条工作时间线，同时保留设备通道的本地权限边界。Node 仍然负责把工作交给 Codex、OpenCode、Claude Code 或其他本机运行器，远程 Agent 不能改变本机执行权限。
 
 ### 运行器执行模式
 

@@ -13,7 +13,7 @@
 
 设备在自己的节点上提交任务时使用 `task.create`。节点向对端投递时使用 `SendMessage`。两份示例中的任务 `t-2` 贯穿这两个阶段。旧设备只能操作绑定用户，新管理员设备可以切换本节点身份，节点间的事件另行核验发送节点和联系权限。
 
-`link.device.v1` 是 App 与所属 Node 的设备安全和同步协议。App 的工作内容采用与 A2A `Message`、`Task`、`Artifact` 和状态更新对齐的模型，但设备绑定、证书、撤销、缓存和管理员操作仍属于 Link 设备协议。`linkhub.case.v1` 是节点间的 Link 传输协议，负责节点认证、P2P、Relay、幂等和附件回执。Node 通过 loopback-first A2A Gateway 提供标准 Agent Card 和 A2A 操作，并继续复用 Link 的本地权限和可靠交付。
+`link.device.v1` 是 App 与所属 Node 的设备安全和同步协议。App 的工作内容采用与 A2A `Message`、`Task`、`Artifact` 和状态更新对齐的模型，但设备绑定、证书、撤销、缓存和管理员操作仍属于 Link 设备协议。`linkhub.case.v1` 是节点间的 Link 传输协议，负责节点认证、P2P、Relay、幂等和附件回执。Link 使用 A2A 的业务语义，不暴露 A2A HTTP Gateway。
 
 ## 怎样读取定义
 

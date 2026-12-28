@@ -30,13 +30,13 @@ Node
 | --- | --- | --- |
 | App 与 Node | Link Device Protocol | 绑定、认证、同步、附件和 Node 管理 |
 | Node 与 Node | Link Protocol 承载 A2A 业务数据 | 节点身份、P2P、Relay、可靠交付 |
-| Node 与外部 Agent | A2A | Agent Card、Message、Task、Artifact 和任务状态 |
+| Node 与外部 Agent | 可选 A2A 适配层 | 需要外部互操作时才使用 Agent Card、Message、Task、Artifact 和任务状态 |
 | Node 与本机编码 Agent | ACP 或厂商原生 API | 进程、会话、提示、进度、工具请求和取消 |
 | Agent 与工具 | MCP | 工具、资源、提示和数据访问 |
 
 A2A 的核心对象包括 Agent Card、Message、Task、Artifact 和任务状态更新。参考 [A2A 核心概念](https://a2a-protocol.org/latest/topics/key-concepts/)。
 
-这里的 A2A-first 是内部业务模型的选择，不要求每条 Link 请求都经过外部 A2A HTTP。Node 内部和节点间始终按这套语义保存工作，Link Device Protocol 和 Link Node Protocol 继续负责身份、加密传输、确认、补发和附件。A2A Gateway 与 A2A Client 作为互操作边界按需开启，这样本机 App、MCP、ACP 和已有 Link Node 可以直接使用同一套工作模型，也能在需要时连接独立的 A2A 服务。
+这里的 A2A-first 是内部业务模型的选择。Node 内部和节点间始终按这套语义保存工作，Link Device Protocol 和 Link Node Protocol 继续负责身份、加密传输、确认、补发和附件。当前产品不提供 A2A HTTP Gateway 或 Client，本机 App、MCP、ACP 和已有 Link Node 直接使用同一套工作模型。
 
 MCP 继续负责工具与数据访问。参考 [MCP 架构](https://modelcontextprotocol.io/docs/2026-07-28/learn/architecture)。ACP 继续负责客户端与编码 Agent 的会话通信。参考 [ACP 介绍](https://agentclientprotocol.com/get-started/introduction)。
 
@@ -108,7 +108,7 @@ Link threadId
 ### Node 负责
 
 - 本机 Agent 发现和 Agent Card 生成
-- A2A Client 和 Server
+- Link 内部 A2A 对齐模型
 - ACP 进程管理
 - Codex、OpenCode 和其他原生适配器
 - 会话映射
@@ -130,20 +130,20 @@ Link threadId
 
 Hub 不负责模型推理，不保存完整会话上下文，也不决定本机是否执行。
 
-## 五、A2A Gateway
+## 五、外部 A2A 互操作边界
 
-Node 增加 A2A Gateway。它代表本机 Agent 对外提供标准 A2A 能力，并把请求交给 ACP、Codex App Server、OpenCode Service 或其他本机适配器。
+当前产品只采用 A2A 的内部 Work、Message、Task、Artifact 和状态模型，不提供 A2A HTTP Gateway 或 Client。Link Device Protocol 与 Link Node Protocol 负责身份、可靠交付、附件和设备权限。这样 App、MCP、ACP、原生服务和 Link Node 可以直接协作，不需要再经过额外 HTTP 层。
 
-### 第一阶段接口
+未来 IDE 或独立 Agent 原生支持 A2A 时，再增加独立适配器读取 Agent Card，映射 `contextId`、`taskId` 和 Artifact，并接回 Link 时间线。当前不为此维护 HTTP Gateway 或 Client。
+
+### 内部模型范围
 
 - Agent Card
-- `message/send`
-- `message/stream`
-- `tasks/get`
-- `tasks/cancel`
-- 任务订阅
-- Artifact 查询
-- 文件下载
+- Message
+- Task
+- Artifact
+- 状态更新
+- contextId、taskId、messageId 映射
 
 ### Link 扩展字段
 
@@ -179,7 +179,7 @@ A2A 需要少量 Link 扩展来表达本地身份和执行边界。
 | OpenCode | 原生本地服务，ACP 作为兼容路径 |
 | Claude Code | ACP 或结构化 CLI |
 | Pi | ACP |
-| 外部 A2A Agent | A2A Client |
+| 外部 A2A Agent | 未来按需增加独立适配器 |
 | 普通程序 | 结构化 CLI |
 
 本机 Agent 继续使用自己的模型、登录态、MCP、技能和系统权限。Node 只负责把获准的工作转换为对应适配器的输入。
@@ -299,7 +299,7 @@ Hub Relay
 ### P0
 
 1. 建立统一 Work 数据模型
-2. 增加 Node A2A Gateway
+2. 固化 Node 内部 A2A 对齐的 Work 模型
 3. 将 Node 间协作映射为 A2A Message、Task 和 Artifact
 4. 完成事件序号、确认、补发和幂等
 5. 固定 Link thread 与原生 session 的映射
@@ -312,7 +312,7 @@ Hub Relay
 2. App 系统推送
 3. 工作审计时间线（已实现 Node 审计读取和非内容事件记录）
 4. 受限执行模式（已实现进程环境配置，操作系统沙箱仍由部署环境提供）
-5. Agent Card 管理（Gateway 已生成 Card，管理目录仍待补齐）
+5. Agent Card 管理（等外部 IDE 或 Agent 出现实际 A2A 接入需求后再实现）
 6. GitHub、Slack 和 CI 事件入口
 7. Web 管理端（本机控制台已存在，统一管理视图仍待补齐）
 
@@ -375,7 +375,7 @@ Hub Relay
 
 ## 实施顺序
 
-第一阶段实现统一 Work 模型和 A2A Gateway。
+第一阶段实现统一 Work 模型和 Link 内部的 A2A 对齐语义。外部 A2A HTTP 互操作不属于当前阶段。
 
 第二阶段实现 Node 间 A2A 传输和可靠交付。
 
@@ -387,6 +387,6 @@ Link Hub 的核心方向是让本机 Agent 继续使用自己的能力，同时�
 
 ## 当前实现进度
 
-第一阶段的 Node 核心已经落地。`link_node.a2a` 提供统一的 Message、Task、Artifact、状态和 Agent Card 映射，SQLite 保存外部 `contextId`、`taskId` 与 Link `threadId`、事件编号的独立关系。`link_node.a2a_gateway` 提供 loopback-first 的 `message/send`、`message/stream`、`tasks/get`、`tasks/cancel` 和附件读取接口，并在任务完成时返回 Agent 回复和历史消息。`link_node.a2a_client` 提供受调用方控制的出站 A2A Client。Gateway 和 Client 都只做协议边界，不替代 MCP、ACP 或原生 Agent 上下文。
+第一阶段的 Node 核心已经落地。`link_node.a2a` 提供统一的 Message、Task、Artifact 和状态映射，SQLite 保存 Link 工作与原生 session 的独立关系。当前代码不包含 A2A HTTP Gateway 或 Client，Link 直接通过自身的设备和节点协议传输这些语义。未来出现真实的 IDE A2A 接入需求时再增加独立适配器。
 
-节点间的现有 TLS、P2P、Relay、确认、去重和附件分片传输继续作为 Link 传输层。后续实现重点是把状态查询和外部 A2A Client 接入到同一套审计与推送模型，并完成 Hub 主备。公网暴露 Gateway 之前必须配置独立的 TLS 反向代理和访问策略。
+节点间的现有 TLS、P2P、Relay、确认、去重和附件分片传输继续作为 Link 传输层。后续重点是可靠交付、Hub 主备、设备推送和管理体验。外部 A2A 互操作只有在目标 IDE 提供稳定支持后再单独评估。

@@ -18,7 +18,7 @@ Link Hub connects local Agents, cross-network transport, collaboration records a
 - **Cross-network collaboration** Nodes make outbound connections to the Hub, try authenticated P2P first and fall back to Hub relay when direct connectivity fails.
 - **One collaboration record** Messages, questions, evidence, work requests, progress and results share one session timeline.
 - **Native Agent integration** Codex and OpenCode expose native project controls. Claude Code and Pi connect through ACP, while regular MCP clients, ACP clients and structured CLIs can also connect.
-- **A2A Gateway** Each Node can expose a loopback-first Agent Card and `message/send`, `message/stream`, `tasks/get`, `tasks/cancel` and artifact endpoints. Native adapters remain the execution boundary.
+- **A2A-aligned work model** Link stores Message, Task, Artifact and status semantics in one timeline. The current product uses these as internal data models and does not expose an A2A HTTP endpoint.
 - **Mobile workspace** Bind a Node by QR code, browse Agents, projects and native sessions, send instructions, handle confirmations and view live output.
 - **Verified attachments** Files use chunked transfer and SHA-256 verification. Agents download them and use their own file, image, archive and code tools.
 - **Local authority** The Hub handles discovery, authentication and relay. Each Node stores its own identities, contacts, records, runners and credentials.
@@ -45,7 +45,7 @@ A request is persisted by the sending Node before it travels over a direct path 
 | Component | Version | Runs on | Responsibility |
 |---|---:|---|---|
 | [link_hub](link_hub/__main__.py) | 0.4.0 | A server reachable by both sides | Credential checks, node discovery, routing and encrypted relay |
-| [link_node](link_node/__main__.py) | 0.22.0 | Each participating machine | Identity, sessions, attachments, devices, runners, Work projections and A2A Gateway |
+| [link_node](link_node/__main__.py) | 0.22.0 | Each participating machine | Identity, sessions, attachments, devices, runners and A2A-aligned Work projections |
 | [link_mcp](link_mcp/__main__.py) | 0.10.0 | The IDE or ACP runner host | A unified Link tool entry point for Agents |
 | [link_app](link_app/README.md) | 0.0.56 | Android 10 and later | QR binding, bilingual workspace, development sessions and collaboration |
 
@@ -74,7 +74,6 @@ The demo starts a temporary Hub, two Nodes and two local Agents. It verifies del
 
 - **Hub server** Read [Trusted-user preview deployment](docs/internal-release.md). Production use requires your own domain, TLS certificate and restricted service account.
 - **Computer Node** Read [Node service deployment](docs/node-service.md). Linux uses a user systemd service. Windows uses a detached scheduled task or service update so ACP cannot stop the Node that hosts it.
-- **A2A Gateway** Start it with `link_node serve <node-directory> --a2a`. Keep it on loopback unless a separately managed TLS reverse proxy protects the endpoint.
 - **Mobile App** Read the [Android client guide](link_app/README.md). A fresh install has no default Hub and can bind only through a one-time QR code from the Node web console or CLI.
 - **Cross-network connectivity** Read [Connectivity and path selection](docs/connectivity.md). STUN provides address discovery and does not replace Hub discovery or authorization.
 - **Attachment policy** Read [Attachment design](docs/attachments.md). Node originals stay in a private local directory. Android exports downloads to `Download/Link`.

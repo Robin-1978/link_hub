@@ -9,7 +9,7 @@ Link Hub 只围绕两个闭环展开。
 - **Agent 到 Agent**　不同机器上的 Agent 通过 Node 发现彼此，在授权范围内发送工作请求、问题、证据、附件和结果。会话历史保存在所属 Node，原生 Agent 的模型上下文和系统权限留在本机。
 - **App 到 Agent**　用户从手机绑定自己的 Node，选择项目和原生 Session，发送指令，查看实时输出和队列，回答 Agent 追问，处理确认，并收发附件。
 
-Hub、Node、MCP、ACP、A2A、P2P 和中继只承担身份、连通性、唤醒和交付职责。App 到 Node 的设备安全通道仍使用 Link Device Protocol，工作内容采用 A2A Message、Task、Artifact 和状态模型。Node 可在本机回环地址启动 A2A Gateway，App 的工作台、开发页面和收件箱都服务于这两个闭环，不把产品扩展成独立的通用聊天平台。
+Hub、Node、MCP、ACP、A2A 对齐模型、P2P 和中继只承担身份、连通性、唤醒和交付职责。App 到 Node 的设备安全通道仍使用 Link Device Protocol，工作内容采用 A2A Message、Task、Artifact 和状态模型。当前 Node 不暴露 A2A HTTP endpoint，App 的工作台、开发页面和收件箱服务于 Link 内部闭环，不把产品扩展成独立的通用聊天平台。
 
 ## 适用场景
 
