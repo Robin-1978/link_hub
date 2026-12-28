@@ -138,6 +138,20 @@ class Workspace extends ChangeNotifier {
     try {
       final records = Map<String, String>.of(await storage.readAll());
       if (_disposed) return;
+      if (records[cacheSchemaKey] != cacheSchemaVersion) {
+        final stale = records.keys
+            .where(
+              (key) =>
+                  key.startsWith('link.cache.') || key.startsWith('link.seen.'),
+            )
+            .toList();
+        for (final key in stale) {
+          await storage.delete(key: key);
+          records.remove(key);
+        }
+        await storage.write(key: cacheSchemaKey, value: cacheSchemaVersion);
+        records[cacheSchemaKey] = cacheSchemaVersion;
+      }
       try {
         final saved = records[_pinnedNodesKey];
         if (saved != null) {

@@ -7,6 +7,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:link_app/admin.dart';
 import 'package:link_app/agents.dart';
+import 'package:link_app/cache.dart';
 import 'package:link_app/inbox.dart';
 import 'package:link_app/channel.dart';
 import 'package:link_app/chats.dart';
@@ -1161,11 +1162,25 @@ void main() {
       await restored.load();
       expect(restored.sessions.length, 2);
       await restored.forget(restored.sessions.first);
-      expect((await restored.storage.readAll()).length, 1);
+      expect((await restored.storage.readAll()).length, 2);
       restored.dispose();
       workspace.dispose();
     },
   );
+
+  test('Work model upgrade clears the old timeline cache once', () async {
+    FlutterSecureStorage.setMockInitialValues({
+      'link.cache.old.meta': '{"actor":"east/robin","peer":"west/bot"}',
+      'link.cache.old.1': '{"event":{"kind":"message"}}',
+      'link.seen.old': '[]',
+    });
+    final workspace = Workspace();
+    await workspace.load();
+    final records = await workspace.storage.readAll();
+    expect(records.keys, [cacheSchemaKey]);
+    expect(records[cacheSchemaKey], cacheSchemaVersion);
+    workspace.dispose();
+  });
 
   test(
     'notifications refresh receipts, keep paged messages and honor write revocation',

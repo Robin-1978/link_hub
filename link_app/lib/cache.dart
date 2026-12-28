@@ -8,6 +8,10 @@ import 'identity.dart';
 
 const retentionOptions = [7, 30, 90, 0];
 const retentionKey = 'link.retention';
+// The Work projection is the only supported timeline shape. A version marker
+// lets a new App discard pre-Work cache once and rebuild it from the Node.
+const cacheSchemaKey = 'link.cache.version';
+const cacheSchemaVersion = 'work-v1';
 const failedDeliveries = {'rejected', 'expired', 'revoked', 'unknown'};
 
 String _digest(Object fields) =>
