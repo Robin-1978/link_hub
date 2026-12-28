@@ -14,7 +14,7 @@
 |---|---|---|
 | IDE 或 Agent → 本机工具 | [MCP 2026-07-28 变更](https://modelcontextprotocol.io/specification/2026-07-28/changelog)引入逐请求协商和 `server/discover`。该版[传输规则](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports)允许通知，JSON-RPC 请求由客户端发起 | `link_mcp` 用 stdio 暴露工具。默认由调用方查收。能收到协议通知与能启动模型分开验证 |
 | 本机客户端 → 本机 Agent | [Agent Client Protocol v1](https://agentclientprotocol.com/protocol/v1/overview) 定义会话、提示、进度和取消。[标准传输](https://agentclientprotocol.com/protocol/v1/transports)使用 stdio。[历史加载](https://agentclientprotocol.com/protocol/v1/session-setup)需要 `loadSession` 能力 | `link_node` 作为 ACP 客户端，优先支持一个接口接入多个产品。以 v1 为开发基线，暂不依赖 v2 预览功能 |
-| 节点 ↔ 节点、节点 → 已有 Agent 服务 | [A2A v1.0.1 修订](https://github.com/a2aproject/A2A/releases/tag/v1.0.1)采用 1.0 协议版本。[任务生命周期](https://a2a-protocol.org/latest/topics/life-of-a-task/)允许直接返回消息或建立可跟踪的任务 | 使用 A2A 1.0，普通问答可直接返回。任务另存对端编号。反向独立委托另建请求 |
+| 节点 ↔ 节点 | 参考 [A2A v1.0.1 修订](https://github.com/a2aproject/A2A/releases/tag/v1.0.1)的 Message、Task、Artifact 和任务生命周期 | 使用 Link Node Protocol 承载 A2A 对齐的内部模型。当前不连接外部 A2A HTTP 服务 |
 | 节点 → 无标准协议的本地程序 | [Codex 非交互模式](https://learn.chatgpt.com/docs/non-interactive-mode)与 [Claude Code CLI](https://code.claude.com/docs/en/cli-reference)都支持机器可读结果，事件格式各异 | 共用进程管理，各写解析器。按版本测试结构化输出，不解析终端画面或提示词中的自报状态 |
 | 运行器 → 基础模型 | [函数调用指南](https://developers.openai.com/api/docs/guides/function-calling)展示了模型提出工具调用、应用执行并提交结果的过程 | 直接用模型 API 时由运行器负责工具循环、权限、上下文、预算和结束条件。简单的分类、提取可只执行一次 |
 

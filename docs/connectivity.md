@@ -130,7 +130,7 @@ flowchart LR
 
 1. X、Y 主动连接管理和信令服务。管理服务下发获准连接的节点信息。Link Hub 仍在本地保存 Agent 身份、能力和授权。
 2. 在出口策略允许时，组网客户端利用 STUN 了解 NAT 对外映射，经信令服务交换候选地址。双方主动向候选地址发送连通性检查，依据实际结果选路。仅能访问 STUN 不能证明节点间可以直接通信。
-3. 直连可用时，业务流量通过节点之间的 WireGuard 隧道。直连失败时，中继转发已加密的数据包。两条路径上都由 Link Hub 节点相互认证并交换 A2A 请求。路径切换如导致请求中断，使用同一消息编号恢复。
+3. 直连可用时，业务流量通过节点之间的 WireGuard 隧道。直连失败时，中继转发已加密的数据包。两条路径上都由 Link Hub 节点相互认证并交换内部 Work 请求。路径切换如导致请求中断，使用同一消息编号恢复。
 4. 界面按节点对展示实际路径。验收时使用 [NetBird 连接诊断](https://docs.netbird.io/help/troubleshooting-relayed-connections)中的 `netbird status -d` 核对 `Connection type`。仅凭私网 IP 或成功收到消息无法判定是直连。
 
 [NetBird 的管理服务](https://docs.netbird.io/about-netbird/how-netbird-works)属于集中式协调组件。自建意味着由自己管理这项依赖。即使所有在线节点都已直连，新设备入网和网络策略更新仍依赖它。下文的纯 WSS 中继方案没有 NAT 打洞过程。
@@ -141,13 +141,13 @@ flowchart LR
 
 | 现场条件 | 落地选择 | 主要代价 |
 |---|---|---|
-| 允许两端安装组网客户端，中转机满足自建服务要求 | **首选在中转机自建 NetBird**，复用管理、信令和中继能力。各个 Link Hub 节点在专用私网地址提供 A2A HTTPS 服务，双向访问同一个约定端口 | 按[访问策略](https://docs.netbird.io/manage/access-control)限定节点与端口，检查默认互通规则，不发布整个内网路由 |
+| 允许两端安装组网客户端，中转机满足自建服务要求 | **首选在中转机自建 NetBird**，复用管理、信令和中继能力。各个 Link Node 在专用私网地址运行 Link 节点协议，双向访问同一个约定端口 | 按[访问策略](https://docs.netbird.io/manage/access-control)限定节点与端口，检查默认互通规则，不发布整个内网路由 |
 | 只允许连接中转机的 TCP 443，无法安装组网客户端，但允许长期 WebSocket | **使用仅供 Link Hub 访问的 WSS 中继**。双方各自向 Hub 建立经过认证的出站长连接。Hub 按已批准的配对关系连接两端字节流，内部建立节点间 mTLS | 需要维护连接、限流、重连和协议适配。所有业务流量占用中转机带宽，此模式保持中继 |
 | 现有企业 VPN 已提供双向路由，安全策略也允许 | 直接通过私网地址和 mTLS 连接，无需新增中转服务 | 依赖现有 VPN 的可用性 |
 
 自建 NetBird 的[标准部署要求](https://docs.netbird.io/selfhosted/selfhosted-quickstart)包括服务端 TCP 443 和 UDP 3478。[连接说明](https://docs.netbird.io/about-netbird/ports-and-firewalls)区分客户端出站与服务端监听。[协商和中继机制](https://docs.netbird.io/about-netbird/how-netbird-works)及[路径诊断](https://docs.netbird.io/help/troubleshooting-relayed-connections)说明了直连失败后的行为。只确认浏览器能访问一个 HTTPS 页面，仍需验证出口代理是否允许所选协议、长连接和空闲保活。
 
-**WSS 实现边界**　外层 WSS 在 Hub 终止，单靠它无法对 Hub 保密。每对正在通信的节点使用独立的有序字节流，由发出邀请的一端担任内层 TLS 服务端，另一端发起双向认证。认证后采用现成的多路复用库，例如 [Yamux](https://github.com/hashicorp/yamux)，允许任一端打开子流。子流只交给固定的本机 A2A 处理器，禁止指定任意主机或端口。这是 Link Hub 的私有隧道适配。[WebSocket](https://www.rfc-editor.org/info/rfc6455/) 提供双向传输，[A2A 路线图](https://a2a-protocol.org/latest/roadmap/)仍将双向流列为演进项。
+**WSS 实现边界**　外层 WSS 在 Hub 终止，单靠它无法对 Hub 保密。每对正在通信的节点使用独立的有序字节流，由发出邀请的一端担任内层 TLS 服务端，另一端发起双向认证。认证后采用现成的多路复用库，例如 [Yamux](https://github.com/hashicorp/yamux)，允许任一端打开子流。子流只交给固定的本机 Link 处理器，禁止指定任意主机或端口。这是 Link Hub 的私有隧道适配。[WebSocket](https://www.rfc-editor.org/info/rfc6455/) 提供双向传输。
 
 ## 节点第一次配对
 

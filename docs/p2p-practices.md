@@ -40,7 +40,7 @@
 
 | 场景 | 首选评估 | 决定前要验证 |
 |---|---|---|
-| 同一团队管理设备，能安装组网客户端 | 自建 NetBird，节点在专用私网地址上使用标准 A2A HTTPS | [出口和中继要求](https://docs.netbird.io/about-netbird/ports-and-firewalls)、自建服务端口、网络访问策略、管理服务故障影响 |
+| 同一团队管理设备，能安装组网客户端 | 自建 NetBird，节点在专用私网地址上使用 Link 节点协议 | [出口和中继要求](https://docs.netbird.io/about-netbird/ports-and-firewalls)、自建服务端口、网络访问策略、管理服务故障影响 |
 | 设备只安装 Link Hub，通信能力随应用分发 | 评估嵌入式 iroh 和自有中继，复用现成的直连升级机制。出口严格受限时保留纯 WSS 方案作为比较基线 | [企业网络配置](https://docs.iroh.computer/configuring-networks)要求核实 TCP 443 的 WebSocket 升级，严格白名单需替换默认公共地址查询。按[语言支持表](https://docs.iroh.computer/languages)，Rust 是主实现，Python 有官方绑定，Go 绑定由社区维护。需验证所选绑定的配置能力和分发成本 |
 | 多个独立运营者要互联，需要按节点身份发现、推荐和提供中继 | 评估 go-libp2p 的预设中继、Circuit Relay v2 和 DCUtR。先用获准的同伴列表 | [Go 的静态中继选项](https://github.com/libp2p/go-libp2p/blob/v0.55.0/options.go)允许从配置起步。核实中继配额、断线恢复和 A2A 传输适配，逐项证明有必要后才引入分布式哈希表（DHT）或群组广播 |
 

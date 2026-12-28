@@ -31,7 +31,7 @@
 
 如果只有 E5，报告应写“修复已构建，等待服务器验证”。如果回退后服务恢复，报告要分别写明“服务已恢复”和“候选修复验证失败”。
 
-## 消息时序与 A2A 请求示例
+## 消息时序与 A2A 对齐模型示例
 
 ```mermaid
 sequenceDiagram
@@ -58,15 +58,15 @@ sequenceDiagram
     end
 ```
 
-当前节点间的 `SendMessage` 报文见[节点协议](../protocol/node/v1/README.md)和[任务示例](../protocol/examples/node-v1.json)。下文展示未来对接外部 A2A 服务的 HTTP 设计。
+当前节点间的 `SendMessage` 报文见[节点协议](../protocol/node/v1/README.md)和[任务示例](../protocol/examples/node-v1.json)。下文只展示 Link 如何参考 A2A 的对象和生命周期，不代表当前提供外部 A2A HTTP 接口。
 
-按 [A2A 规范](https://a2a-protocol.org/latest/specification/)使用 `A2A-Version: 1.0`，参考 [v1.0.1 发布修订](https://github.com/a2aproject/A2A/releases/tag/v1.0.1)。接单方生成 `taskId`，本机保存 `caseId → 对端身份、contextId、taskId` 的一对多映射。S17 和 D9 各自由所在端创建，不能假定两端的 `contextId` 相同。
+按 [A2A 规范](https://a2a-protocol.org/latest/specification/)参考 `Message`、`Task` 和状态生命周期，参考 [v1.0.1 发布修订](https://github.com/a2aproject/A2A/releases/tag/v1.0.1)。Link 接单方生成本地 `taskId`，使用 `threadId` 关联上下文。S17 和 D9 各自由所在端创建，不能假定两端的编号相同。
 
 对同一任务补充输入时沿用接单方给出的标识。需要对方做独立工作时，反向新建任务，携带共同的 `caseId` 和触发它的消息编号。[终态任务](https://a2a-protocol.org/latest/topics/life-of-a-task/)保留历史，后续修订另建任务。请求方定期调用 `GetTask`，支持流式订阅时可减少等待。等待结果不占用本机执行锁，避免双方互等。
 
-以下是双方已用只读请求验证过扩展支持后的第一条业务委托。两端在 Agent Card 中声明 [A2A 扩展](https://a2a-protocol.org/latest/topics/extensions/)。本例用 `A2A-Extensions: https://linkhub.example/extensions/case/v1` 请求激活，接收节点在响应中确认。URI 仅作示例。Link Hub 把双方确认作为使用专有持久化回执和去重约定的前提。
+以下是双方按内部 Link 策略确认后的第一条业务委托。A2A 扩展概念只用于说明能力协商，Link 当前通过节点配置和本地联系人策略完成确认，不发送 Agent Card 或 `A2A-Extensions` HTTP 头。
 
-下面是 `POST /message:send` 的请求体。时间和编号仅为样例。`parts[].data` 内的字段由 Link Hub 约定。对端只支持普通 A2A 时，保留提问与只读协作，禁止把自然语言解释成授权变更。
+下面是 Link 内部事件的伪报文，时间和编号仅为样例。`parts[].data` 内的字段由 Link Hub 约定。它用于说明 A2A 对齐的语义，不是可调用的 HTTP 请求。
 
 ```json
 {
