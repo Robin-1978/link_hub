@@ -6,6 +6,7 @@ import 'identity.dart';
 import 'localization.dart';
 import 'markup.dart';
 import 'session.dart';
+import 'tts.dart';
 import 'ui.dart';
 import 'work.dart';
 
@@ -131,27 +132,13 @@ class MessageBubble extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     if (type != 'message' || event['room'] != null || !own)
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              peerLabel(event['sender']),
-                              style: const TextStyle(
-                                color: teal,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                          if (!own &&
-                              (event['text'] as String? ?? '')
-                                  .trim()
-                                  .isNotEmpty)
-                            MarkdownCopyButton(
-                              event['text'] as String,
-                              color: scheme.onSurfaceVariant,
-                            ),
-                        ],
+                      Text(
+                        peerLabel(event['sender']),
+                        style: const TextStyle(
+                          color: teal,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     if (type != 'message')
                       Padding(
@@ -344,6 +331,26 @@ class MessageBubble extends StatelessWidget {
                               ),
                             );
                           },
+                        ),
+                      ),
+                    if (!own &&
+                        (event['text'] as String? ?? '').trim().isNotEmpty)
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (type == 'result')
+                              TtsButton(
+                                '${event['eventId'] ?? event['id'] ?? event['createdAt']}',
+                                event['text'] as String,
+                                color: scheme.onSurfaceVariant,
+                              ),
+                            MarkdownCopyButton(
+                              event['text'] as String,
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ],
                         ),
                       ),
                     if (type == 'task' || workTaskId(event) != null)

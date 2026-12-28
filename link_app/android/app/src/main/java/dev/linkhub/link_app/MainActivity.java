@@ -7,9 +7,12 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Environment;
 import android.provider.MediaStore;
 import android.provider.Settings;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
 
 import androidx.core.content.FileProvider;
 import java.io.File;
@@ -18,14 +21,27 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.security.MessageDigest;
 import java.util.Arrays;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 import java.util.HashMap;
 import java.util.Map;
 import io.flutter.embedding.android.FlutterActivity;
 import io.flutter.embedding.engine.FlutterEngine;
+import io.flutter.plugin.common.EventChannel;
 import io.flutter.plugin.common.MethodChannel;
 
 public class MainActivity extends FlutterActivity {
     private static final String CHANNEL = "dev.linkhub.link_app/updates";
+    private static final String TTS_CHANNEL = "dev.linkhub.link_app/tts";
+    private static final String TTS_EVENTS = "dev.linkhub.link_app/tts_events";
+    private TextToSpeech textToSpeech;
+    private boolean ttsReady = false;
+    private String pendingTtsText;
+    private String pendingTtsId;
+    private String activeTtsId;
+    private int pendingUtterances;
+    private EventChannel.EventSink ttsEvents;
 
     private static boolean matchesSha256(ContentResolver resolver, Uri uri, String expected)
         throws Exception {
@@ -42,6 +58,139 @@ public class MainActivity extends FlutterActivity {
             actual.append(String.format("%02x", value & 0xff));
         }
         return actual.toString().equalsIgnoreCase(expected);
+    }
+
+    private void emitTts(String state, String id, String error) {
+        if (ttsEvents == null) return;
+        Map<String, Object> event = new HashMap<>();
+        event.put("state", state);
+        if (id != null) event.put("id", id);
+        if (error != null) event.put("error", error);
+        runOnUiThread(() -> {
+            if (ttsEvents != null) ttsEvents.success(event);
+        });
+    }
+
+    private void initializeTts() {
+        if (textToSpeech != null) return;
+        textToSpeech = new TextToSpeech(this, status -> {
+            if (status != TextToSpeech.SUCCESS) {
+                ttsReady = false;
+                emitTts("error", pendingTtsId, "TTS engine initialization failed");
+                pendingTtsText = null;
+                pendingTtsId = null;
+                return;
+            }
+            ttsReady = true;
+            textToSpeech.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                @Override
+                public void onStart(String utteranceId) {
+                    emitTts("started", activeTtsId, null);
+                }
+
+                @Override
+                public void onDone(String utteranceId) {
+                    if (activeTtsId == null || !utteranceId.startsWith(activeTtsId + ":")) {
+                        return;
+                    }
+                    pendingUtterances--;
+                    if (pendingUtterances <= 0) {
+                        String id = activeTtsId;
+                        activeTtsId = null;
+                        emitTts("done", id, null);
+                    }
+                }
+
+                @Override
+                public void onError(String utteranceId) {
+                    if (activeTtsId == null || !utteranceId.startsWith(activeTtsId + ":")) {
+                        return;
+                    }
+                    String id = activeTtsId;
+                    activeTtsId = null;
+                    emitTts("error", id, "TTS synthesis failed");
+                }
+            });
+            if (pendingTtsText != null && pendingTtsId != null) {
+                String text = pendingTtsText;
+                String id = pendingTtsId;
+                pendingTtsText = null;
+                pendingTtsId = null;
+                speakTtsNow(text, id);
+            }
+        });
+    }
+
+    private List<String> splitTtsText(String text) {
+        int max = Math.max(800, Math.min(TextToSpeech.getMaxSpeechInputLength() - 100, 3500));
+        List<String> parts = new ArrayList<>();
+        String remaining = text.trim();
+        while (remaining.length() > max) {
+            int cut = -1;
+            for (int i = max; i > max / 2; i--) {
+                char c = remaining.charAt(i - 1);
+                if (c == '\n' || c == '。' || c == '！' || c == '？' || c == '.' || c == '!' || c == '?') {
+                    cut = i;
+                    break;
+                }
+            }
+            if (cut < 1) cut = max;
+            parts.add(remaining.substring(0, cut).trim());
+            remaining = remaining.substring(cut).trim();
+        }
+        if (!remaining.isEmpty()) parts.add(remaining);
+        return parts;
+    }
+
+    private void speakTtsNow(String text, String id) {
+        if (!ttsReady || textToSpeech == null) return;
+        List<String> parts = splitTtsText(text);
+        if (parts.isEmpty()) return;
+        textToSpeech.stop();
+        Locale locale = text.matches(".*[\\u4e00-\\u9fff].*")
+            ? Locale.SIMPLIFIED_CHINESE : Locale.US;
+        int language = textToSpeech.setLanguage(locale);
+        if (language == TextToSpeech.LANG_MISSING_DATA ||
+            language == TextToSpeech.LANG_NOT_SUPPORTED) {
+            emitTts("error", id, "所选语言没有可用语音数据");
+            return;
+        }
+        activeTtsId = id;
+        pendingUtterances = parts.size();
+        for (int i = 0; i < parts.size(); i++) {
+            int result = textToSpeech.speak(
+                parts.get(i),
+                i == 0 ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD,
+                new Bundle(),
+                id + ":" + i);
+            if (result == TextToSpeech.ERROR) {
+                activeTtsId = null;
+                pendingUtterances = 0;
+                emitTts("error", id, "TTS synthesis failed");
+                return;
+            }
+        }
+        emitTts("queued", id, null);
+    }
+
+    private void speakTts(String text, String id) {
+        if (text == null || text.trim().isEmpty() || id == null || id.isEmpty()) return;
+        if (!ttsReady) {
+            pendingTtsText = text;
+            pendingTtsId = id;
+            initializeTts();
+            return;
+        }
+        speakTtsNow(text, id);
+    }
+
+    private void stopTts() {
+        pendingTtsText = null;
+        pendingTtsId = null;
+        String id = activeTtsId;
+        activeTtsId = null;
+        if (textToSpeech != null) textToSpeech.stop();
+        emitTts("stopped", id, null);
     }
 
     @Override
@@ -112,6 +261,45 @@ public class MainActivity extends FlutterActivity {
                     }
                 } catch (Exception e) {
                     result.error("android", "Android update unavailable", null);
+                }
+            });
+        new EventChannel(engine.getDartExecutor().getBinaryMessenger(), TTS_EVENTS)
+            .setStreamHandler(new EventChannel.StreamHandler() {
+                @Override
+                public void onListen(Object arguments, EventChannel.EventSink events) {
+                    ttsEvents = events;
+                }
+
+                @Override
+                public void onCancel(Object arguments) {
+                    ttsEvents = null;
+                }
+            });
+        new MethodChannel(engine.getDartExecutor().getBinaryMessenger(), TTS_CHANNEL)
+            .setMethodCallHandler((call, result) -> {
+                try {
+                    switch (call.method) {
+                        case "speak":
+                            speakTts(call.argument("text"), call.argument("id"));
+                            result.success(true);
+                            break;
+                        case "stop":
+                            stopTts();
+                            result.success(true);
+                            break;
+                        case "status":
+                            Map<String, Object> status = new HashMap<>();
+                            status.put("ready", ttsReady);
+                            status.put(
+                                "defaultEngine",
+                                textToSpeech == null ? null : textToSpeech.getDefaultEngine());
+                            result.success(status);
+                            break;
+                        default:
+                            result.notImplemented();
+                    }
+                } catch (Exception e) {
+                    result.error("tts", "TTS unavailable", e.getMessage());
                 }
             });
         new MethodChannel(engine.getDartExecutor().getBinaryMessenger(), "dev.linkhub.link_app/files")
@@ -229,5 +417,15 @@ public class MainActivity extends FlutterActivity {
                     result.error("files", "无法保存附件", e.getMessage());
                 }
             });
+    }
+
+    @Override
+    protected void onDestroy() {
+        stopTts();
+        if (textToSpeech != null) {
+            textToSpeech.shutdown();
+            textToSpeech = null;
+        }
+        super.onDestroy();
     }
 }

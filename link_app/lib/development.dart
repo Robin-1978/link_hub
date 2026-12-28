@@ -9,6 +9,7 @@ import 'localization.dart';
 import 'markup.dart';
 import 'project_prompt.dart';
 import 'session.dart';
+import 'tts.dart';
 import 'ui.dart';
 import 'wire.dart';
 
@@ -1388,6 +1389,8 @@ class _DevelopmentState extends State<DevelopmentPage>
                                   !own && e['role'] != 'assistant';
                               final role = e['role'];
                               final text = e['text'] as String? ?? '';
+                              final entryId =
+                                  '$share:${e['eventId'] ?? e['id'] ?? e['clientRequestId'] ?? i}';
                               final collapsible =
                                   role == 'tool' && toolNeedsCollapse(text);
                               final collapsed =
@@ -1476,14 +1479,6 @@ class _DevelopmentState extends State<DevelopmentPage>
                                                   fontWeight: FontWeight.w700,
                                                 ),
                                               ),
-                                              if (!own &&
-                                                  text.trim().isNotEmpty) ...[
-                                                const Spacer(),
-                                                MarkdownCopyButton(
-                                                  text,
-                                                  color: accent,
-                                                ),
-                                              ],
                                             ],
                                           ),
                                           const SizedBox(height: 7),
@@ -1491,6 +1486,31 @@ class _DevelopmentState extends State<DevelopmentPage>
                                             displayText,
                                             dense: intermediate,
                                           ),
+                                          if (role == 'assistant' &&
+                                              text.trim().isNotEmpty)
+                                            Align(
+                                              alignment: Alignment.centerRight,
+                                              child: Padding(
+                                                padding: const EdgeInsets.only(
+                                                  top: 5,
+                                                ),
+                                                child: Row(
+                                                  mainAxisSize:
+                                                      MainAxisSize.min,
+                                                  children: [
+                                                    TtsButton(
+                                                      entryId,
+                                                      text,
+                                                      color: accent,
+                                                    ),
+                                                    MarkdownCopyButton(
+                                                      text,
+                                                      color: accent,
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ),
                                           if (collapsible)
                                             Align(
                                               alignment: Alignment.centerRight,
