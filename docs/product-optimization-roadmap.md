@@ -304,7 +304,7 @@ Hub Relay
 4. 完成事件序号、确认、补发和幂等
 5. 固定 Link thread 与原生 session 的映射
 6. 统一 App 工作台、收件箱和工作页面状态
-7. 增加 A2A、ACP、附件和断线测试
+7. 增加内部 Work、ACP、附件和断线测试
 
 ### P1
 
@@ -313,7 +313,7 @@ Hub Relay
 3. 工作审计时间线（已实现 Node 审计读取和非内容事件记录）
 4. 受限执行模式（已实现进程环境配置，操作系统沙箱仍由部署环境提供）
 5. Agent Card 管理（等外部 IDE 或 Agent 出现实际 A2A 接入需求后再实现）
-6. GitHub、Slack 和 CI 事件入口
+6. GitHub、Slack 和 CI 事件入口（暂不纳入核心产品）
 7. Web 管理端（本机控制台已存在，统一管理视图仍待补齐）
 
 ### P2
@@ -332,7 +332,7 @@ Hub Relay
 
 - Codex 与 OpenCode 可以跨 Node 对话
 - Claude Code 或 Pi 可以通过 ACP 接入
-- 外部 A2A Python Agent 可以连接
+- 内部 Work 模型可以在 Link Node 之间传输 Message、Task、Artifact 和状态
 - 普通消息和长期任务都能完成
 - 工作可以追问、暂停、取消和继续
 
@@ -377,11 +377,11 @@ Hub Relay
 
 第一阶段实现统一 Work 模型和 Link 内部的 A2A 对齐语义。外部 A2A HTTP 互操作不属于当前阶段。
 
-第二阶段实现 Node 间 A2A 传输和可靠交付。
+第二阶段实现 Node 间内部 Work 传输和可靠交付。
 
 第三阶段完成 App 工作状态、推送和审计。
 
-第四阶段扩展 Hub 容灾、外部平台和更多客户端。
+第四阶段按实际需求扩展 Hub 容灾、外部平台和更多客户端。
 
 Link Hub 的核心方向是让本机 Agent 继续使用自己的能力，同时通过 Node 接入标准 A2A 协作网络。Hub 负责网络和身份，Node 负责本地执行和交付，App 负责人的工作入口。
 
@@ -390,3 +390,5 @@ Link Hub 的核心方向是让本机 Agent 继续使用自己的能力，同时�
 第一阶段的 Node 核心已经落地。`link_node.a2a` 提供统一的 Message、Task、Artifact 和状态映射，SQLite 保存 Link 工作与原生 session 的独立关系。当前代码不包含 A2A HTTP Gateway 或 Client，Link 直接通过自身的设备和节点协议传输这些语义。未来出现真实的 IDE A2A 接入需求时再增加独立适配器。
 
 节点间的现有 TLS、P2P、Relay、确认、去重和附件分片传输继续作为 Link 传输层。后续重点是可靠交付、Hub 主备、设备推送和管理体验。外部 A2A 互操作只有在目标 IDE 提供稳定支持后再单独评估。
+
+当前可交付范围包括 P0 的统一 Work 模型、Link 传输、Native session 映射、App 工作状态、内部 A2A 对齐测试、审计时间线和受限运行器进程配置。Hub 主备、系统级推送、统一管理视图和第三方事件入口仍需要额外的部署资源或明确的产品场景，暂不伪装成已完成能力。
