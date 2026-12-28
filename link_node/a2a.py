@@ -1,7 +1,8 @@
 """A small, provider-neutral A2A work model.
 
 The Link event log is the durable source of truth.  This module only provides
-the public A2A vocabulary and deterministic projections at the Node boundary.
+the internal A2A-aligned vocabulary and deterministic projections used by the
+Node boundary.
 It deliberately does not start a model, own a native session, or duplicate
 MCP.  Those responsibilities stay with the configured Node adapters.
 """
@@ -148,7 +149,7 @@ class A2ATask(Model):
 
 
 class AgentCard(Model):
-    """The stable subset of an A2A Agent Card emitted by Link Node."""
+    """An internal capability description reserved for future interop."""
 
     name: str
     description: str
@@ -203,7 +204,7 @@ class Work(Model):
 
 
 def link_id(value: str | None, prefix: str) -> str:
-    """Convert an external A2A identifier into a safe Link identifier."""
+    """Convert an external-style identifier into a safe Link identifier."""
 
     if isinstance(value, str) and _ID.fullmatch(value):
         return value
