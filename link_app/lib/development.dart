@@ -431,7 +431,7 @@ class _DevelopmentState extends State<DevelopmentPage>
         if (state != 'offline') setState(() => state = 'offline');
         return;
       }
-      final reply = await node.project(share, allowCachedShare: true);
+      final reply = await node.readProject(share, force: true);
       if (!mounted || !known || token != refreshToken) return;
       final fetched = _deduplicateMessages(
         _markLocalMessages((reply['messages'] as List).cast<Json>()),

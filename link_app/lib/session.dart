@@ -81,6 +81,67 @@ class NodeSession extends ChangeNotifier {
 
   Json? cachedDevelopment(String share) => cache?.development(share);
 
+  // Development pages and the workbench use the same native session source.
+  // Keep the request and its latest page here so two widgets reacting to one
+  // device event cannot start competing reads or let an older response win.
+  final _projectSnapshots = <String, Json>{};
+  final _projectReads = <String, Future<Json>>{};
+  final _dirtyProjects = <String>{};
+  int _projectEpoch = 0;
+
+  Json? projectSnapshot(String share) => _projectSnapshots[share];
+
+  void invalidateProject(String share) {
+    _projectEpoch++;
+    _dirtyProjects.add(share);
+  }
+
+  void _invalidateProjects() {
+    _projectEpoch++;
+    _dirtyProjects.addAll(_projectSnapshots.keys);
+  }
+
+  /// Read one native project page through the session-level coordinator.
+  /// Concurrent callers share one request. If a device event arrives while a
+  /// request is in flight, the stale response is discarded and read once more.
+  Future<Json> readProject(String share, {bool force = true}) {
+    final pending = _projectReads[share];
+    if (pending != null) return pending;
+    if (!force && !_dirtyProjects.contains(share)) {
+      final cached = _projectSnapshots[share];
+      if (cached != null) return Future<Json>.value(cached);
+    }
+    late final Future<Json> future;
+    future = () async {
+      for (var attempt = 0; attempt < 2; attempt++) {
+        final epoch = _projectEpoch;
+        final page = await project(share, allowCachedShare: true);
+        if (epoch == _projectEpoch || attempt == 1) {
+          _projectSnapshots[share] = page;
+          _dirtyProjects.remove(share);
+          return page;
+        }
+      }
+      throw StateError('project read did not settle');
+    }();
+    _projectReads[share] = future;
+    unawaited(
+      future.then<void>(
+        (_) {
+          if (identical(_projectReads[share], future)) {
+            _projectReads.remove(share);
+          }
+        },
+        onError: (Object error, StackTrace stack) {
+          if (identical(_projectReads[share], future)) {
+            _projectReads.remove(share);
+          }
+        },
+      ),
+    );
+    return future;
+  }
+
   Future<void> cacheDevelopment(String share, Json page) async {
     await cache?.mergeDevelopment(share, page);
   }
@@ -187,12 +248,15 @@ class NodeSession extends ChangeNotifier {
     String? effort,
     List<Json>? attachments,
     bool allowCachedShare = false,
-  }) {
+  }) async {
     if (!canSend ||
         (!projects.any((p) => p['id'] == share) && !allowCachedShare)) {
       throw const LinkError('项目未连接或已停止分享');
     }
-    return _read(text == null ? Wire.developmentRead : Wire.developmentSend, {
+    final operation = text == null
+        ? Wire.developmentRead
+        : Wire.developmentSend;
+    final result = await _read(operation, {
       'share': share,
       'text': ?text,
       'model': ?model,
@@ -200,6 +264,8 @@ class NodeSession extends ChangeNotifier {
       'attachments': ?attachments,
       if (text != null) 'clientRequestId': request!,
     }, project: true);
+    if (text != null) invalidateProject(share);
+    return result;
   }
 
   List<Json> get identities =>
@@ -395,6 +461,7 @@ class NodeSession extends ChangeNotifier {
       channel.changes.listen((hint) {
         if (_channel == channel) {
           _recordChangeHint(hint);
+          _invalidateProjects();
           changeSignal++;
           _changed = true;
           _notify();
@@ -483,6 +550,7 @@ class NodeSession extends ChangeNotifier {
     channel?.close();
     online = connecting = _syncing = _changed = false;
     _changeHint = null;
+    _invalidateProjects();
     status = error.message;
     _retry?.cancel();
     if (error.retry && !device.pending) {
@@ -494,6 +562,7 @@ class NodeSession extends ChangeNotifier {
   }
 
   void _apply(Json snapshot) {
+    _invalidateProjects();
     if (snapshot['self'] != device.endpoint.address ||
         snapshot['human'] != true ||
         snapshot['name'] != device.endpoint.owner) {
@@ -542,6 +611,8 @@ class NodeSession extends ChangeNotifier {
     if (awaitingReceipt) throw const LinkError('请先核对上次提交的结果');
     final identity = identities.firstWhere((i) => i['name'] == name);
     _selected = name == device.endpoint.owner ? null : name;
+    _projectSnapshots.clear();
+    _dirtyProjects.clear();
     history.clear();
     _setContacts(identity);
     _notify();
@@ -1038,6 +1109,9 @@ class NodeSession extends ChangeNotifier {
     _retry?.cancel();
     _channel?.close();
     _channel = null;
+    _projectReads.clear();
+    _projectSnapshots.clear();
+    _dirtyProjects.clear();
     super.dispose();
   }
 }

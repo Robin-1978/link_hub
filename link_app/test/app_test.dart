@@ -64,6 +64,7 @@ class FakeNode implements Channel {
   bool writable = true, dropReceipt = false;
   bool omitNodeVersion = false;
   bool echoNativeMessageOnDevelopmentSend = false;
+  Completer<void>? projectPause;
   String self = 'east/robin';
   int revision = 1;
   List<Json> developmentMessages = const [];
@@ -117,6 +118,7 @@ class FakeNode implements Channel {
         ];
         return {'state': 'opened', 'share': 'active'};
       case Wire.developmentRead:
+        await projectPause?.future;
         return {
           'state': prompt == null ? 'running' : 'waiting',
           'messages': developmentMessages,
@@ -148,7 +150,7 @@ class FakeNode implements Channel {
           'human': true,
           'writable': writable,
           'threads': threads,
-              if (!omitNodeVersion) 'nodeVersion': '0.22.1',
+          if (!omitNodeVersion) 'nodeVersion': '0.22.1',
           'p2p': ?p2p,
           'admin': ?admin,
           'rooms': ['team'],
@@ -885,6 +887,56 @@ void main() {
     expect(fake.methods, isNot(contains(Wire.syncSnapshot)));
     await tester.pumpWidget(const SizedBox());
   });
+
+  test(
+    'NodeSession coalesces project reads and retries a stale response',
+    () async {
+      final project = <String, dynamic>{
+        'id': 'active',
+        'agent': 'codex',
+        'provider': 'codex',
+        'title': '当前开发',
+      };
+      final fake = FakeNode()
+        ..admin = {
+          'identities': <Json>[
+            {
+              'name': 'codex',
+              'self': 'east/codex',
+              'human': false,
+              'provider': 'codex',
+              'peers': <Json>[],
+              'rooms': <String>[],
+            },
+          ],
+          'development': [project],
+        };
+      final session = createSession(fake, admin: true);
+      await session.start();
+      fake.methods.clear();
+      final pages = await Future.wait([
+        session.readProject('active'),
+        session.readProject('active'),
+      ]);
+      expect(pages, hasLength(2));
+      expect(
+        fake.methods.where((method) => method == Wire.developmentRead),
+        hasLength(1),
+      );
+
+      fake.methods.clear();
+      fake.projectPause = Completer<void>();
+      final pending = session.readProject('active');
+      await Future<void>.delayed(Duration.zero);
+      fake.changed.add(const {});
+      fake.projectPause!.complete();
+      await pending;
+      expect(
+        fake.methods.where((method) => method == Wire.developmentRead),
+        hasLength(2),
+      );
+    },
+  );
 
   test('a lost direct write is never replayed on the fallback', () async {
     final relay = FakeNode()..p2p = 'cloudflare';
