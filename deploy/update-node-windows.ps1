@@ -25,7 +25,17 @@ function Wait-NodeReady([int]$Seconds = 30) {
     do {
         if ((Test-Path -LiteralPath (Join-Path $NodeHome 'node.lock')) -and
             (Test-Path -LiteralPath (Join-Path $NodeHome 'node.sock'))) {
-            return $true
+            $urlFile = Join-Path $NodeHome 'console.url'
+            if (Test-Path -LiteralPath $urlFile) {
+                try {
+                    $url = (Get-Content -LiteralPath $urlFile -Raw).Trim()
+                    $response = Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 3
+                    if ($response.StatusCode -eq 200) { return $true }
+                } catch {
+                    # The service may have created its socket before the web
+                    # console finished binding. Keep waiting until the deadline.
+                }
+            }
         }
         Start-Sleep -Milliseconds 500
     } while ((Get-Date) -lt $deadline)
@@ -92,6 +102,7 @@ function Apply-Update {
     $newExecutable = New-NodeRelease
     $newCommand = '"{0}" serve "{1}" --web 8787' -f $newExecutable, $NodeHome
     try {
+        Remove-Item -LiteralPath (Join-Path $NodeHome 'console.url') -Force -ErrorAction SilentlyContinue
         if ($service) {
             Enable-ServiceRecovery
             Set-ServiceCommand $newCommand

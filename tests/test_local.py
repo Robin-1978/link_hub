@@ -109,6 +109,23 @@ def test_cli_lock_and_stale_console(tmp_path):
             node.wait(timeout=10)
 
 
+def test_bootstrap_creates_owner_and_agent_without_secrets_in_output(tmp_path):
+    home = tmp_path / "fresh-node"
+    command = [sys.executable, "-m", "link_node"]
+    result = subprocess.run(
+        [*command, "bootstrap", home, "lab", "opencode"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "token" not in result.stdout.lower()
+    config = json.loads((home / "node.json").read_text())
+    assert set(config["agents"]) == {"owner", "opencode"}
+    assert config["agents"]["opencode"]["contacts"] == {"lab/owner": []}
+    assert config["agents"]["owner"]["contacts"] == {"lab/opencode": []}
+    assert not config.get("hub")
+
+
 async def test_cancellation_stops_descendants(tmp_path):
     child = (
         "from pathlib import Path; import time; Path('ready').touch(); "

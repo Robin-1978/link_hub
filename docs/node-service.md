@@ -13,6 +13,17 @@ systemctl --user status link-node.service
 
 安装脚本创建用户级 systemd 服务，监听 `127.0.0.1:8787`，使用 `UMask=0077`，失败自动重启。需要覆盖配置目录时设置 `LINK_NODE_HOME`。
 
+新机器可以在安装时一起初始化。`LINK_NODE_JOIN_LINK` 只应从本机安全输入，不能写入仓库或聊天记录：
+
+```bash
+LINK_NODE_ID=june \
+LINK_NODE_AGENTS=opencode \
+LINK_NODE_JOIN_LINK='wss://hub.example/link#join=一次性内容' \
+./deploy/install-node.sh
+```
+
+脚本会先创建 Node 身份，再兑换一次性入网链接，最后启动服务。没有 `LINK_NODE_JOIN_LINK` 时会创建本地 Node，之后可通过本机控制台执行 `join-hub`。
+
 ## Windows
 
 在 PowerShell 中以管理员身份执行：
@@ -22,6 +33,25 @@ systemctl --user status link-node.service
 ```
 
 脚本会要求输入运行服务的 Windows 用户凭据。这个用户应当就是已经登录 Codex 或 OpenCode 的用户。服务只监听本机管理页面，配置目录默认是 `$HOME\.link\node`，可用 `-NodeHome` 覆盖。
+
+空目录可以直接初始化。下面的命令会创建 `owner` 和 `opencode` 两个本地身份。一次性入网链接只在本机参数中使用：
+
+```powershell
+.\deploy\install-node-windows.ps1 `
+  -NodeId june `
+  -Agents opencode `
+  -JoinLink 'wss://hub.example/link#join=一次性内容'
+```
+
+首次安装结束前，脚本会等待本地控制台实际返回 HTTP 200。仅看到 Windows 服务处于 `Running` 不代表 Node 已经就绪。
+
+也可以先使用命令行完成初始化，再安装服务：
+
+```powershell
+python -m link_node bootstrap "$HOME\.link\node" june opencode
+```
+
+`bootstrap` 只生成本机证书、Agent 凭据和本地 owner 联系人，不会输出令牌。入网失败会保留本地 Node，方便稍后用 `join-hub` 重试。
 
 ## 更新
 
@@ -34,7 +64,7 @@ $packageDir = (Resolve-Path .).Path
 .\update-node-windows.ps1 -PackageDir $packageDir -NodeHome "$env:LOCALAPPDATA\Link\east" -ServiceName LinkNode -NodeTaskName link-node
 ```
 
-这个脚本只更新 Node 包，不改 `node.json`、证书、数据库、原生客户端登录态或 Hub。它既能切换 `LinkNode` Windows 服务，也能切换名为 `link-node` 的已有计划任务。它用本机 `node.sock` 和锁文件确认新进程真的在线。计划任务和更新脚本必须在 Node 之外运行。不要从 ACP 中直接执行 `Stop-Service`、删除服务或用 `pip install` 后再杀掉当前 Node。首次安装仍使用 `install-node-windows.ps1`，它发现已有服务或 `link-node` 计划任务时会自动转交给安全更新脚本。
+这个脚本只更新 Node 包，不改 `node.json`、证书、数据库、原生客户端登录态或 Hub。它既能切换 `LinkNode` Windows 服务，也能切换名为 `link-node` 的已有计划任务。它会清理旧的控制台就绪标记，等待新的本地控制台返回 HTTP 200，再认为更新成功。健康检查失败时自动恢复旧的启动命令。计划任务和更新脚本必须在 Node 之外运行。不要从 ACP 中直接执行 `Stop-Service`、删除服务或用 `pip install` 后再杀掉当前 Node。首次安装仍使用 `install-node-windows.ps1`，它发现已有服务或 `link-node` 计划任务时会自动转交给安全更新脚本。
 
 Linux 继续使用 `install-node.sh` 的独立 release 目录和 systemd 重启策略。Windows 安装脚本也会登记三次递增延迟的服务崩溃恢复。这个恢复只处理进程崩溃，人工停止服务不会被悄悄拉起。升级完成后都要检查本机控制台能打开，再检查 Hub 连接和一轮只读会话。
 

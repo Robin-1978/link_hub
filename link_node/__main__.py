@@ -377,6 +377,24 @@ async def probe_acp(argv):
     return result | {"kind": "acp", "argv": command}
 
 
+async def bootstrap_node(home, node_id, agents, human, join_link=None):
+    """Create a new Node and optionally redeem one Hub invite in one run.
+
+    The invite is consumed only after the local identity and certificate have
+    been written. A failed enrollment leaves a valid local-only Node so the
+    owner can retry ``join-hub`` without regenerating its identity.
+    """
+    initialize(home, node_id, agents, human=human)
+    if not join_link:
+        return
+    node = Node(home)
+    try:
+        await node.membership.join(join_link)
+    finally:
+        await node.management.pairing.close()
+        node.store.db.close()
+
+
 def main():
     parser = argparse.ArgumentParser(description="Local Link Hub node")
     commands = parser.add_subparsers(required=True, dest="operation")
@@ -390,6 +408,18 @@ def main():
     init.add_argument("--human", help="create an independent local console identity")
     init.add_argument("--hub", help="WebSocket URL ending in /link (prompt for the node token)")
     init.add_argument("--ca", help="path to private CA for the hub")
+    bootstrap = commands.add_parser(
+        "bootstrap",
+        help="create a Node with a local owner and optionally join Hub with one invite",
+    )
+    bootstrap.add_argument("home", type=Path)
+    bootstrap.add_argument("node_id")
+    bootstrap.add_argument("agents", nargs="*")
+    bootstrap.add_argument("--human", default="owner", help="local owner identity")
+    bootstrap.add_argument(
+        "--join",
+        help="one-time wss://.../link#join=... invite; omitted keeps the Node local",
+    )
     start = commands.add_parser("serve")
     start.add_argument("home", type=Path)
     start.add_argument(
@@ -441,6 +471,25 @@ def main():
         if args.hub:
             hub = Hub(url=args.hub, token=getpass.getpass("Hub token: "), ca=args.ca)
         initialize(home, args.node_id, args.agents, human=args.human, hub=hub)
+        return
+    if args.operation == "bootstrap":
+        try:
+            asyncio.run(
+                bootstrap_node(
+                    home,
+                    args.node_id,
+                    args.agents,
+                    args.human,
+                    args.join,
+                )
+            )
+            print(f"Link Node 已初始化：{home}")
+            if args.join:
+                print("已加入 Hub。请启动 serve，再用本机控制台绑定 App。")
+            else:
+                print("当前为本地模式。需要入网时再执行 join-hub。")
+        except (OSError, ValueError, TypeError, asyncio.TimeoutError) as exc:
+            parser.error(str(exc))
         return
     try:
         require_private(home)

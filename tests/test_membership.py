@@ -7,7 +7,7 @@ from websockets.asyncio.client import connect
 from websockets.asyncio.server import serve
 
 from link_hub.__main__ import Relay
-from link_node.__main__ import Node
+from link_node.__main__ import Node, bootstrap_node
 from link_node.config import Hub, initialize
 from link_node.owner_cli import call
 from link_node.transport import connect_hub
@@ -153,6 +153,34 @@ async def test_headless_enrollment_and_one_time_invite(tmp_path):
     assert restored.directory.number("linux") == linux.membership.number
     assert linux.cfg.hub.token.encode() not in (tmp_path / "pairs.sqlite").read_bytes()
     restored.invites.db.close()
+
+
+async def test_bootstrap_redeems_invite_without_starting_a_node_service(tmp_path):
+    tokens = {"alpha": "a" * 42}
+    db = str(tmp_path / "pairs.sqlite")
+    relay = Relay(tokens, [], db, ["alpha"])
+    async with serve(relay.handle, "127.0.0.1", 0) as server:
+        port = server.sockets[0].getsockname()[1]
+        hub = Hub(url=f"ws://127.0.0.1:{port}/link", token=tokens["alpha"])
+        alpha_home = tmp_path / "alpha"
+        initialize(alpha_home, "alpha", ["bot"], human="owner", hub=hub)
+        alpha = Node(alpha_home)
+        task = asyncio.create_task(alpha.run())
+        try:
+            await wait(lambda: alpha.membership.online)
+            invite = (await call(alpha_home, "invite-node"))["link"]
+            linux_home = tmp_path / "linux"
+            await bootstrap_node(linux_home, "linux", ["opencode"], "owner", invite)
+            cfg = json.loads((linux_home / "node.json").read_text())
+            assert cfg["hub"]["url"] == hub.url
+            assert cfg["hub"]["token"] != hub.token
+            assert set(cfg["agents"]) == {"owner", "opencode"}
+            assert not (linux_home / "joining.json").exists()
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            alpha.store.db.close()
+    relay.invites.db.close()
 
 
 async def test_phone_and_browser_share_contact_approval(tmp_path):
