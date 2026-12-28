@@ -117,7 +117,7 @@ async def test_live_invitation_permissions_and_restart(tmp_path, monkeypatch):
             "west/owner": [],
             "east/owner": [],
         }
-        assert not west.cfg.agents["agent"].contacts
+        assert west.cfg.agents["agent"].contacts == {"west/owner": []}
         assert not (east.home / "mcp-owner.json").exists()
         await post(a, "send", name="owner", to="west/bot", text="hello")
         await wait(lambda: west.store.recent("west/bot", "east/owner"))
@@ -140,7 +140,7 @@ async def test_live_invitation_permissions_and_restart(tmp_path, monkeypatch):
         await wait(lambda: east.store.recent("east/owner", "west/bot")[-1]["text"] == "ok")
         await post(b, "join", name="agent", code=code)
         await phase(b, "failed")
-        assert not west.cfg.agents["agent"].contacts
+        assert west.cfg.agents["agent"].contacts == {"west/owner": []}
         assert all(code.encode() not in p.read_bytes() for p in tmp_path.rglob("*") if p.is_file())
     assert not (east.home / "console.url").exists()
     restored = Relay(TOKENS, [], str(tmp_path / "pairs.sqlite"))
