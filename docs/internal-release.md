@@ -59,13 +59,13 @@ Hub 配置需要保留配对数据库，并明确允许哪个已登记节点邀�
 link_node invite-node <alpha 的 Node 数据目录>
 ```
 
-把命令输出的完整 `wss://.../link#join=...` 链接通过安全渠道交给新机器。新机器先初始化一个没有 `--hub` 的 Node，再启动它，最后在本机网页选择「加入 Hub」，或运行：
+把命令输出的完整 `wss://.../link#join=...` 链接通过安全渠道交给新机器。新机器可以用一次命令完成初始化和入网：
 
 ```bash
-link_node join-hub <新 Node 数据目录>
+link_node bootstrap <新 Node 数据目录> june opencode --join 'wss://.../link#join=...'
 ```
 
-新 Node 会生成并保存自己的 Hub 凭据。加入 Hub 后，再用识别号或地址申请联系人。联系人配对决定 Agent 能否通信，和 Node 入网是两个步骤。`bind-app` 只用于手机扫码绑定 Node 管理员。
+`bootstrap` 会生成并保存新 Node 的 Hub 凭据。入网失败会保留本地身份，稍后可启动 Node 后用本机控制台重试 `join-hub`。加入 Hub 后，再用识别号或地址申请联系人。联系人配对决定 Agent 能否通信，和 Node 入网是两个步骤。`bind-app` 只用于手机扫码绑定 Node 管理员。
 
 如果 Hub 没有启用动态配对，管理员可以为新 Node 分配独立静态令牌。不要复用其他 Node 的令牌，也不要把 Hub 令牌放进聊天记录。
 

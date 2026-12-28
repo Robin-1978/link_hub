@@ -1,6 +1,6 @@
 # Link App 产品审查
 
-审查日期为 2026-12-28，基线为 App 0.0.56、Node 0.20.7。审查依据包括当前 Flutter 页面源码、Android 构建验收、设备互通测试和 Node 的模块边界。
+审查日期为 2026-12-29，基线为 App 0.0.64、Node 0.23.2。审查依据包括当前 Flutter 页面源码、Android 构建验收、设备互通测试和 Node 的模块边界。
 
 ## 结论
 
@@ -24,7 +24,7 @@ Link App 当前保留两个一级入口，工作台和节点。
 | 视觉一致性 | 8/10 | Material 3、卡片、颜色和 Markdown 风格统一，局部信息密度偏低 |
 | 实时性 | 8/10 | 已接入带身份和联系人范围的增量提示，页面保留静默补偿和强制重读 |
 
-当前版本可以进入自建 Hub 的公开预览。核心链路没有发现 P0 阻塞项，剩余工作集中在管理页收敛、真实设备覆盖和后台通知。
+当前版本可以进入自建 Hub 的公开预览。核心链路没有发现 P0 阻塞项，剩余工作集中在 Windows 实机覆盖和后台通知。新 Node 的空目录初始化、事件协调器和服务就绪检查已经补齐。
 
 ## 页面逐项审查
 
@@ -91,14 +91,14 @@ App 不再设置独立的会话一级页面。工作台始终提供 Link 收件�
 
 从 Agent 卡片进入项目，再选择原生会话，最后进入开发工作区，层级符合真实开发流程。项目选择、新建目录、继续已有会话、队列、停止、模型选择、附件和权限确认都已经覆盖。
 
-当前最需要改进的是状态表达。排队区和原生客户端原因已经接入。
+当前最需要改进的是状态表达。排队区和原生客户端原因已经接入，NodeSession 现在统一协调开发页读取。
 
 - “Codex 未就绪”现在显示可执行的原因，例如客户端未启动、登录态不可用或原生连接超时
 - 模型按钮现在带下拉符号，默认明确显示沿用会话模型
 - 排队区现在可展开显示顺序和摘要。取消单条属于下一轮能力，当前保留“停止当前，继续队列”避免破坏原生队列语义
 - 工具输出折叠策略合理，文件 diff 应提供独立的文件卡片和展开入口
 
-开发工作区的刷新按钮可以保留为故障恢复入口。实时更新应由 Node 的事件流负责，页面定时读取只做静默补偿。
+开发工作区的刷新按钮可以保留为故障恢复入口。实时更新由 Node 的事件流负责，页面定时读取只做静默补偿。相同会话的并发读取已经在 NodeSession 中合并，事件与读取竞争时会自动重读。
 
 ### Agent 追问和操作确认
 
@@ -148,11 +148,11 @@ App 不再设置独立的会话一级页面。工作台始终提供 Link 收件�
 
 ### 需要收敛的架构问题
 
-#### P0 统一实时同步，已完成第一阶段
+#### P0 统一实时同步，已完成
 
 Node 现在在 `sync.changed` 中发送身份、版本和受影响联系人范围。App 先同步快照，再只拉取受影响联系人。未知或空范围仍走完整同步，刷新按钮保留为强制重读入口。
 
-下一阶段可以把开发项目事件也接入同一个协调器。当前开发页使用事件触发、缓存合并和静默补偿，已经避免正常情况下的整页闪烁。
+开发项目事件已经接入 NodeSession 协调器。它合并相同会话的并发读取，在事件到达时使快照失效，并丢弃读取期间过期的响应。页面只保留低频恢复读取。
 
 #### P1 拆分原生适配器，已完成边界拆分
 
@@ -170,23 +170,23 @@ Node 已经用同一事件存储保存消息和任务，但 App 对普通聊天�
 
 App 和 Node 现在使用分片流式上传、下载和哈希校验，32 MiB 的单文件限制保持不变。后续可以再增加可恢复的中断续传，当前不阻塞公开预览。
 
-#### P2 服务化部署，已补齐基础入口
+#### P2 服务化部署，已补齐首次入网和就绪检查
 
-Node 本身已经是可长期运行的守护进程。仓库现在提供 `deploy/link-node.service`、`deploy/install-node.sh`、`deploy/install-node-windows.ps1` 和 `deploy/update-node-windows.ps1`。Linux 使用用户级 systemd，Windows 使用指定 Windows 用户注册服务，以便继承该用户的 Codex/OpenCode 登录态。Windows 更新由独立计划任务执行，先准备新虚拟环境，再切换服务并在本地控制台就绪检查失败时回退。服务进程崩溃有递增延迟恢复，人工停止不会被悄悄拉起。
+Node 本身已经是可长期运行的守护进程。仓库现在提供 `link_node bootstrap`、`deploy/link-node.service`、`deploy/install-node.sh`、`deploy/install-node-windows.ps1` 和 `deploy/update-node-windows.ps1`。Linux 使用用户级 systemd，Windows 使用指定 Windows 用户注册服务，以便继承该用户的 Codex/OpenCode 登录态。Windows 更新由独立计划任务执行，先准备新虚拟环境，再切换服务，访问本地控制台返回 HTTP 200 后才判定成功，失败自动回退。服务进程崩溃有递增延迟恢复，人工停止不会被悄悄拉起。
 
 ## 推荐的下一轮顺序
 
-1. 把开发项目事件也纳入统一同步协调器，继续解决极端断线场景
+1. 补充 Windows 实机安装、升级和回滚验收
 2. 在真实设备上继续验证不同屏幕尺寸和系统语言，保持管理页的低信息密度
-3. 将 Node 服务升级脚本接入正式发布流水线并补充 Windows 实机验收
-4. 增加搜索和归档
+3. Android 系统级推送按实际场景再决定
+4. 搜索和归档等规模化能力继续延后
 
 ## 验证记录
 
 - `link_app` 已有 Android 预览图覆盖工作台、会话、聊天、历史会话、节点管理、绑定、项目和审批页面
-- `.venv/bin/pytest -q tests/test_devices.py tests/test_projects.py` 通过，34 passed
+- `pytest -q` 通过，当前为 212 passed，2 skipped
 - Node 适配器已拆为 `project_adapters.py`、`codex_adapter.py` 和 `opencode_adapter.py`
 - Linux 和 Windows Node 服务安装入口已经加入 `deploy/`
-- `/ssd/ssd-cache/per-mobile/flutter/bin/flutter analyze` 通过，`flutter test` 通过，48 个 Flutter 测试全部通过
-- 使用 `/ssd/ssd-cache/per-mobile/jdk-17.0.15+6` 构建 Android ARM64 签名 Release。Release 通过 zipalign、单签名和 ARM64 校验，版本为 App 0.0.56，SHA-256 由发布记录提供
+- `/ssd/ssd-cache/per-mobile/flutter/bin/flutter analyze` 通过，`flutter test` 通过，当前 54 个 Flutter 测试全部通过
+- 使用 `/ssd/ssd-cache/per-mobile/jdk-17.0.15+6` 构建 Android ARM64 签名 Release。当前构建环境的 Flutter 分析和 App 测试通过，发布版本以 `link_app/pubspec.yaml` 为准
 - 当前工作区包含协议、同步、开发页和部署入口的实现变更，已提交并推送到 origin/main
