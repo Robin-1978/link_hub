@@ -71,6 +71,7 @@ class _ConversationState extends State<Conversation> {
   final keyboard = FocusNode();
   final timeline = ScrollController();
   bool sending = false, loading = false, attaching = false;
+  double? attachmentProgress;
   final downloadingAttachments = <String>{};
   final attachmentStatuses = <String, String>{};
   bool checkingHost = false;
@@ -102,8 +103,12 @@ class _ConversationState extends State<Conversation> {
       thread = cachedHistory();
     }
     restoreDraft();
-    refreshTimer = Timer.periodic(const Duration(seconds: 8), (_) {
-      if (mounted && node.online) unawaited(node.refresh());
+    refreshTimer = Timer.periodic(const Duration(seconds: 20), (_) {
+      if (mounted && node.online) {
+        // SSE is the normal update path. This is only a quiet recovery read
+        // for a missed notification and must not resync every conversation.
+        unawaited(node.refreshConversation(peer));
+      }
     });
     if (event != null &&
         workTypeOf(event) == 'input_required' &&
@@ -415,13 +420,32 @@ class _ConversationState extends State<Conversation> {
     if (!node.canSend || !member || sending || attaching) return;
     final picked = await FilePicker.pickFiles(type: FileType.any);
     if (!mounted || picked.isEmpty) return;
-    setState(() => attaching = true);
+    final sizes = <int>[for (final file in picked) (await file.length()) ?? 0];
+    final total = sizes.fold<int>(0, (sum, size) => sum + size);
+    var completed = 0;
+    setState(() {
+      attaching = true;
+      attachmentProgress = total > 0 ? 0 : null;
+    });
     try {
       final attachments = <Json>[];
-      for (final file in picked) {
+      for (var i = 0; i < picked.length; i++) {
+        final file = picked[i];
         final path = file.path;
         if (path == null) throw const LinkError('无法读取所选文件');
-        attachments.add(await node.uploadAttachment(File(path)));
+        attachments.add(
+          await node.uploadAttachment(
+            File(path),
+            onProgress: (done, size) {
+              if (!mounted || total <= 0) return;
+              setState(
+                () => attachmentProgress =
+                    (completed + done) / total.clamp(1, 1 << 60),
+              );
+            },
+          ),
+        );
+        completed += sizes[i];
       }
       if (threaded) threadId ??= newThreadId();
       final names = attachments.map((a) => a['name']).join('、');
@@ -441,7 +465,12 @@ class _ConversationState extends State<Conversation> {
     } catch (e) {
       if (mounted) notice(context, e);
     } finally {
-      if (mounted) setState(() => attaching = false);
+      if (mounted) {
+        setState(() {
+          attaching = false;
+          attachmentProgress = null;
+        });
+      }
     }
   }
 
@@ -459,7 +488,9 @@ class _ConversationState extends State<Conversation> {
         attachment,
         onProgress: (done, total) {
           if (!mounted || total <= 0) return;
-          setState(() => attachmentStatuses[id] = '正在保存 ${done * 100 ~/ total}%');
+          setState(
+            () => attachmentStatuses[id] = '正在保存 ${done * 100 ~/ total}%',
+          );
         },
       );
       if (mounted) {
@@ -499,7 +530,9 @@ class _ConversationState extends State<Conversation> {
         attachment,
         onProgress: (done, total) {
           if (!mounted || total <= 0) return;
-          setState(() => attachmentStatuses[id] = '正在准备预览 ${done * 100 ~/ total}%');
+          setState(
+            () => attachmentStatuses[id] = '正在准备预览 ${done * 100 ~/ total}%',
+          );
         },
       );
       if (!mounted) return;
@@ -1100,9 +1133,12 @@ class _ConversationState extends State<Conversation> {
               IconButton(
                 onPressed: sendable && !attaching ? pickAttachments : null,
                 icon: attaching
-                    ? const SizedBox.square(
+                    ? SizedBox.square(
                         dimension: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2),
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          value: attachmentProgress,
+                        ),
                       )
                     : const Icon(Icons.attach_file_rounded),
                 tooltip: tr(context, '添加文件或图片', 'Attach file or image'),

@@ -63,6 +63,7 @@ class _DevelopmentState extends State<DevelopmentPage>
   bool manualRefreshing = false;
   bool interrupting = false;
   bool attaching = false;
+  double? attachmentProgress;
   int revision = 0;
   int refreshToken = 0;
   int nodeRevision = -1;
@@ -665,14 +666,33 @@ class _DevelopmentState extends State<DevelopmentPage>
     if (attaching || !known || !node.canSend) return;
     final picked = await FilePicker.pickFiles(type: FileType.any);
     if (!mounted || picked.isEmpty) return;
-    setState(() => attaching = true);
+    final sizes = <int>[for (final file in picked) (await file.length()) ?? 0];
+    final total = sizes.fold<int>(0, (sum, size) => sum + size);
+    var completed = 0;
+    setState(() {
+      attaching = true;
+      attachmentProgress = total > 0 ? 0 : null;
+    });
     try {
       final uploaded = <Json>[];
-      for (final file in picked) {
+      for (var i = 0; i < picked.length; i++) {
+        final file = picked[i];
         if (file.path == null) {
           throw const LinkError('无法读取所选文件');
         }
-        uploaded.add(await node.uploadAttachment(File(file.path!)));
+        uploaded.add(
+          await node.uploadAttachment(
+            File(file.path!),
+            onProgress: (done, size) {
+              if (!mounted || total <= 0) return;
+              setState(
+                () => attachmentProgress =
+                    (completed + done) / total.clamp(1, 1 << 60),
+              );
+            },
+          ),
+        );
+        completed += sizes[i];
       }
       if (mounted) {
         setState(
@@ -682,7 +702,12 @@ class _DevelopmentState extends State<DevelopmentPage>
     } catch (error) {
       if (mounted) notice(context, error);
     } finally {
-      if (mounted) setState(() => attaching = false);
+      if (mounted) {
+        setState(() {
+          attaching = false;
+          attachmentProgress = null;
+        });
+      }
     }
   }
 
@@ -824,8 +849,11 @@ class _DevelopmentState extends State<DevelopmentPage>
               for (final change in changes) ...[
                 Row(
                   children: [
-                    Icon(Icons.insert_drive_file_outlined,
-                        size: 17, color: scheme.primary),
+                    Icon(
+                      Icons.insert_drive_file_outlined,
+                      size: 17,
+                      color: scheme.primary,
+                    ),
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
@@ -850,8 +878,8 @@ class _DevelopmentState extends State<DevelopmentPage>
                   child: SelectableText.rich(
                     TextSpan(
                       children: [
-                        for (final line in (change['diff'] as String? ?? '')
-                            .split('\n'))
+                        for (final line
+                            in (change['diff'] as String? ?? '').split('\n'))
                           TextSpan(
                             text: '$line\n',
                             style: TextStyle(
@@ -1704,6 +1732,14 @@ class _DevelopmentState extends State<DevelopmentPage>
                                             dimension: 17,
                                             child: CircularProgressIndicator(
                                               strokeWidth: 2,
+                                            ),
+                                          )
+                                        : attaching
+                                        ? SizedBox.square(
+                                            dimension: 17,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                              value: attachmentProgress,
                                             ),
                                           )
                                         : Icon(

@@ -774,7 +774,11 @@ class NodeSession extends ChangeNotifier {
   Future<Json> readCase(String caseId, int cursor) =>
       _read(Wire.caseGet, {'caseId': caseId, 'cursor': cursor});
 
-  Future<Json> uploadAttachment(File file, {String? mime}) async {
+  Future<Json> uploadAttachment(
+    File file, {
+    String? mime,
+    void Function(int done, int total)? onProgress,
+  }) async {
     final channel = _channel;
     if (channel == null || !canSend) throw const LinkError('节点离线或当前设备只读');
     final size = await file.length();
@@ -811,6 +815,7 @@ class NodeSession extends ChangeNotifier {
           throw const LinkError('附件上传偏移未推进');
         }
         offset = end;
+        onProgress?.call(offset, size);
       }
     } finally {
       await input.close();
@@ -835,7 +840,10 @@ class NodeSession extends ChangeNotifier {
     // Keep the user-visible download idempotent. The private copy is the
     // verified source for previews and the Android MediaStore export.
     if (await _validAttachmentCopy(destination, attachment)) {
-      onProgress?.call((attachment['size'] as num).toInt(), (attachment['size'] as num).toInt());
+      onProgress?.call(
+        (attachment['size'] as num).toInt(),
+        (attachment['size'] as num).toInt(),
+      );
       return destination;
     }
     final channel = _channel;

@@ -297,7 +297,12 @@ class Catalog:
             return dict(state="opened", share=share)
 
         try:
-            return await asyncio.wait_for(select(), 12)
+            # Do not impose a short RPC deadline on ACP session creation.
+            # Native adapters acknowledge their first turn quickly, while a
+            # generic ACP client may be doing real work before it can return
+            # its session handle. The device channel owns the user-facing
+            # long-work budget and the adapter owns its connection timeouts.
+            return await select()
         except PermissionError:
             raise
         except UNAVAILABLE:

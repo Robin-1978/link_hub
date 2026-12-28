@@ -270,8 +270,22 @@ class LinkChannel implements Channel {
     final reply = _calls[id] = Completer<Json>();
     try {
       _tls!.add(bytes);
-      final timeout = method == Wire.deviceBind ? 310 : 15;
-      return await reply.future.timeout(Duration(seconds: timeout));
+      // Native Codex and OpenCode submissions are acknowledged quickly. A
+      // generic ACP session can spend much longer in its first turn, though.
+      // Keep the authenticated channel open for that work instead of turning
+      // a healthy, busy Agent into a false offline result on the phone.
+      final timeout = switch (method) {
+        Wire.deviceBind => const Duration(seconds: 310),
+        Wire.developmentCreate ||
+        Wire.developmentSend => const Duration(hours: 1),
+        Wire.developmentOpen ||
+        Wire.developmentRead ||
+        Wire.developmentModels ||
+        Wire.developmentInterrupt ||
+        Wire.developmentReply => const Duration(seconds: 60),
+        _ => const Duration(seconds: 15),
+      };
+      return await reply.future.timeout(timeout);
     } on LinkError {
       rethrow;
     } catch (_) {
