@@ -233,6 +233,42 @@ def test_progress_treats_codex_final_answer_phase_as_the_durable_result():
     assert page["live"] == []
 
 
+def test_progress_drops_historical_commentary_but_keeps_user_inputs():
+    entries = [
+        ("user", "上一轮输入", {"entryId": "u1", "origin": "native"}),
+        ("assistant", "被中断的中间说明", {"entryId": "a1", "phase": "commentary"}),
+        ("user", "当前输入", {"entryId": "u2", "origin": "native"}),
+        ("assistant", "当前中间说明", {"entryId": "a2", "phase": "commentary"}),
+        ("tool", "最新工具", {"entryId": "t2"}),
+    ]
+    page = projects.progress("running", entries)
+    assert [(item["role"], item["text"]) for item in page["messages"]] == [
+        ("user", "上一轮输入"),
+        ("user", "当前输入"),
+    ]
+    assert [(item["role"], item["text"]) for item in page["live"]] == [
+        ("tool", "最新工具"),
+        ("assistant", "当前中间说明"),
+    ]
+
+
+def test_progress_keeps_live_user_input_and_only_latest_assistant():
+    entries = [
+        ("user", "当前输入", {"entryId": "u1", "origin": "native", "live": True}),
+        ("assistant", "较早中间说明", {"entryId": "a1", "phase": "commentary", "live": True}),
+        ("tool", "工具输出", {"entryId": "t1", "live": True}),
+        ("assistant", "最新中间说明", {"entryId": "a2", "phase": "commentary", "live": True}),
+    ]
+    page = projects.progress("running", entries)
+    assert page["messages"] == [
+        {"role": "user", "text": "当前输入", "origin": "native", "entryId": "u1"}
+    ]
+    assert [(item["role"], item["text"]) for item in page["live"]] == [
+        ("tool", "工具输出"),
+        ("assistant", "最新中间说明"),
+    ]
+
+
 def test_codex_model_projection_includes_reasoning_efforts():
     model = Codex._model_item(
         {

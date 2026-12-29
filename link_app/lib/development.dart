@@ -99,7 +99,9 @@ class _DevelopmentState extends State<DevelopmentPage>
       state = cached['state'] ?? 'idle';
       queued = cached['queued'] as int? ?? 0;
       unavailableReason = cached['reason'] as String?;
-      entries = (cached['messages'] as List? ?? const []).cast<Json>();
+      entries = _cleanCodexHistory(
+        (cached['messages'] as List? ?? const []).cast<Json>(),
+      );
       queue = (cached['queue'] as List? ?? const []).whereType<Json>().toList();
       pending = (cached['pending'] as List? ?? const [])
           .whereType<Json>()
@@ -234,6 +236,15 @@ class _DevelopmentState extends State<DevelopmentPage>
     return a['role'] == b['role'] &&
         a['kind'] == b['kind'] &&
         a['text'] == b['text'];
+  }
+
+  List<Json> _cleanCodexHistory(List<Json> rows) {
+    if (widget.share['provider'] != 'codex') return rows;
+    return rows.where((entry) {
+      if (entry['role'] != 'assistant') return true;
+      if (entry['phase'] == null) return true;
+      return entry['phase'] == 'final' || entry['phase'] == 'final_answer';
+    }).toList();
   }
 
   List<Json> _mergeTimeline(List<Json> old, List<Json> incoming) {
@@ -402,7 +413,7 @@ class _DevelopmentState extends State<DevelopmentPage>
     final assistant = liveEntries
         .where((entry) => entry['role'] == 'assistant')
         .toList();
-    return [...activity, ...assistant];
+    return [...activity, if (assistant.isNotEmpty) assistant.last];
   }
 
   List<Json> _displayTimeline() {
@@ -499,13 +510,15 @@ class _DevelopmentState extends State<DevelopmentPage>
       }
       final reply = await node.readProject(share, force: true);
       if (!mounted || !known || token != refreshToken) return;
-      final fetched = _deduplicateMessages(
-        _markLocalMessages((reply['messages'] as List).cast<Json>()),
+      final fetched = _cleanCodexHistory(
+        _deduplicateMessages(
+          _markLocalMessages((reply['messages'] as List).cast<Json>()),
+        ),
       );
       final fetchedLive = _deduplicateMessages(
         (reply['live'] as List? ?? const []).whereType<Json>().toList(),
       );
-      final previous = _deduplicateMessages(entries);
+      final previous = _cleanCodexHistory(_deduplicateMessages(entries));
       // A native page is a bounded projection. Merge it into the richer local
       // timeline by stable entry id instead of replacing cached results with
       // a shorter page that may omit older assistant output.

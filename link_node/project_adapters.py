@@ -136,7 +136,10 @@ class ACPProject:
             if role not in {"user", "assistant", "progress", "tool"}:
                 continue
             if isinstance(text, str) and text.strip():
-                safe.append({"role": role, "text": _short(text, 8192)})
+                item = {"role": role, "text": _short(text, 8192)}
+                if role == "assistant":
+                    item["phase"] = "final"
+                safe.append(item)
         old = self._decode(self.grant.get("messages"))
         merged = (old + safe)[-120:]
         with db:
@@ -156,11 +159,14 @@ class ACPProject:
         self._save(self._initial)
 
     async def read(self, state):
-        return state, [
-            (item.get("role", "assistant"), item.get("text", ""))
-            for item in self._decode(self.grant.get("messages"))
-            if isinstance(item, dict)
-        ]
+        entries = []
+        for item in self._decode(self.grant.get("messages")):
+            if not isinstance(item, dict):
+                continue
+            role = item.get("role", "assistant")
+            metadata = {"phase": "final"} if role == "assistant" else {}
+            entries.append((role, item.get("text", ""), metadata))
+        return state, entries
 
     async def queued(self):
         return []

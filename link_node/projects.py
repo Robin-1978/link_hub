@@ -118,16 +118,27 @@ def _semantic_projection(parts, state, limit=24):
     current = None
     orphan = []
     live = []
+    seen_user_ids = set()
 
     for part in parts:
-        if part.get("live"):
-            live.append(part)
-            continue
         role = part.get("role")
         if role == "user":
+            # A watcher can replay the current user item with ``live=true``
+            # after the full transcript already returned it. User input is
+            # durable regardless of which stream delivered it.
+            entry_id = part.get("entryId")
+            if entry_id and entry_id in seen_user_ids:
+                continue
+            if entry_id:
+                seen_user_ids.add(entry_id)
+            if part.get("live"):
+                part = {key: value for key, value in part.items() if key != "live"}
             if current is not None:
                 groups.append(current)
             current = {"user": part, "assistant": None, "final": None, "activity": []}
+            continue
+        if part.get("live"):
+            live.append(part)
             continue
         if current is None:
             orphan.append(part)
@@ -145,13 +156,11 @@ def _semantic_projection(parts, state, limit=24):
     durable_groups = []
     for index, group in enumerate(groups):
         rows = [group["user"]]
-        assistant = group["final"] or group["assistant"]
-        is_current = index == len(groups) - 1
-        if assistant is not None and not (active and is_current and group["final"] is None):
-            rows.append(assistant)
-        elif not assistant and not is_current and group["activity"]:
-            # Preserve a failed or interrupted turn that has no final answer.
-            rows.append(group["activity"][-1])
+        # Commentary is a live implementation detail. Only a provider-marked
+        # final answer belongs in durable history. This keeps interrupted or
+        # long-running turns from accumulating assistant progress cards.
+        if group["final"] is not None:
+            rows.append(group["final"])
         durable_groups.append(rows)
 
     # Keep complete user/result pairs from the newest turns. The current input
@@ -184,7 +193,9 @@ def _semantic_projection(parts, state, limit=24):
     # newer thinking and tool frames roll above the current Agent output.
     assistants = [part for part in deduplicated if part.get("role") == "assistant"]
     activity = [part for part in deduplicated if part.get("role") != "assistant"]
-    ordered_live = activity + assistants
+    # Keep one current assistant stream. Codex can leave several commentary
+    # items in its in-progress turn, while the phone needs the latest text.
+    ordered_live = activity + assistants[-1:]
     return history, ordered_live[-24:]
 
 
