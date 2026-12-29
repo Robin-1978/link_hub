@@ -24,6 +24,8 @@ from .project_registry import PROVIDERS
 
 log = logging.getLogger(__name__)
 
+FINAL_PHASES = {"final", "final_answer"}
+
 UNAVAILABLE = (
     OSError,
     ValueError,
@@ -132,7 +134,7 @@ def _semantic_projection(parts, state, limit=24):
             continue
         if role == "assistant":
             current["assistant"] = part
-            if part.get("phase") == "final":
+            if part.get("phase") in FINAL_PHASES:
                 current["final"] = part
         elif role in {"tool", "progress"}:
             current["activity"].append(part)

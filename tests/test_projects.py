@@ -218,6 +218,21 @@ def test_progress_preserves_user_and_final_agent_rows_as_semantic_history():
     assert [item["role"] for item in page["live"]] == ["assistant", "tool"]
 
 
+def test_progress_treats_codex_final_answer_phase_as_the_durable_result():
+    entries = [
+        ("user", "完成这轮", {"entryId": "u1", "origin": "native"}),
+        ("assistant", "中间说明", {"entryId": "a1", "phase": "commentary"}),
+        ("tool", "运行命令\n$ test", {"entryId": "t1"}),
+        ("assistant", "最终结果", {"entryId": "a2", "phase": "final_answer"}),
+    ]
+    page = projects.progress("idle", entries)
+    assert [(item["role"], item["text"]) for item in page["messages"]] == [
+        ("user", "完成这轮"),
+        ("assistant", "最终结果"),
+    ]
+    assert page["live"] == []
+
+
 def test_codex_model_projection_includes_reasoning_efforts():
     model = Codex._model_item(
         {

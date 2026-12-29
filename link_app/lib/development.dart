@@ -390,6 +390,30 @@ class _DevelopmentState extends State<DevelopmentPage>
     return result;
   }
 
+  bool _isFinalAssistant(Json entry) {
+    return entry['role'] == 'assistant' &&
+        (entry['phase'] == 'final' || entry['phase'] == 'final_answer');
+  }
+
+  List<Json> _displayTimeline() {
+    if (entries.isEmpty || liveEntries.isEmpty) {
+      return [...entries, ...liveEntries];
+    }
+    // A completed Codex answer is the visual end of a turn. While the native
+    // client is still reporting the turn's commentary or tools, keep those
+    // transient rows immediately before that answer instead of letting a
+    // newer activity card appear below the result.
+    final finalIndex = entries.lastIndexWhere(_isFinalAssistant);
+    if (finalIndex != entries.length - 1) {
+      return [...entries, ...liveEntries];
+    }
+    return [
+      ...entries.sublist(0, finalIndex),
+      ...liveEntries,
+      entries[finalIndex],
+    ];
+  }
+
   List<Json> _waitingEntries() {
     final messageIds = {
       for (final item in entries)
@@ -1200,7 +1224,7 @@ class _DevelopmentState extends State<DevelopmentPage>
         available &&
         prompt == null &&
         (state == 'running' || state == 'waiting');
-    final timeline = [...entries, ...liveEntries];
+    final timeline = _displayTimeline();
     return PopScope(
       canPop: !sending && !interrupting,
       child: Scaffold(
@@ -1426,6 +1450,13 @@ class _DevelopmentState extends State<DevelopmentPage>
                                   !own && e['role'] != 'assistant';
                               final role = e['role'];
                               final text = e['text'] as String? ?? '';
+                              final finalAssistant =
+                                  role == 'assistant' &&
+                                  e['live'] != true &&
+                                  (e['phase'] == 'final' ||
+                                      e['phase'] == 'final_answer');
+                              final liveAssistant =
+                                  role == 'assistant' && !finalAssistant;
                               final entryId = ttsEntryId(share, e);
                               final collapsible =
                                   role == 'tool' && toolNeedsCollapse(text);
@@ -1439,7 +1470,13 @@ class _DevelopmentState extends State<DevelopmentPage>
                                         ? tr(context, '你', 'You')
                                         : tr(context, '原生会话', 'Native session'))
                                   : role == 'assistant'
-                                  ? agent
+                                  ? (liveAssistant
+                                        ? tr(
+                                            context,
+                                            '$agent · 进行中',
+                                            '$agent · In progress',
+                                          )
+                                        : agent)
                                   : role == 'tool'
                                   ? tr(context, '执行过程', 'Tool output')
                                   : tr(context, '进度', 'Progress');
