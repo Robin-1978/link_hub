@@ -921,8 +921,8 @@ class _DevelopmentState extends State<DevelopmentPage>
     final paths = changes.map((item) => item['path'] as String).toList();
     return Align(
       alignment: Alignment.center,
-      child: FractionallySizedBox(
-        widthFactor: .96,
+      child: SizedBox(
+        width: double.infinity,
         child: Card(
           color: scheme.surfaceContainerHighest,
           margin: const EdgeInsets.only(bottom: 12),
@@ -1427,127 +1427,103 @@ class _DevelopmentState extends State<DevelopmentPage>
                                   : role == 'tool'
                                   ? Icons.terminal_rounded
                                   : Icons.timeline_rounded;
-                              return Align(
-                                alignment: intermediate
-                                    ? Alignment.center
-                                    : own
-                                    ? Alignment.centerRight
-                                    : Alignment.centerLeft,
-                                child: FractionallySizedBox(
-                                  widthFactor: intermediate ? 1 : .92,
-                                  child: Align(
-                                    alignment: intermediate
-                                        ? Alignment.center
-                                        : own
-                                        ? Alignment.centerRight
-                                        : Alignment.centerLeft,
-                                    child: Container(
-                                      margin: const EdgeInsets.only(bottom: 12),
-                                      padding: const EdgeInsets.all(14),
-                                      decoration: BoxDecoration(
-                                        color: cardColor,
-                                        borderRadius: BorderRadius.circular(16),
-                                        border: Border.all(
-                                          color: accent.withValues(alpha: .18),
-                                        ),
-                                        boxShadow: const [
-                                          BoxShadow(
-                                            color: Color(0x080c3540),
-                                            blurRadius: 8,
-                                            offset: Offset(0, 3),
+                              return Container(
+                                width: double.infinity,
+                                margin: const EdgeInsets.only(bottom: 12),
+                                padding: const EdgeInsets.all(14),
+                                decoration: BoxDecoration(
+                                  color: cardColor,
+                                  borderRadius: BorderRadius.circular(16),
+                                  border: Border.all(
+                                    color: accent.withValues(alpha: .18),
+                                  ),
+                                  boxShadow: const [
+                                    BoxShadow(
+                                      color: Color(0x080c3540),
+                                      blurRadius: 8,
+                                      offset: Offset(0, 3),
+                                    ),
+                                  ],
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Icon(icon, size: 16, color: accent),
+                                        const SizedBox(width: 6),
+                                        Text(
+                                          label,
+                                          style: TextStyle(
+                                            color: accent,
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w700,
                                           ),
-                                        ],
-                                      ),
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Row(
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 7),
+                                    MarkupText(
+                                      displayText,
+                                      dense: intermediate,
+                                    ),
+                                    if (role == 'assistant' &&
+                                        text.trim().isNotEmpty)
+                                      Align(
+                                        alignment: Alignment.centerRight,
+                                        child: Padding(
+                                          padding: const EdgeInsets.only(
+                                            top: 5,
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
                                             children: [
-                                              Icon(
-                                                icon,
-                                                size: 16,
+                                              TtsButton(
+                                                entryId,
+                                                text,
                                                 color: accent,
                                               ),
-                                              const SizedBox(width: 6),
-                                              Text(
-                                                label,
-                                                style: TextStyle(
-                                                  color: accent,
-                                                  fontSize: 12,
-                                                  fontWeight: FontWeight.w700,
-                                                ),
+                                              MarkdownCopyButton(
+                                                text,
+                                                color: accent,
                                               ),
                                             ],
                                           ),
-                                          const SizedBox(height: 7),
-                                          MarkupText(
-                                            displayText,
-                                            dense: intermediate,
-                                          ),
-                                          if (role == 'assistant' &&
-                                              text.trim().isNotEmpty)
-                                            Align(
-                                              alignment: Alignment.centerRight,
-                                              child: Padding(
-                                                padding: const EdgeInsets.only(
-                                                  top: 5,
-                                                ),
-                                                child: Row(
-                                                  mainAxisSize:
-                                                      MainAxisSize.min,
-                                                  children: [
-                                                    TtsButton(
-                                                      entryId,
-                                                      text,
-                                                      color: accent,
-                                                    ),
-                                                    MarkdownCopyButton(
-                                                      text,
-                                                      color: accent,
-                                                    ),
-                                                  ],
-                                                ),
-                                              ),
-                                            ),
-                                          if (collapsible)
-                                            Align(
-                                              alignment: Alignment.centerRight,
-                                              child: TextButton.icon(
-                                                onPressed: () => setState(() {
-                                                  if (collapsed) {
-                                                    expandedTools.add(text);
-                                                  } else {
-                                                    expandedTools.remove(text);
-                                                  }
-                                                }),
-                                                icon: Icon(
-                                                  collapsed
-                                                      ? Icons
-                                                            .unfold_more_rounded
-                                                      : Icons
-                                                            .unfold_less_rounded,
-                                                  size: 17,
-                                                ),
-                                                label: Text(
-                                                  collapsed
-                                                      ? tr(
-                                                          context,
-                                                          '展开完整结果',
-                                                          'Show full output',
-                                                        )
-                                                      : tr(
-                                                          context,
-                                                          '收起结果',
-                                                          'Collapse output',
-                                                        ),
-                                                ),
-                                              ),
-                                            ),
-                                        ],
+                                        ),
                                       ),
-                                    ),
-                                  ),
+                                    if (collapsible)
+                                      Align(
+                                        alignment: Alignment.centerRight,
+                                        child: TextButton.icon(
+                                          onPressed: () => setState(() {
+                                            if (collapsed) {
+                                              expandedTools.add(text);
+                                            } else {
+                                              expandedTools.remove(text);
+                                            }
+                                          }),
+                                          icon: Icon(
+                                            collapsed
+                                                ? Icons.unfold_more_rounded
+                                                : Icons.unfold_less_rounded,
+                                            size: 17,
+                                          ),
+                                          label: Text(
+                                            collapsed
+                                                ? tr(
+                                                    context,
+                                                    '展开完整结果',
+                                                    'Show full output',
+                                                  )
+                                                : tr(
+                                                    context,
+                                                    '收起结果',
+                                                    'Collapse output',
+                                                  ),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
                                 ),
                               );
                             },
