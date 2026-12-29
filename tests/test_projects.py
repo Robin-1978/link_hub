@@ -192,6 +192,21 @@ def test_progress_keeps_the_stable_playback_id():
     ]
 
 
+def test_progress_keeps_recent_user_inputs_before_filling_latest_output():
+    entries = [
+        ("user", "第一个输入", {"origin": "native"}),
+        *[("tool", f"工具输出 {index}") for index in range(30)],
+        ("user", "第二个输入", {"origin": "native"}),
+        *[("progress", f"进度 {index}") for index in range(30, 60)],
+    ]
+    page = projects.progress("running", entries)
+    texts = [item["text"] for item in page["messages"]]
+    assert "第一个输入" in texts
+    assert "第二个输入" in texts
+    assert "进度 59" in texts
+    assert len(texts) <= 24
+
+
 def test_codex_model_projection_includes_reasoning_efforts():
     model = Codex._model_item(
         {
@@ -751,6 +766,59 @@ async def test_codex_queue_does_not_steer_and_only_returns_visible_text():
     assert await client.send("running", "next", "id", lambda: None) == "queued"
     assert [item[0] for item in calls] == ["thread/turns/list", "codex queue"]
     assert calls[-1][1:] == ("next", "id")
+
+
+async def test_codex_read_expands_the_active_turn_for_live_agent_output():
+    client = Codex(dict(native="native"))
+    calls = []
+
+    async def rpc_call(method, **params):
+        calls.append((method, params))
+        if params.get("itemsView") == "full":
+            return {
+                "data": [
+                    {
+                        "id": "turn-1",
+                        "status": "inProgress",
+                        "items": [
+                            {
+                                "type": "userMessage",
+                                "id": "user-1",
+                                "content": [{"type": "text", "text": "继续"}],
+                            },
+                            {
+                                "type": "agentMessage",
+                                "id": "agent-1",
+                                "text": "正在继续处理",
+                            },
+                        ],
+                    }
+                ]
+            }
+        return {
+            "data": [
+                {
+                    "id": "turn-1",
+                    "status": "inProgress",
+                    "items": [
+                        {
+                            "type": "userMessage",
+                            "id": "user-1",
+                            "content": [{"type": "text", "text": "继续"}],
+                        }
+                    ],
+                }
+            ]
+        }
+
+    client.rpc = rpc_call
+    state, entries = await client.read("running")
+    assert state == "running"
+    assert [entry[0:2] for entry in entries] == [
+        ("user", "继续"),
+        ("assistant", "正在继续处理"),
+    ]
+    assert [params["itemsView"] for _, params in calls] == ["summary", "full"]
 
 
 async def test_codex_queue_change_wakes_the_native_projection():

@@ -57,8 +57,8 @@ def _device(db, device):
 def progress(state, entries):
     # Only displayable text. Never send provider frames or private identifiers.
     result = {"state": state, "messages": []}
-    remaining = LIMIT - 17408
-    for entry in reversed(entries):
+    parts = []
+    for entry in entries:
         if len(entry) == 3:
             role, text, metadata = entry
         else:
@@ -83,11 +83,27 @@ def progress(state, entries):
                     part[key] = metadata[key]
             if isinstance(metadata.get("changes"), list):
                 part["changes"] = metadata["changes"][:8]
-        remaining -= len(json.dumps(part, ensure_ascii=False).encode()) + 4
-        if remaining < 0 or len(result["messages"]) == 24:
+        parts.append(part)
+
+    # An active Codex turn can contain hundreds of reasoning and tool items
+    # after one user input.  Taking only the final 24 items drops that input
+    # from the phone timeline.  Keep the latest user entries first, then fill
+    # the remaining slots with the newest output while preserving order.
+    keep = {index for index, part in enumerate(parts) if part["role"] == "user"}
+    if len(keep) > 24:
+        keep = set(sorted(keep)[-24:])
+    for index in range(len(parts) - 1, -1, -1):
+        if len(keep) >= 24:
             break
+        keep.add(index)
+    remaining = LIMIT - 17408
+    for index in sorted(keep):
+        part = parts[index]
+        size = len(json.dumps(part, ensure_ascii=False).encode()) + 4
+        if size > remaining:
+            continue
+        remaining -= size
         result["messages"].append(part)
-    result["messages"].reverse()
     return result
 
 

@@ -496,13 +496,40 @@ class Codex:
             sortDirection="desc",
             itemsView="summary",
         )
+        # Codex's summary view intentionally omits the in-progress turn's
+        # assistant, reasoning and tool items.  That is efficient for an idle
+        # transcript, but it makes a connected App show only the latest user
+        # input while the CLI is working.  Expand just the newest active turn
+        # so the normal 12-turn read stays bounded.
+        turns = page.get("data") or []
+        active = any(
+            turn.get("status") in {"inProgress", "active", "running", "waiting"}
+            for turn in turns
+            if isinstance(turn, dict)
+        )
+        if active and turns:
+            full_page = await self.rpc(
+                "thread/turns/list",
+                threadId=self.ident,
+                limit=1,
+                sortDirection="desc",
+                itemsView="full",
+            )
+            full_turns = full_page.get("data") or []
+            if full_turns:
+                full_turn = full_turns[0]
+                full_id = full_turn.get("id") if isinstance(full_turn, dict) else None
+                for index, turn in enumerate(turns):
+                    if isinstance(turn, dict) and turn.get("id") == full_id:
+                        turns[index] = full_turn
+                        break
         entries = []
-        for turn in reversed(page["data"]):
+        for turn in reversed(turns):
             for item in turn.get("items", []):
                 entries.extend(codex_display(item))
         if self.live_active:
             entries.extend(self.live_entries())
-        if state == "idle" and page["data"] and page["data"][0].get("status") == "failed":
+        if state == "idle" and turns and turns[0].get("status") == "failed":
             state = "failed"
         return state, entries
 
