@@ -50,9 +50,19 @@ class Runner(Model):
     executionMode: Literal["trusted", "restricted"] = "trusted"
     auto: list[Skill] = []
     onRequest: bool = True
-    timeout: int = Field(default=120, ge=1, le=3600)
     passEnv: list[str] = []
     linkMcp: LinkMcp | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def discard_legacy_timeout(cls, value):
+        # Runner deadlines are derived from the request expiry. Older node.json
+        # files may still carry the unused field, so remove it at the config
+        # boundary instead of preventing the Node from starting after upgrade.
+        if isinstance(value, dict) and "timeout" in value:
+            value = dict(value)
+            value.pop("timeout", None)
+        return value
 
     @model_validator(mode="after")
     def check_mcp(self):

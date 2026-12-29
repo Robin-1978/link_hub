@@ -10,6 +10,7 @@ from aiohttp import web
 from pydantic import ValidationError
 
 from .local import save
+from .revisions import console_revision
 
 ROOT = Path(__file__).with_name("web")
 HEADERS = {
@@ -79,14 +80,7 @@ class Console:
         quiet = 0
         try:
             while request.transport and not request.transport.is_closing():
-                version = (
-                    self.node.store.db.total_changes,
-                    dict(self.node.paths),
-                    dict(self.management.pairing.state),
-                    self.node.membership.state,
-                    self.management.revision,
-                    self.node.devices.revision,
-                )
+                version = console_revision(self.node)
                 if previous != version:
                     await stream.write(b"data: refresh\n\n")
                     previous, quiet = version, 0

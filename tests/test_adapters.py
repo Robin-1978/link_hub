@@ -123,6 +123,11 @@ def test_bad_acp_configuration_fails_locally():
             Runner(kind="acp", auto=["check"], **bad)
 
 
+def test_legacy_runner_timeout_is_discarded_at_config_boundary():
+    runner = Runner(kind="acp", adapter="codex", auto=["check"], timeout=120)
+    assert not hasattr(runner, "timeout")
+
+
 async def test_probe_only_initializes():
     script = """import json,sys
 request=json.loads(input())

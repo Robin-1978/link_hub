@@ -4,6 +4,7 @@ import hashlib
 import json
 
 from .events import Event, new_id
+from .task_states import validate_transition
 
 
 class Collaborations:
@@ -177,6 +178,7 @@ class Collaborations:
                 req = Event.model_validate_json(job["request"])
                 agent = self.store.authorize(req, True)
                 auto = self.automatic(req, agent.runner) and agent.runner.onRequest
+                validate_transition(job["status"], "ready")
                 self.db.execute(
                     """UPDATE tasks SET status='ready',automatic=?,version=version+1
                                   WHERE id=?""",

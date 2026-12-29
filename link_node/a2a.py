@@ -17,20 +17,7 @@ from pydantic import Field, model_validator
 
 from .events import Event
 from .model import Model
-
-
-A2A_STATES = {
-    "approval": "submitted",
-    "ready": "submitted",
-    "running": "working",
-    "completed": "completed",
-    "canceled": "canceled",
-    "blocked": "input-required",
-    "waiting": "input-required",
-    "waiting_children": "working",
-    "expired": "failed",
-}
-TERMINAL_STATES = {"completed", "failed", "canceled", "rejected"}
+from .task_states import WORK_STATE_MAP
 _ID = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}$")
 ID_HASH_LENGTH = 40
 WORK_TYPES = {
@@ -59,19 +46,6 @@ WORK_STATES = {
 # Link keeps a few operational states that are more specific than the public
 # Work vocabulary. Normalize them at the projection boundary so App and Link
 # clients never need to understand the internal task state names.
-WORK_STATE_MAP = {
-    "approval": "waiting_approval",
-    "ready": "queued",
-    "running": "running",
-    "completed": "completed",
-    "canceled": "cancelled",
-    "blocked": "waiting_input",
-    "waiting": "waiting_input",
-    "waiting_children": "running",
-    "expired": "failed",
-}
-
-
 class A2APart(Model):
     """One A2A message or artifact part.
 
@@ -113,49 +87,11 @@ class A2AMessage(Model):
     metadata: dict[str, Any] | None = None
 
 
-class A2AStatus(Model):
-    state: Literal[
-        "submitted",
-        "working",
-        "input-required",
-        "completed",
-        "failed",
-        "canceled",
-        "rejected",
-    ]
-    message: A2AMessage | None = None
-    timestamp: str | None = None
-
-
 class A2AArtifact(Model):
     artifactId: str = Field(min_length=1, max_length=256)
     name: str | None = None
     parts: list[A2APart] = Field(min_length=1, max_length=64)
     metadata: dict[str, Any] | None = None
-
-
-class A2ATask(Model):
-    id: str = Field(min_length=1, max_length=256)
-    contextId: str = Field(min_length=1, max_length=256)
-    status: A2AStatus
-    artifacts: list[A2AArtifact] | None = None
-    history: list[A2AMessage] | None = None
-    metadata: dict[str, Any] | None = None
-
-
-class AgentCard(Model):
-    """An internal capability description reserved for future interop."""
-
-    name: str
-    description: str
-    url: str
-    version: str
-    protocolVersion: str = "1.0"
-    capabilities: dict[str, bool]
-    defaultInputModes: list[str]
-    defaultOutputModes: list[str]
-    skills: list[dict[str, Any]]
-    metadata: dict[str, Any]
 
 
 class Work(Model):
@@ -275,20 +211,6 @@ def event_artifact(event: Event, *, base_url: str | None = None) -> A2AArtifact 
     )
 
 
-def task_status(status: str, message: A2AMessage | None = None) -> A2AStatus:
-    if status in {
-        "submitted",
-        "working",
-        "input-required",
-        "completed",
-        "failed",
-        "canceled",
-        "rejected",
-    }:
-        return A2AStatus(state=status, message=message)
-    return A2AStatus(state=A2A_STATES.get(status, "failed"), message=message)
-
-
 def work_projection(event: Event, delivery: str, task_state: str | None = None):
     """Return the compact Work projection consumed by App and Web clients."""
 
@@ -318,34 +240,3 @@ def work_projection(event: Event, delivery: str, task_state: str | None = None):
         threadId=event.threadId,
         taskId=event.caseId,
     ).model_dump(exclude_none=False)
-
-
-def task_from_store(
-    task_id: str,
-    context_id: str,
-    status: str,
-    *,
-    event: Event | None = None,
-    artifacts: list[A2AArtifact] | None = None,
-    message: A2AMessage | None = None,
-    history: list[A2AMessage] | None = None,
-    metadata: dict[str, Any] | None = None,
-) -> A2ATask:
-    return A2ATask(
-        id=task_id,
-        contextId=context_id,
-        status=task_status(status, message),
-        artifacts=artifacts,
-        history=history,
-        metadata=metadata
-        or ({"link.eventId": event.eventId, "link.caseId": event.caseId} if event else None),
-    )
-
-
-def status_event(task: A2ATask, event: Event | None = None) -> dict[str, Any]:
-    """Return the SSE payload shape used by ``message/stream``."""
-
-    status = task.status.model_dump(exclude_none=True)
-    if event:
-        status["message"] = event_to_message(event, role="agent").model_dump(exclude_none=True)
-    return {"task": task.model_dump(exclude_none=True), "status": status}

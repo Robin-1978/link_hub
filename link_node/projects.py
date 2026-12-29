@@ -20,7 +20,7 @@ from ._protocol import (
     DevelopmentSend,
 )
 from .project_common import queued_details
-from .project_registry import PROVIDERS
+from .project_registry import PROVIDERS  # noqa: F401  # re-exported for local test adapters
 
 log = logging.getLogger(__name__)
 
@@ -383,15 +383,10 @@ async def dispatch(node, device, query):
         return {"state": result}
 
     try:
-        client = await node.requests.ensure(grant)
-        if client:
-            # Native project operations are state queries or submissions, not
-            # short RPCs.  The adapter owns its connection timeout and returns
-            # a durable state.  Do not translate a long-running local Agent
-            # into an ``offline`` result at the Node boundary.
-            return await perform(client)
-        async with PROVIDERS[grant["provider"]](grant).connect() as adapter:
-            return await perform(adapter)
+        # A native provider has one long-lived runtime per share. Generic ACP
+        # providers use a request-scoped connection because they expose no
+        # native watch API.
+        return await node.requests.execute(grant, perform)
     except PermissionError:
         raise
     except UNAVAILABLE as error:

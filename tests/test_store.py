@@ -223,6 +223,16 @@ def test_denied_task_rolls_back_outbox(local):
         local.send("lab/one", "lab/two", "no", "request_task", capability="check", ttl=0)
 
 
+def test_store_exposes_domain_services(local):
+    assert local.events.store is local
+    assert local.tasks.store is local
+    assert local.sync.store is local
+    assert local.audit_store.store is local
+    task_id = task(local)
+    assert local.tasks.get("lab/two", task_id)["id"] == task_id
+    assert local.sync.revision("lab/one") == local.device_revision("lab/one")
+
+
 def test_crash_never_reexecutes_unconfirmed(local, tmp_path):
     t = task(local)
     original = local.claim("lab/two", t, 1)

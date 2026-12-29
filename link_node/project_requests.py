@@ -188,6 +188,10 @@ class Requests:
         self.clients = {}
         self.ready = {}
         self.jobs = {}
+        # One provider runtime per opened share. The lock protects a runtime
+        # operation from concurrent phone requests while the watcher keeps
+        # the provider connection alive.
+        self.locks = {}
         self.revision = 0
         self._pending_ids = ()
 
@@ -267,6 +271,31 @@ class Requests:
                 self.ready.pop(share, None)
             await asyncio.sleep(8)
 
+    def lock(self, share):
+        return self.locks.setdefault(share, asyncio.Lock())
+
+    async def execute(self, grant, operation):
+        """Run one project operation on its shared provider runtime.
+
+        Providers with a watcher use the single long-lived client. Generic ACP
+        providers have no native watch API and retain their short-lived
+        request-scoped connection.
+        """
+
+        from .project_registry import PROVIDERS
+
+        provider = PROVIDERS[grant["provider"]]
+        if not hasattr(provider, "watch"):
+            async with provider(grant).connect() as client:
+                return await operation(client)
+        client = await self.ensure(grant)
+        if client is None:
+            raise asyncio.TimeoutError("provider runtime is not ready")
+        async with self.lock(grant["id"]):
+            if getattr(client, "closed", False):
+                raise ConnectionError("provider runtime closed")
+            return await operation(client)
+
     async def ensure(self, grant):
         from .project_registry import PROVIDERS
 
@@ -275,13 +304,24 @@ class Requests:
         share = grant["id"]
         if share not in self.jobs:
             self.jobs[share] = asyncio.create_task(self.watch(grant))
-        ready = self.ready.get(share)
-        if ready:
-            try:
-                await asyncio.wait_for(ready.wait(), 3)
-            except asyncio.TimeoutError:
-                return None
-        client = self.clients.get(share)
+        async def wait_for_runtime():
+            while True:
+                client = self.clients.get(share)
+                ready = self.ready.get(share)
+                if client is not None and (ready is None or ready.is_set()):
+                    return client
+                job = self.jobs.get(share)
+                if job is None or job.done():
+                    return None
+                await asyncio.sleep(0.01)
+
+        try:
+            # This is a connection-start budget only. A running Agent turn is
+            # never bounded by this wait and remains visible through the same
+            # runtime once it is ready.
+            client = await asyncio.wait_for(wait_for_runtime(), 12)
+        except asyncio.TimeoutError:
+            return None
         if client is not None and getattr(client, "closed", False):
             return None
         return client
@@ -302,6 +342,7 @@ class Requests:
                     job = jobs.pop(key)
                     job.cancel()
                     await asyncio.gather(job, return_exceptions=True)
+                    self.locks.pop(key, None)
                 for key in grants.keys() - jobs.keys():
                     jobs[key] = asyncio.create_task(self.watch(grants[key]))
                 self.update_revision()
@@ -311,3 +352,4 @@ class Requests:
                 job.cancel()
             await asyncio.gather(*jobs.values(), return_exceptions=True)
             self.jobs.clear()
+            self.locks.clear()

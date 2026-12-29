@@ -224,17 +224,17 @@ class Catalog:
             request = handle(key, query.clientRequestId)
             digest = handle(query.project, query.folder or "", query.text)
             found = db.execute(
-                "SELECT digest,state FROM project_receipts WHERE share=? AND request=?",
+                "SELECT digest,state,session FROM session_receipts WHERE source=? AND request=?",
                 (key, request),
             ).fetchone()
             if found:
                 if found["digest"] != digest:
                     raise ValueError("request id already used")
-                if db.execute(
+                if found["session"] and db.execute(
                     "SELECT 1 FROM development_sessions WHERE source=? AND id=?",
-                    (key, found["state"]),
+                    (key, found["session"]),
                 ).fetchone():
-                    return dict(state="opened", share=found["state"])
+                    return dict(state="opened", share=found["session"])
                 return dict(state="unknown")
         folder = self.folders.get(key, {}).get(query.project) if create else None
         if folder:
@@ -269,7 +269,9 @@ class Catalog:
             if create:
                 with db:
                     if not db.execute(
-                        "INSERT OR IGNORE INTO project_receipts VALUES(?,?,?,'unknown')",
+                        """INSERT OR IGNORE INTO session_receipts
+                           (source,request,digest,state,session)
+                           VALUES(?,?,?,'unknown',NULL)""",
                         (key, request, digest),
                     ).rowcount:
                         return dict(state="unknown")
@@ -288,7 +290,8 @@ class Catalog:
                 share = self.attach(grant)
                 if create:
                     db.execute(
-                        "UPDATE project_receipts SET state=? WHERE share=? AND request=?",
+                        """UPDATE session_receipts SET state='opened',session=?
+                           WHERE source=? AND request=?""",
                         (share, key, request),
                     )
                     self.indexes.pop(key, None)

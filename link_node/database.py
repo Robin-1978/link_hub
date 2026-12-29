@@ -27,6 +27,10 @@ def open_database(path):
         CREATE TABLE IF NOT EXISTS project_receipts(
             share TEXT NOT NULL, request TEXT NOT NULL, digest TEXT NOT NULL,
             state TEXT NOT NULL, PRIMARY KEY(share,request));
+        CREATE TABLE IF NOT EXISTS session_receipts(
+            source TEXT NOT NULL, request TEXT NOT NULL, digest TEXT NOT NULL,
+            state TEXT NOT NULL, session TEXT,
+            PRIMARY KEY(source,request));
         CREATE TABLE IF NOT EXISTS development_sources(
             id TEXT PRIMARY KEY, device TEXT NOT NULL, agent TEXT NOT NULL,
             provider TEXT NOT NULL, executable TEXT NOT NULL, workspace TEXT,
@@ -42,9 +46,15 @@ def open_database(path):
         CREATE TRIGGER IF NOT EXISTS forget_session AFTER DELETE ON development_sessions BEGIN
             DELETE FROM project_receipts WHERE share=OLD.id;
         END;
+        CREATE TRIGGER IF NOT EXISTS forget_session_receipts AFTER DELETE ON development_sessions BEGIN
+            DELETE FROM session_receipts WHERE session=OLD.id;
+        END;
         CREATE TRIGGER IF NOT EXISTS forget_source AFTER DELETE ON development_sources BEGIN
             DELETE FROM development_sessions WHERE source=OLD.id;
             DELETE FROM project_receipts WHERE share=OLD.id;
+        END;
+        CREATE TRIGGER IF NOT EXISTS forget_source_receipts AFTER DELETE ON development_sources BEGIN
+            DELETE FROM session_receipts WHERE source=OLD.id;
         END;
         CREATE TRIGGER IF NOT EXISTS revoke_sources AFTER DELETE ON devices BEGIN
             DELETE FROM development_sources WHERE device=OLD.id;
@@ -171,6 +181,37 @@ def open_database(path):
         }:
             db.execute(
                 "ALTER TABLE development_sessions ADD COLUMN messages TEXT NOT NULL DEFAULT '[]'"
+            )
+        # Session creation and project turn submissions use different idempotency
+        # scopes. Older nodes stored both in project_receipts, so move only rows
+        # whose share is a known source or whose state is a known session id.
+        legacy = db.execute(
+            "SELECT share,request,digest,state FROM project_receipts"
+        ).fetchall()
+        for row in legacy:
+            source = db.execute(
+                "SELECT 1 FROM development_sources WHERE id=?", (row["share"],)
+            ).fetchone()
+            session = db.execute(
+                "SELECT 1 FROM development_sessions WHERE id=? AND source=?",
+                (row["state"], row["share"]),
+            ).fetchone()
+            if not source and not session:
+                continue
+            db.execute(
+                """INSERT OR IGNORE INTO session_receipts
+                   (source,request,digest,state,session) VALUES(?,?,?,?,?)""",
+                (
+                    row["share"],
+                    row["request"],
+                    row["digest"],
+                    "opened" if session else row["state"],
+                    row["state"] if session else None,
+                ),
+            )
+            db.execute(
+                "DELETE FROM project_receipts WHERE share=? AND request=?",
+                (row["share"], row["request"]),
             )
         db.execute("CREATE INDEX IF NOT EXISTS collaboration_tasks ON tasks(collaboration,status)")
         db.execute("""CREATE INDEX IF NOT EXISTS chat_queue ON events(owner,seq)

@@ -13,6 +13,8 @@ from .attachment_store import AttachmentStore
 from .a2a import work_projection
 from .events import Event, new_id
 from .sessions import prune_sessions
+from .store_services import AuditStore, EventStore, SyncStore, TaskStore
+from .task_states import validate_transition
 
 ON_REQUEST = 1
 HANDOFF = 2
@@ -24,6 +26,10 @@ class Store:
         self.cfg = cfg
         self.db = open_database(path)
         self.attachments = AttachmentStore(self.db, path.parent)
+        self.events = EventStore(self)
+        self.tasks = TaskStore(self)
+        self.sync = SyncStore(self)
+        self.audit_store = AuditStore(self)
         self.collaborations = Collaborations(self, path.parent)
         self.collaborations.prune()
         prune_sessions(self.db, cfg, path.parent)
@@ -32,10 +38,11 @@ class Store:
             for row in self.db.execute("SELECT seq FROM events WHERE chat='running'").fetchall():
                 self.finish_chat(row["seq"], "节点重启中断了这次回复，请重新发送。")
             # A crash can leave effects outside SQLite. Do not silently run the task again.
-            interrupted = self.db.execute("SELECT request FROM tasks WHERE status='running'")
+            interrupted = self.db.execute("SELECT status,request FROM tasks WHERE status='running'")
             for row in interrupted.fetchall():
                 req = Event.model_validate_json(row["request"])
                 self._notify_blocked(req, "Node restarted. Local review required.")
+                validate_transition(row["status"], "blocked")
             self.db.execute("""UPDATE tasks SET status='blocked',version=version+1,
                             claim=NULL,automatic=0 WHERE status='running'""")
             # Recheck even peers that have been removed from the connection list.
@@ -80,7 +87,7 @@ class Store:
             raise ValueError("request expired or clock out of sync")
         return agent
 
-    def audit(self, actor, action, target=None, event_id=None, detail=None):
+    def _audit_append(self, actor, action, target=None, event_id=None, detail=None):
         """Append a bounded, non-content audit record.
 
         Audit rows intentionally keep identifiers and state transitions only.
@@ -106,7 +113,7 @@ class Store:
             (int(time.time()), actor, action, target, event_id, encoded),
         )
 
-    def audit_log(self, *, after=0, limit=50, actor=None):
+    def _audit_read(self, *, after=0, limit=50, actor=None):
         """Read a bounded audit page using a monotonic cursor."""
         if type(after) is not int or after < 0:
             raise ValueError("invalid audit cursor")
@@ -143,6 +150,14 @@ class Store:
             "nextCursor": rows[-1]["seq"] if rows else after,
             "more": len(rows) == limit,
         }
+
+    # Public facade methods keep existing callers stable while the domain
+    # services above own the grouped API.
+    def audit(self, *args, **kwargs):
+        return self.audit_store.append(*args, **kwargs)
+
+    def audit_log(self, **kwargs):
+        return self.audit_store.read(**kwargs)
 
     def _insert(self, owner, peer, e, state, parent=None, client_key=None):
         result = self.db.execute(
@@ -226,6 +241,9 @@ class Store:
             self.db.execute("UPDATE events SET chat='ready' WHERE seq=?", (inserted.lastrowid,))
         # A reply wakes only the matching task from the same requester and context.
         if e.replyTo and e.kind == "message" and not e.room:
+            # A direct answer is the only operation that wakes a waiting task.
+            # Keep this transition aligned with the task lifecycle table.
+            validate_transition("waiting", "ready")
             self.db.execute(
                 """UPDATE tasks SET status='ready',version=version+1,answer=?
                 WHERE owner=? AND status='waiting'
@@ -294,7 +312,7 @@ class Store:
         self.db.execute("UPDATE events SET chat=NULL WHERE seq=?", (seq,))
         return permitted
 
-    def receive(self, e: Event):
+    def _event_receive(self, e: Event):
         with self.db:
             self._receive(e)
 
@@ -316,7 +334,7 @@ class Store:
         if local:
             self._receive(e)
 
-    def send(
+    def _event_send(
         self,
         sender: str,
         to: str,
@@ -497,6 +515,8 @@ class Store:
                 (now,),
             ).fetchall():
                 running = row["status"] == "running"
+                target = "blocked" if running else "expired"
+                validate_transition(row["status"], target)
                 self.db.execute(
                     """UPDATE tasks SET status=?,automatic=0,claim=NULL,version=version+1
                        WHERE id=?""",
@@ -621,12 +641,12 @@ class Store:
         page = self._events(owner, 0, threadId, None, limit, conversation, before)
         return {"events": page["events"][::-1], "nextBefore": page["nextCursor"] or None}
 
-    def device_revision(self, owner):
+    def _device_revision(self, owner):
         return self.db.execute(
             "SELECT coalesce(max(revision),0) FROM device_changes WHERE owner=?", (owner,)
         ).fetchone()[0]
 
-    def device_changed_peers(self, owner, after=0):
+    def _device_changed_peers(self, owner, after=0):
         """Return conversations touched after a device cursor.
 
         The device notification stream uses this small projection so clients
@@ -646,7 +666,7 @@ class Store:
                 peers.add(peer)
         return sorted(peers)
 
-    def device_changes(self, owner, conversation, limit, after=None):
+    def _device_changes(self, owner, conversation, limit, after=None):
         return self._events(owner, 0, None, None, limit, conversation, sync=True, after=after)
 
     def _events(
@@ -731,13 +751,13 @@ class Store:
                 "entries": items if delta else items[::-1],
                 "cursor": rows[limit - 1]["revision"]
                 if delta and more
-                else self.device_revision(owner),
+                else self._device_revision(owner),
                 "more": bool(delta and more),
                 "nextBefore": cursor if not delta and more else None,
             }
         return {"events": items, "nextCursor": cursor}
 
-    def task(self, owner, taskId):
+    def _task_get(self, owner, taskId):
         row = self.db.execute(
             "SELECT * FROM tasks WHERE owner=? AND id=?", (owner, taskId)
         ).fetchone()
@@ -797,12 +817,13 @@ class Store:
             is not None
         )
 
-    def suspend(self, job):
+    def _task_suspend(self, job):
         """Release the worker without losing the scoped subtask references."""
         owner = job["request"]["to"]
         with self.db:
             if not self._waiting(owner, job["taskId"]):
                 return False
+            validate_transition("running", "waiting_children")
             return (
                 self.db.execute(
                     """UPDATE tasks SET status='waiting_children',version=version+1,claim=NULL
@@ -814,6 +835,7 @@ class Store:
 
     def _wake_parent(self, owner, parent):
         if not self._waiting(owner, parent):
+            validate_transition("waiting_children", "ready")
             self.db.execute(
                 """UPDATE tasks SET status='ready',version=version+1
                    WHERE owner=? AND id=? AND status='waiting_children'""",
@@ -833,7 +855,7 @@ class Store:
         self._send(event)
         return event.eventId
 
-    def claim(self, owner, taskId, expectedVersion, takeover=False):
+    def _task_claim(self, owner, taskId, expectedVersion, takeover=False):
         return self._claim(owner, taskId, expectedVersion, takeover=takeover)
 
     def _claim(self, owner, taskId, expectedVersion, *, takeover=False, worker=False):
@@ -844,6 +866,7 @@ class Store:
             self.authorize(req, True)
             if takeover is not False and takeover is not True:
                 raise ValueError("invalid takeover")
+            validate_transition(row["status"], "running")
             changed = self.db.execute(
                 """UPDATE tasks SET status='running',claim=?,version=version+1,automatic=?
                    WHERE owner=? AND id=? AND version=? AND
@@ -877,13 +900,14 @@ class Store:
             "answerId": row["answer"],
         }
 
-    def finish(self, owner, taskId, claim, text, status="completed", background=False):
+    def _task_finish(self, owner, taskId, claim, text, status="completed", background=False):
         if not (0 < len(text) <= 8192 and text.strip()):
             raise ValueError("empty or oversized result")
         with self.db:
             row = self.task(owner, taskId)
             if row["status"] != "running" or not secrets.compare_digest(row["claim"], claim):
                 raise ValueError("stale or invalid claim")
+            validate_transition(row["status"], status)
             req = Event.model_validate_json(row["request"])
             if status != "blocked":
                 agent = self.authorize(req, True)
@@ -917,11 +941,12 @@ class Store:
             )
         return {"taskId": taskId, "status": status, "version": row["version"] + 1}
 
-    def cancel(self, owner, taskId, expectedVersion, *, notify_optional=False):
+    def _task_cancel(self, owner, taskId, expectedVersion, *, notify_optional=False):
         with nullcontext() if self.db.in_transaction else self.db:
             row = self.task(owner, taskId)
-            if row["version"] != expectedVersion or row["status"] in {"completed", "canceled"}:
+            if row["version"] != expectedVersion:
                 raise ValueError("task already finished or stale")
+            validate_transition(row["status"], "canceled")
             self.db.execute(
                 """UPDATE tasks SET status='canceled',version=version+1,claim=NULL
                                 WHERE id=?""",
@@ -951,7 +976,7 @@ class Store:
             )
         return {"status": "canceled", "taskId": taskId}
 
-    def answer(self, owner, req, answer_id):
+    def _task_answer(self, owner, req, answer_id):
         """The exact incoming answer that woke a waiting task, independent of log size."""
         row = self.db.execute(
             """SELECT body FROM events WHERE owner=? AND peer=? AND thread=? AND id=?
@@ -963,7 +988,7 @@ class Store:
             raise ValueError("missing task answer")
         return Event.model_validate_json(row["body"]).model_dump(exclude_none=True)
 
-    def evidence(self, req, cursor=0):
+    def _task_evidence(self, req, cursor=0):
         """Only evidence explicitly shared by this requester in this task's case."""
         if type(cursor) is not int or not 0 <= cursor < 2**63:
             raise ValueError("invalid cursor")
@@ -987,10 +1012,12 @@ class Store:
             "nextCursor": rows[-1]["seq"] if rows else cursor,
         }
 
-    def recover(self, owner, taskId, expectedVersion):
+    def _task_recover(self, owner, taskId, expectedVersion):
         # Manual reconciliation only. Never retry a possibly completed run at startup.
         with self.db:
-            self.authorize(Event.model_validate_json(self.task(owner, taskId)["request"]), True)
+            row = self.task(owner, taskId)
+            validate_transition(row["status"], "ready")
+            self.authorize(Event.model_validate_json(row["request"]), True)
             updated = self.db.execute(
                 """UPDATE tasks SET status='ready',version=version+1,
                 automatic=0,claim=NULL WHERE owner=? AND id=? AND version=? AND status='blocked'""",
@@ -1000,7 +1027,7 @@ class Store:
                 raise ValueError("task is not blocked or stale")
         return {"taskId": taskId, "version": expectedVersion + 1, "status": "ready"}
 
-    def next_auto(self, owner):
+    def _task_next_auto(self, owner):
         row = self.db.execute(
             """SELECT id,version,automatic FROM tasks WHERE automatic!=0 AND status='ready'
                                  AND owner=? ORDER BY rowid LIMIT 1""",
@@ -1021,3 +1048,53 @@ class Store:
         except ValueError:
             with self.db:
                 self.db.execute("UPDATE tasks SET automatic=0 WHERE id=?", (row["id"],))
+
+    # Task facade. The lifecycle implementation stays private to the task
+    # domain while existing Store callers continue to use the old methods.
+    def task(self, owner, taskId):
+        return self.tasks.get(owner, taskId)
+
+    def suspend(self, job):
+        return self.tasks.suspend(job)
+
+    def claim(self, owner, taskId, expectedVersion, takeover=False):
+        return self.tasks.claim(owner, taskId, expectedVersion, takeover=takeover)
+
+    def finish(self, owner, taskId, claim, text, status="completed", background=False):
+        return self.tasks.finish(
+            owner, taskId, claim, text, status=status, background=background
+        )
+
+    def cancel(self, owner, taskId, expectedVersion, *, notify_optional=False):
+        return self.tasks.cancel(
+            owner, taskId, expectedVersion, notify_optional=notify_optional
+        )
+
+    def answer(self, owner, req, answer_id):
+        return self.tasks.answer(owner, req, answer_id)
+
+    def evidence(self, req, cursor=0):
+        return self.tasks.evidence(req, cursor)
+
+    def recover(self, owner, taskId, expectedVersion):
+        return self.tasks.recover(owner, taskId, expectedVersion)
+
+    def next_auto(self, owner):
+        return self.tasks.next_auto(owner)
+
+    # Sync facade.
+    def device_revision(self, owner):
+        return self.sync.revision(owner)
+
+    def device_changed_peers(self, owner, after=0):
+        return self.sync.changed_peers(owner, after)
+
+    def device_changes(self, owner, conversation, limit, after=None):
+        return self.sync.changes(owner, conversation, limit, after=after)
+
+    # Event facade.
+    def receive(self, event):
+        return self.events.receive(event)
+
+    def send(self, *args, **kwargs):
+        return self.events.send(*args, **kwargs)

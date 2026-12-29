@@ -1,0 +1,54 @@
+import pytest
+
+from link_node.task_states import (
+    A2A_STATE_MAP,
+    TASK_STATES,
+    WORK_STATE_MAP,
+    can_transition,
+    validate_task_state,
+    validate_transition,
+)
+
+
+def test_task_state_maps_cover_every_persisted_state():
+    assert set(WORK_STATE_MAP) == TASK_STATES
+    assert set(A2A_STATE_MAP) == TASK_STATES
+
+
+@pytest.mark.parametrize(
+    "current,target",
+    [
+        ("approval", "ready"),
+        ("ready", "running"),
+        ("running", "waiting"),
+        ("running", "completed"),
+        ("waiting", "ready"),
+        ("waiting_children", "ready"),
+        ("blocked", "ready"),
+        ("ready", "canceled"),
+    ],
+)
+def test_allowed_task_transitions(current, target):
+    assert can_transition(current, target)
+    assert validate_transition(current, target) == target
+
+
+@pytest.mark.parametrize(
+    "current,target",
+    [
+        ("completed", "ready"),
+        ("canceled", "running"),
+        ("expired", "ready"),
+        ("approval", "running"),
+        ("waiting", "completed"),
+    ],
+)
+def test_terminal_and_skip_transitions_are_rejected(current, target):
+    assert not can_transition(current, target)
+    with pytest.raises(ValueError, match="invalid task transition"):
+        validate_transition(current, target)
+
+
+def test_unknown_state_is_rejected():
+    with pytest.raises(ValueError, match="unknown task state"):
+        validate_task_state("unknown")

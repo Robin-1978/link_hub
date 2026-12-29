@@ -9,6 +9,7 @@ from . import development, projects
 from .catalog import Catalog
 from .config import DEFAULT_STUN
 from .model import Model
+from .revisions import admin_revision, identity_revision
 from .version import NODE_VERSION
 
 
@@ -79,29 +80,15 @@ class Session:
                         share["pending"] = prompt.data["id"]
                 if granted:
                     view["admin"]["development"] = granted
+            identity_revisions = self._identity_revisions(view)
             return (
                 (
-                    self.node.store.db.total_changes,
-                    self.node.devices.revision,
-                    management.revision,
-                    self.node.membership.online,
-                    self.node.membership.number,
-                    tuple(
-                        (name, self.node.node_status(name)["agents"][name]["state"])
-                        for name in self.node.cfg.agents
-                    ),
+                    admin_revision(self.node, identity_revisions),
+                    self.node.requests.revision,
                 ),
-                self.node.requests.revision,
             ), view
-        row = self.node.store.db.execute(
-            "SELECT revision FROM revisions WHERE owner=?", (self.address,)
-        ).fetchone()
         return (
-            (
-                row[0] if row else 0,
-                self.node.requests.revision,
-                self.node.node_status(self.name)["agents"][self.name]["state"],
-            ),
+            identity_revision(self.node, self.address),
             self.identity(self.name),
         )
 
@@ -137,8 +124,22 @@ class Session:
         # or Hub membership revisions require a complete admin snapshot.
         admin_changed = False
         if self.admin:
-            prior_meta = previous[0][1:] if previous and isinstance(previous[0], tuple) else None
-            current_meta = current[0][1:] if isinstance(current[0], tuple) else None
+            # ``version`` is ``((admin_meta, request_revision), view)``.
+            # Compare the admin metadata inside the nested tuple. Slicing the
+            # outer tuple compares only ``request_revision`` and misses device,
+            # management, membership and Agent state changes.
+            prior_meta = (
+                previous[0][0][1:]
+                if previous
+                and isinstance(previous[0], tuple)
+                and isinstance(previous[0][0], tuple)
+                else None
+            )
+            current_meta = (
+                current[0][0][1:]
+                if isinstance(current[0], tuple) and isinstance(current[0][0], tuple)
+                else None
+            )
             admin_changed = prior_meta is None or current_meta != prior_meta
         return {
             "changes": changes,
