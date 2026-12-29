@@ -241,7 +241,8 @@ class _DevelopmentState extends State<DevelopmentPage>
   List<Json> _cleanCodexHistory(List<Json> rows) {
     if (widget.share['provider'] != 'codex') return rows;
     return rows.where((entry) {
-      if (entry['role'] != 'assistant') return true;
+      if (entry['role'] == 'user') return true;
+      if (entry['role'] != 'assistant') return false;
       if (entry['phase'] == null) return true;
       return entry['phase'] == 'final' || entry['phase'] == 'final_answer';
     }).toList();

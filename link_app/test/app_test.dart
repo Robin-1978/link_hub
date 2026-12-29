@@ -621,7 +621,11 @@ void main() {
         'development': [project],
       }
       ..developmentMessages = [
-        {'role': 'assistant', 'text': '第一段输出，更多实时内容'},
+        {
+          'role': 'assistant',
+          'text': '第一段输出，更多实时内容',
+          'phase': 'final_answer',
+        },
         {'role': 'tool', 'text': '执行中'},
       ];
     final session = createSession(fake, admin: true);
@@ -630,14 +634,14 @@ void main() {
       MaterialApp(theme: linkTheme(), home: DevelopmentPage(session, project)),
     );
     await tester.pumpAndSettle();
-    expect(find.text('执行中'), findsOneWidget);
+    expect(find.text('执行中'), findsNothing);
 
     fake.developmentMessages = [
-      {'role': 'assistant', 'text': '第一段输出'},
+      {'role': 'assistant', 'text': '第一段输出', 'phase': 'final_answer'},
     ];
     fake.changed.add(const {});
     await tester.pumpAndSettle();
-    expect(find.text('执行中'), findsOneWidget);
+    expect(find.text('执行中'), findsNothing);
     expect(find.text('第一段输出，更多实时内容'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
