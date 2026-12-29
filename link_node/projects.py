@@ -178,7 +178,14 @@ def _semantic_projection(parts, state, limit=24):
     for part in live:
         if not any(_same_part(part, previous) for previous in deduplicated):
             deduplicated.append(part)
-    return history, deduplicated[-24:]
+    # The native watcher reports frames in arrival order. A tool frame can
+    # arrive after the assistant's current text, but the work timeline keeps
+    # that assistant text as the visual end of the running turn. This lets
+    # newer thinking and tool frames roll above the current Agent output.
+    assistants = [part for part in deduplicated if part.get("role") == "assistant"]
+    activity = [part for part in deduplicated if part.get("role") != "assistant"]
+    ordered_live = activity + assistants
+    return history, ordered_live[-24:]
 
 
 def progress(state, entries):

@@ -395,9 +395,19 @@ class _DevelopmentState extends State<DevelopmentPage>
         (entry['phase'] == 'final' || entry['phase'] == 'final_answer');
   }
 
+  List<Json> _orderedLiveEntries() {
+    final activity = liveEntries
+        .where((entry) => entry['role'] != 'assistant')
+        .toList();
+    final assistant = liveEntries
+        .where((entry) => entry['role'] == 'assistant')
+        .toList();
+    return [...activity, ...assistant];
+  }
+
   List<Json> _displayTimeline() {
     if (entries.isEmpty || liveEntries.isEmpty) {
-      return [...entries, ...liveEntries];
+      return [...entries, ..._orderedLiveEntries()];
     }
     // A completed Codex answer is the visual end of a turn. While the native
     // client is still reporting the turn's commentary or tools, keep those
@@ -405,11 +415,11 @@ class _DevelopmentState extends State<DevelopmentPage>
     // newer activity card appear below the result.
     final finalIndex = entries.lastIndexWhere(_isFinalAssistant);
     if (finalIndex != entries.length - 1) {
-      return [...entries, ...liveEntries];
+      return [...entries, ..._orderedLiveEntries()];
     }
     return [
       ...entries.sublist(0, finalIndex),
-      ...liveEntries,
+      ..._orderedLiveEntries(),
       entries[finalIndex],
     ];
   }

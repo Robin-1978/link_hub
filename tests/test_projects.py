@@ -215,7 +215,7 @@ def test_progress_preserves_user_and_final_agent_rows_as_semantic_history():
         ("assistant", "旧结果"),
         ("user", "当前输入"),
     ]
-    assert [item["role"] for item in page["live"]] == ["assistant", "tool"]
+    assert [item["role"] for item in page["live"]] == ["tool", "assistant"]
 
 
 def test_progress_treats_codex_final_answer_phase_as_the_durable_result():
