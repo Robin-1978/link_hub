@@ -54,9 +54,8 @@ def _device(db, device):
     return device
 
 
-def progress(state, entries):
-    # Only displayable text. Never send provider frames or private identifiers.
-    result = {"state": state, "messages": []}
+def _display_parts(entries):
+    """Normalize provider rows without exposing provider-specific frames."""
     parts = []
     for entry in entries:
         if len(entry) == 3:
@@ -78,32 +77,121 @@ def progress(state, entries):
                 "kind",
                 "path",
                 "changeKind",
+                "turnId",
+                "turnStatus",
+                "phase",
             ):
-                if isinstance(metadata.get(key), str) and metadata[key]:
-                    part[key] = metadata[key]
+                value = metadata.get(key)
+                if isinstance(value, str) and value:
+                    part[key] = value
+            if metadata.get("live") is True:
+                part["live"] = True
             if isinstance(metadata.get("changes"), list):
                 part["changes"] = metadata["changes"][:8]
         parts.append(part)
+    return parts
 
-    # An active Codex turn can contain hundreds of reasoning and tool items
-    # after one user input.  Taking only the final 24 items drops that input
-    # from the phone timeline.  Keep the latest user entries first, then fill
-    # the remaining slots with the newest output while preserving order.
-    keep = {index for index, part in enumerate(parts) if part["role"] == "user"}
-    if len(keep) > 24:
-        keep = set(sorted(keep)[-24:])
-    for index in range(len(parts) - 1, -1, -1):
-        if len(keep) >= 24:
-            break
-        keep.add(index)
-    remaining = LIMIT - 17408
-    for index in sorted(keep):
-        part = parts[index]
-        size = len(json.dumps(part, ensure_ascii=False).encode()) + 4
-        if size > remaining:
+
+def _same_part(left, right):
+    left_id = left.get("entryId")
+    right_id = right.get("entryId")
+    if left_id and right_id:
+        return left_id == right_id
+    return (
+        left.get("role") == right.get("role")
+        and left.get("text") == right.get("text")
+        and left.get("kind") == right.get("kind")
+    )
+
+
+def _semantic_projection(parts, state, limit=24):
+    """Project provider events into durable history and transient activity.
+
+    A native turn may contain hundreds of reasoning and tool frames. Durable
+    history keeps the user input and the last assistant message for each turn.
+    Live frames are returned separately so an open App can show the current
+    activity without allowing it to replace the historical result.
+    """
+    groups = []
+    current = None
+    orphan = []
+    live = []
+
+    for part in parts:
+        if part.get("live"):
+            live.append(part)
             continue
-        remaining -= size
-        result["messages"].append(part)
+        role = part.get("role")
+        if role == "user":
+            if current is not None:
+                groups.append(current)
+            current = {"user": part, "assistant": None, "final": None, "activity": []}
+            continue
+        if current is None:
+            orphan.append(part)
+            continue
+        if role == "assistant":
+            current["assistant"] = part
+            if part.get("phase") == "final":
+                current["final"] = part
+        elif role in {"tool", "progress"}:
+            current["activity"].append(part)
+    if current is not None:
+        groups.append(current)
+
+    active = state in {"running", "waiting"}
+    durable_groups = []
+    for index, group in enumerate(groups):
+        rows = [group["user"]]
+        assistant = group["final"] or group["assistant"]
+        is_current = index == len(groups) - 1
+        if assistant is not None and not (active and is_current and group["final"] is None):
+            rows.append(assistant)
+        elif not assistant and not is_current and group["activity"]:
+            # Preserve a failed or interrupted turn that has no final answer.
+            rows.append(group["activity"][-1])
+        durable_groups.append(rows)
+
+    # Keep complete user/result pairs from the newest turns. The current input
+    # is always retained, even when the preceding turns contain many events.
+    selected = []
+    for rows in reversed(durable_groups):
+        if len(selected) + len(rows) > limit:
+            break
+        selected.extend(reversed(rows))
+    history = list(reversed(selected))
+    if not history and orphan:
+        history = orphan[-limit:]
+
+    # If the watcher has not replayed the current turn yet, expose its latest
+    # assistant/activity row as a transient fallback. It will not be cached.
+    if active and groups:
+        group = groups[-1]
+        if group["assistant"] is not None and group["final"] is None:
+            live.append(group["assistant"])
+        if group["activity"]:
+            live.append(group["activity"][-1])
+
+    deduplicated = []
+    for part in live:
+        if not any(_same_part(part, previous) for previous in deduplicated):
+            deduplicated.append(part)
+    return history, deduplicated[-24:]
+
+
+def progress(state, entries):
+    # Only displayable text. Never send provider frames or private identifiers.
+    parts = _display_parts(entries)
+    history, live = _semantic_projection(parts, state)
+    result = {"state": state, "messages": [], "live": []}
+    remaining = LIMIT - 17408
+    for key, rows in (("messages", history), ("live", live)):
+        for part in rows:
+            size = len(json.dumps(part, ensure_ascii=False).encode()) + 4
+            if size > remaining:
+                continue
+            remaining -= size
+            result[key].append(part)
     return result
 
 

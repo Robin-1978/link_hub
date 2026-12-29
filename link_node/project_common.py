@@ -136,30 +136,37 @@ def queued_summaries(items, limit=8):
 def codex_display(item):
     """Map persisted Codex items to safe, readable progress entries."""
     kind = item.get("type")
+    entry_id = stable_entry_id(item, "codex")
+
+    def metadata(**extra):
+        result = {"entryId": entry_id}
+        result.update({key: value for key, value in extra.items() if value is not None})
+        return result
+
     if kind == "userMessage":
         text = "\n".join(
             p.get("text", "") for p in item.get("content", []) if p.get("type") == "text"
         )
-        metadata = {"origin": "native"}
+        values = metadata(origin="native")
         request = _request_id(item)
         if isinstance(request, str) and request:
-            metadata["clientRequestId"] = request
-        return [("user", _short(text), metadata)]
+            values["clientRequestId"] = request
+        return [("user", _short(text), values)]
     if kind == "agentMessage":
         return [
             (
                 "assistant",
                 _short(item.get("text", "")),
-                {"entryId": stable_entry_id(item, "codex")},
+                metadata(phase=item.get("phase")),
             )
         ]
     if kind == "reasoning":
         summary = "\n".join(item.get("summary") or [])
         if not summary:
             summary = item.get("summaryText") or ""
-        return [("progress", "思考摘要\n" + _short(summary))] if summary else []
+        return [("progress", "思考摘要\n" + _short(summary), metadata())] if summary else []
     if kind == "plan":
-        return [("progress", "计划\n" + _short(item.get("text", "")))]
+        return [("progress", "计划\n" + _short(item.get("text", "")), metadata())]
     if kind == "commandExecution":
         command = _short(item.get("command", ""), 240)
         output = _short(item.get("aggregatedOutput") or "")
@@ -170,7 +177,7 @@ def codex_display(item):
             text += "\n\n" + output
         if status and status not in ("completed", "exited"):
             text += "\n\n状态：" + status
-        return [("tool", text)]
+        return [("tool", text, metadata())]
     if kind == "fileChange":
         changes = item.get("changes") or []
         if isinstance(changes, dict):
@@ -204,7 +211,11 @@ def codex_display(item):
             (
                 "tool",
                 "修改文件\n" + _short("\n\n".join(rendered) or "文件变更"),
-                {"kind": "file_change", "changes": safe_changes[:8]},
+                {
+                    **metadata(),
+                    "kind": "file_change",
+                    "changes": safe_changes[:8],
+                },
             )
         ]
     if kind in {"mcpToolCall", "dynamicToolCall", "collabAgentToolCall"}:
@@ -215,15 +226,15 @@ def codex_display(item):
         text = "调用工具\n" + _short(str(name))
         if status:
             text += "\n状态：" + str(status)
-        return [("tool", text)]
+        return [("tool", text, metadata())]
     if kind == "webSearch":
-        return [("tool", "搜索\n" + _short(item.get("query", "")))]
+        return [("tool", "搜索\n" + _short(item.get("query", "")), metadata())]
     if kind == "subAgentActivity":
-        return [("progress", "子 Agent 正在工作")]
+        return [("progress", "子 Agent 正在工作", metadata())]
     if kind == "sleep":
-        return [("progress", "等待中")]
+        return [("progress", "等待中", metadata())]
     if kind == "contextCompaction":
-        return [("progress", "正在整理上下文")]
+        return [("progress", "正在整理上下文", metadata())]
     return []
 
 

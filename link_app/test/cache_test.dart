@@ -231,6 +231,29 @@ void main() {
     expect(rows.single['clientRequestId'], 'dev-1');
   });
 
+  test(
+    'development cache never drops assistant rows from a short snapshot',
+    () async {
+      final local = cache();
+      await local.mergeDevelopment('share-1', {
+        'state': 'running',
+        'messages': [
+          {'role': 'user', 'text': '输入', 'entryId': 'u1'},
+          {'role': 'assistant', 'text': '完整结果', 'entryId': 'a1'},
+        ],
+      });
+      await local.mergeDevelopment('share-1', {
+        'state': 'running',
+        'messages': [
+          {'role': 'user', 'text': '输入', 'entryId': 'u1'},
+          {'role': 'tool', 'text': '运行命令', 'entryId': 't1'},
+        ],
+      });
+      final rows = local.development('share-1')!['messages'] as List;
+      expect(rows.map((e) => e['entryId']), ['u1', 'a1', 't1']);
+    },
+  );
+
   test('read items disappear, approvals only leave after a decision', () async {
     final s = session(SyncNode(), cache());
     await s.start();

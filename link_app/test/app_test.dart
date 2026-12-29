@@ -638,6 +638,7 @@ void main() {
     fake.changed.add(const {});
     await tester.pumpAndSettle();
     expect(find.text('执行中'), findsOneWidget);
+    expect(find.text('第一段输出，更多实时内容'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 

@@ -308,14 +308,19 @@ class OpenCode:
         items = await self.get(self.path + "/message?limit=24&order=desc")
         entries = []
         for item in reversed(items):
+            def metadata(suffix=None, **extra):
+                values = {"entryId": stable_entry_id(item, "opencode", suffix)}
+                values.update({key: value for key, value in extra.items() if value is not None})
+                return values
+
             if item["type"] == "user":
-                metadata = {"origin": "native"}
+                values = metadata(origin="native")
                 ident = item.get("id")
                 if isinstance(ident, str) and ident.startswith("msg_"):
                     request = ident[4:]
                     if request:
-                        metadata["clientRequestId"] = request
-                entries.append(("user", item["text"], metadata))
+                        values["clientRequestId"] = request
+                entries.append(("user", item["text"], values))
             elif item["type"] == "assistant":
                 for part_index, part in enumerate(item.get("content", [])):
                     if part["type"] == "text":
@@ -323,16 +328,16 @@ class OpenCode:
                             (
                                 "assistant",
                                 _short(part.get("text", "")),
-                                {
-                                    "entryId": stable_entry_id(
-                                        item, "opencode", part_index
-                                    )
-                                },
+                                metadata(part_index, phase=part.get("phase")),
                             )
                         )
                     elif part["type"] == "reasoning":
                         entries.append(
-                            ("progress", "思考摘要\n" + _short(part.get("text", "") or "正在分析"))
+                            (
+                                "progress",
+                                "思考摘要\n" + _short(part.get("text", "") or "正在分析"),
+                                metadata(f"reasoning-{part_index}"),
+                            )
                         )
                     elif part["type"] == "tool":
                         state_info = part.get("state") or {}
@@ -349,7 +354,7 @@ class OpenCode:
                             ]
                             if values:
                                 text += "\n\n" + _short("\n".join(values))
-                        entries.append(("tool", text))
+                        entries.append(("tool", text, metadata(f"tool-{part_index}")))
                 if item.get("error"):
                     state = "failed"
             elif item["type"] == "shell":
@@ -359,11 +364,13 @@ class OpenCode:
                     text += "\n\n" + _short(output["output"])
                 if item.get("status") and item["status"] not in ("exited",):
                     text += "\n状态：" + item["status"]
-                entries.append(("tool", text))
+                entries.append(("tool", text, metadata("shell")))
             elif item["type"] == "compaction":
-                entries.append(("progress", "正在整理上下文\n" + _short(item.get("summary", ""))))
+                entries.append(
+                    ("progress", "正在整理上下文\n" + _short(item.get("summary", "")), metadata("compaction"))
+                )
             elif item["type"] in {"system", "synthetic", "skill"} and item.get("text"):
-                entries.append(("progress", _short(item["text"])))
+                entries.append(("progress", _short(item["text"]), metadata(item["type"])))
         if state == "running" and await self.get(self.path + "/permission"):
             state = "waiting"
         return state, entries

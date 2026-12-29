@@ -126,21 +126,18 @@ def test_codex_file_changes_keep_the_native_diff():
             ],
         }
     )
-    assert entries == [
-        (
-            "tool",
-            "修改文件\nupdate · src/app.py\n@@ -1 +1 @@\n-old\n+new",
-            {
-                "kind": "file_change",
-                "changes": [
-                    {
-                        "path": "src/app.py",
-                        "changeKind": "update",
-                        "diff": "@@ -1 +1 @@\n-old\n+new",
-                    }
-                ],
-            },
-        )
+    assert entries[0][0:2] == (
+        "tool",
+        "修改文件\nupdate · src/app.py\n@@ -1 +1 @@\n-old\n+new",
+    )
+    assert entries[0][2]["entryId"].startswith("codex:")
+    assert entries[0][2]["kind"] == "file_change"
+    assert entries[0][2]["changes"] == [
+        {
+            "path": "src/app.py",
+            "changeKind": "update",
+            "diff": "@@ -1 +1 @@\n-old\n+new",
+        }
     ]
 
 
@@ -161,13 +158,10 @@ def test_native_user_projection_keeps_request_id_for_reconciliation():
             "content": [{"type": "text", "text": "继续排查"}],
         }
     )
-    assert entries == [
-        (
-            "user",
-            "继续排查",
-            {"origin": "native", "clientRequestId": "dev-request-1"},
-        )
-    ]
+    assert entries[0][0:2] == ("user", "继续排查")
+    assert entries[0][2]["entryId"].startswith("codex:")
+    assert entries[0][2]["origin"] == "native"
+    assert entries[0][2]["clientRequestId"] == "dev-request-1"
 
 
 def test_native_assistant_projection_has_a_stable_playback_id():
@@ -203,8 +197,25 @@ def test_progress_keeps_recent_user_inputs_before_filling_latest_output():
     texts = [item["text"] for item in page["messages"]]
     assert "第一个输入" in texts
     assert "第二个输入" in texts
-    assert "进度 59" in texts
+    assert "进度 59" in [item["text"] for item in page["live"]]
     assert len(texts) <= 24
+
+
+def test_progress_preserves_user_and_final_agent_rows_as_semantic_history():
+    entries = [
+        ("user", "旧输入", {"entryId": "u1", "origin": "native"}),
+        ("assistant", "旧结果", {"entryId": "a1", "phase": "final"}),
+        ("user", "当前输入", {"entryId": "u2", "origin": "native"}),
+        ("tool", "运行命令\n$ make test", {"entryId": "t2"}),
+        ("assistant", "当前过程", {"entryId": "a2", "phase": "commentary"}),
+    ]
+    page = projects.progress("running", entries)
+    assert [(item["role"], item["text"]) for item in page["messages"]] == [
+        ("user", "旧输入"),
+        ("assistant", "旧结果"),
+        ("user", "当前输入"),
+    ]
+    assert [item["role"] for item in page["live"]] == ["assistant", "tool"]
 
 
 def test_codex_model_projection_includes_reasoning_efforts():

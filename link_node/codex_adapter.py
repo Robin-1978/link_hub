@@ -458,7 +458,12 @@ class Codex:
     def live_entries(self):
         result = []
         for ident in self.live_order:
-            result.extend(codex_display(self.live_items.get(ident, {})))
+            for role, text, *metadata in codex_display(self.live_items.get(ident, {})):
+                values = dict(metadata[0]) if metadata and isinstance(metadata[0], dict) else {}
+                values["live"] = True
+                if isinstance(self.live_turn, str) and self.live_turn:
+                    values["turnId"] = self.live_turn
+                result.append((role, text, values))
         return result
 
     async def watch(self, items):
@@ -502,8 +507,12 @@ class Codex:
         # input while the CLI is working.  Expand just the newest active turn
         # so the normal 12-turn read stays bounded.
         turns = page.get("data") or []
+        def turn_status(turn):
+            status = turn.get("status") if isinstance(turn, dict) else None
+            return status.get("type") if isinstance(status, dict) else status
+
         active = any(
-            turn.get("status") in {"inProgress", "active", "running", "waiting"}
+            turn_status(turn) in {"inProgress", "active", "running", "waiting"}
             for turn in turns
             if isinstance(turn, dict)
         )
@@ -525,8 +534,16 @@ class Codex:
                         break
         entries = []
         for turn in reversed(turns):
+            turn_id = turn.get("id") if isinstance(turn, dict) else None
+            status = turn_status(turn)
             for item in turn.get("items", []):
-                entries.extend(codex_display(item))
+                for role, text, *metadata in codex_display(item):
+                    values = dict(metadata[0]) if metadata and isinstance(metadata[0], dict) else {}
+                    if isinstance(turn_id, str) and turn_id:
+                        values["turnId"] = turn_id
+                    if isinstance(status, str) and status:
+                        values["turnStatus"] = status
+                    entries.append((role, text, values))
         if self.live_active:
             entries.extend(self.live_entries())
         if state == "idle" and turns and turns[0].get("status") == "failed":

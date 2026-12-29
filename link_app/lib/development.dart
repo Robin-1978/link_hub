@@ -48,6 +48,9 @@ class _DevelopmentState extends State<DevelopmentPage>
   String? receipt;
   String? uncertain;
   List<Json> entries = [];
+  // Provider activity is transient. Keep it out of the durable history so a
+  // later snapshot cannot erase or duplicate completed results.
+  List<Json> liveEntries = [];
   List<Json> queue = [];
   List<Json> pending = [];
   List<Json> pendingAttachments = [];
@@ -167,7 +170,8 @@ class _DevelopmentState extends State<DevelopmentPage>
     if (identical(a, b)) return true;
     if (a.length != b.length) return false;
     for (var i = 0; i < a.length; i++) {
-      if (a[i]['role'] != b[i]['role'] ||
+      if (a[i]['entryId'] != b[i]['entryId'] ||
+          a[i]['role'] != b[i]['role'] ||
           a[i]['text'] != b[i]['text'] ||
           a[i]['clientRequestId'] != b[i]['clientRequestId'] ||
           a[i]['origin'] != b[i]['origin'] ||
@@ -211,6 +215,57 @@ class _DevelopmentState extends State<DevelopmentPage>
   String? _messageText(Json entry) {
     final value = entry['text'];
     return value is String && value.trim().isNotEmpty ? value : null;
+  }
+
+  String? _entryId(Json entry) {
+    final value = entry['entryId'];
+    return value is String && value.isNotEmpty ? value : null;
+  }
+
+  bool _sameTimelineMessage(Json a, Json b) {
+    final left = _entryId(a);
+    final right = _entryId(b);
+    if (left != null && right != null) return left == right;
+    final requestA = _requestId(a);
+    final requestB = _requestId(b);
+    if (requestA != null && requestB != null) {
+      return requestA == requestB && a['role'] == b['role'];
+    }
+    return a['role'] == b['role'] &&
+        a['kind'] == b['kind'] &&
+        a['text'] == b['text'];
+  }
+
+  List<Json> _mergeTimeline(List<Json> old, List<Json> incoming) {
+    if (old.isEmpty) return incoming;
+    if (incoming.isEmpty) return old;
+    final result = <Json>[...old];
+    for (final item in incoming) {
+      final index = result.indexWhere((row) {
+        if (_sameTimelineMessage(row, item)) return true;
+        if (row['entryId'] is String || item['entryId'] is String) return false;
+        return row['role'] == item['role'] &&
+            row['text'] is String &&
+            item['text'] is String &&
+            (row['text'] as String).startsWith(item['text'] as String);
+      });
+      if (index >= 0) {
+        final current = result[index];
+        if (current['entryId'] is String ||
+            item['entryId'] is String ||
+            current['text'] is! String ||
+            item['text'] is! String ||
+            !(current['text'] as String).startsWith(item['text'] as String)) {
+          result[index] = item;
+        }
+      } else {
+        result.add(item);
+      }
+    }
+    while (result.length > 120) {
+      result.removeAt(0);
+    }
+    return result;
   }
 
   List<Json> _withoutConfirmed(List<Json> current, List<Json> messages) {
@@ -386,30 +441,6 @@ class _DevelopmentState extends State<DevelopmentPage>
     return result;
   }
 
-  bool _isPrefix(List<Json> prefix, List<Json> full) {
-    if (prefix.length > full.length) return false;
-    for (var i = 0; i < prefix.length; i++) {
-      final prefixId = _requestId(prefix[i]);
-      final fullId = _requestId(full[i]);
-      // A local app row and a native row with the same text are not the same
-      // prefix when their request identities differ.  Treating them as a
-      // prefix preserved the old local row and rendered both copies.
-      if ((prefixId != null || fullId != null) && prefixId != fullId) {
-        return false;
-      }
-      if (prefix[i]['role'] != full[i]['role'] ||
-          prefix[i]['text'] is! String ||
-          full[i]['text'] is! String ||
-          !(full[i]['text'] == prefix[i]['text'] ||
-              (full[i]['text'] as String).startsWith(
-                prefix[i]['text'] as String,
-              ))) {
-        return false;
-      }
-    }
-    return true;
-  }
-
   Future<void> refresh({bool force = false}) async {
     if ((reading && !force) || sending || !foreground) {
       return;
@@ -437,14 +468,14 @@ class _DevelopmentState extends State<DevelopmentPage>
       final fetched = _deduplicateMessages(
         _markLocalMessages((reply['messages'] as List).cast<Json>()),
       );
+      final fetchedLive = _deduplicateMessages(
+        (reply['live'] as List? ?? const []).whereType<Json>().toList(),
+      );
       final previous = _deduplicateMessages(entries);
-      // A model lookup and a snapshot notification can race with a live
-      // native turn. Never let an older or empty page erase output already
-      // shown in this open conversation.
-      final next =
-          fetched.isEmpty && previous.isNotEmpty || _isPrefix(fetched, previous)
-          ? previous
-          : fetched;
+      // A native page is a bounded projection. Merge it into the richer local
+      // timeline by stable entry id instead of replacing cached results with
+      // a shorter page that may omit older assistant output.
+      final next = _mergeTimeline(previous, fetched);
       final nextState = reply['state'] as String? ?? 'offline';
       final nextReason = reply['reason'] as String?;
       final rawQueue = (reply['queue'] as List? ?? const [])
@@ -459,6 +490,7 @@ class _DevelopmentState extends State<DevelopmentPage>
       final nextPending = _withoutConfirmed(pending, fetched);
       final stateChanged = state != nextState;
       final entriesChanged = !_sameEntries(entries, next);
+      final liveChanged = !_sameEntries(liveEntries, fetchedLive);
       final promptChanged = prompt?['id'] != nextPrompt?['id'];
       // Background reads should never briefly render a loading state. The
       // event signal already tells the user that new output arrived.
@@ -469,6 +501,7 @@ class _DevelopmentState extends State<DevelopmentPage>
       final pendingChanged = !_samePending(pending, nextPending);
       if (stateChanged ||
           entriesChanged ||
+          liveChanged ||
           promptChanged ||
           queuedChanged ||
           reasonChanged ||
@@ -489,6 +522,9 @@ class _DevelopmentState extends State<DevelopmentPage>
               receipt = null;
             }
             entries = next;
+            liveEntries = fetchedLive;
+          } else {
+            liveEntries = const [];
           }
         });
       }
@@ -1164,6 +1200,7 @@ class _DevelopmentState extends State<DevelopmentPage>
         available &&
         prompt == null &&
         (state == 'running' || state == 'waiting');
+    final timeline = [...entries, ...liveEntries];
     return PopScope(
       canPop: !sending && !interrupting,
       child: Scaffold(
@@ -1354,7 +1391,7 @@ class _DevelopmentState extends State<DevelopmentPage>
                       ),
                     ),
                   Expanded(
-                    child: entries.isEmpty
+                    child: timeline.isEmpty
                         ? Center(
                             child: SingleChildScrollView(
                               child: Hint(
@@ -1375,9 +1412,9 @@ class _DevelopmentState extends State<DevelopmentPage>
                             keyboardDismissBehavior:
                                 ScrollViewKeyboardDismissBehavior.onDrag,
                             padding: const EdgeInsets.all(16),
-                            itemCount: entries.length,
+                            itemCount: timeline.length,
                             itemBuilder: (context, i) {
-                              final e = entries[entries.length - 1 - i];
+                              final e = timeline[timeline.length - 1 - i];
                               if (e['kind'] == 'file_change' &&
                                   _fileChanges(e).isNotEmpty) {
                                 return _fileChangeCard(context, e);

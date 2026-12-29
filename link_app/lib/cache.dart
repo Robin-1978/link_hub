@@ -79,12 +79,15 @@ class DeviceCache {
     'role': item['role'],
     'text': item['text'],
     for (final key in const [
+      'entryId',
       'clientRequestId',
       'origin',
       'delivery',
       'kind',
       'path',
       'changeKind',
+      'turnId',
+      'phase',
     ])
       if (item[key] is String && (item[key] as String).isNotEmpty)
         key: item[key],
@@ -98,6 +101,9 @@ class DeviceCache {
   ];
 
   bool _sameMessage(Json a, Json b) {
+    if (a['entryId'] is String && b['entryId'] is String) {
+      return a['entryId'] == b['entryId'];
+    }
     if (a['clientRequestId'] is String && b['clientRequestId'] is String) {
       return a['clientRequestId'] == b['clientRequestId'] &&
           a['role'] == b['role'] &&
@@ -109,66 +115,38 @@ class DeviceCache {
         a['kind'] == b['kind'];
   }
 
-  bool _staleMessage(Json old, Json incoming) {
-    if ((old['clientRequestId'] is String &&
-            incoming['clientRequestId'] is String &&
-            old['clientRequestId'] != incoming['clientRequestId']) ||
-        old['role'] != incoming['role'] ||
-        old['text'] is! String ||
-        incoming['text'] is! String) {
-      return false;
-    }
-    final oldText = old['text'] as String;
-    final incomingText = incoming['text'] as String;
-    return oldText == incomingText || oldText.startsWith(incomingText);
-  }
-
   List<Json> _mergeDevelopment(List<Json> old, List<Json> incoming) {
     old = _deduplicateDevelopment(old);
     incoming = _deduplicateDevelopment(incoming);
     if (old.isEmpty) return incoming;
     if (incoming.isEmpty) return old;
-    // A native read can briefly return an older prefix while the watcher is
-    // reconnecting. Keep the longer local history instead of appending that
-    // prefix as duplicate messages.
-    if (incoming.length <= old.length &&
-        incoming.asMap().entries.every(
-          (e) => _staleMessage(old[e.key], e.value),
-        )) {
-      return old;
-    }
-    // A page may be a stale middle slice after the native watcher reconnects.
-    // Keep the longer local history instead of appending that slice again.
-    for (var start = 0; start + incoming.length <= old.length; start++) {
-      if (incoming.asMap().entries.every(
-        (e) => _staleMessage(old[start + e.key], e.value),
-      )) {
-        return old;
-      }
-    }
-    if (old.length >= incoming.length &&
-        old
-            .sublist(old.length - incoming.length)
-            .asMap()
-            .entries
-            .every((e) => _sameMessage(e.value, incoming[e.key]))) {
-      return old;
-    }
-    final maxOverlap = old.length < incoming.length
-        ? old.length
-        : incoming.length;
-    for (var count = maxOverlap; count > 0; count--) {
-      final start = old.length - count;
-      var matches = true;
-      for (var i = 0; i < count; i++) {
-        if (!_sameMessage(old[start + i], incoming[i])) {
-          matches = false;
-          break;
+    // Merge by the provider's stable entry id. A short native snapshot may
+    // omit older assistant rows, so it must never replace the richer local
+    // timeline. Existing rows are updated in place and new rows are appended.
+    final result = [...old];
+    for (final item in incoming) {
+      final index = result.indexWhere((row) {
+        if (_sameMessage(row, item)) return true;
+        if (row['entryId'] is String || item['entryId'] is String) return false;
+        return row['role'] == item['role'] &&
+            row['text'] is String &&
+            item['text'] is String &&
+            (row['text'] as String).startsWith(item['text'] as String);
+      });
+      if (index >= 0) {
+        final current = result[index];
+        if (current['entryId'] is String ||
+            item['entryId'] is String ||
+            current['text'] is! String ||
+            item['text'] is! String ||
+            !(current['text'] as String).startsWith(item['text'] as String)) {
+          result[index] = item;
         }
+      } else {
+        result.add(item);
       }
-      if (matches) return [...old, ...incoming.skip(count)];
     }
-    return [...old, ...incoming];
+    return result;
   }
 
   List<Json> _deduplicateDevelopment(List<Json> messages) {
