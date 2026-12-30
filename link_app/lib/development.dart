@@ -70,8 +70,8 @@ class _DevelopmentState extends State<DevelopmentPage>
     return switch (work.receipt) {
       WorkReceipt.submitted => tr(
         context,
-        '指令已提交，等待进度',
-        'Instruction submitted. Waiting for progress.',
+        '已提交到原生会话',
+        'Submitted to the native session.',
       ),
       WorkReceipt.steered => tr(
         context,

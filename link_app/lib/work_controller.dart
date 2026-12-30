@@ -265,6 +265,8 @@ class WorkController extends ChangeNotifier {
           next.isNotEmpty &&
           next.last['role'] == 'assistant' &&
           (entries.isEmpty || entries.last['text'] != next.last['text']);
+      final liveProgress = nextState == 'running' && fetchedLive.isNotEmpty;
+      final clearReceipt = liveProgress && receipt != null;
       state = nextState;
       unavailableReason = nextReason;
       queued = nextQueue.length;
@@ -275,11 +277,12 @@ class WorkController extends ChangeNotifier {
         entries = next;
         liveEntries = fetchedLive;
         if (finalChanged) receipt = null;
+        if (clearReceipt) receipt = null;
       } else {
         liveEntries = const [];
       }
       _nodeRevision = node.revision;
-      if (changed || finalChanged) _notify();
+      if (changed || finalChanged || clearReceipt) _notify();
       unawaited(
         node.cacheDevelopment(share, {
           ...reply,

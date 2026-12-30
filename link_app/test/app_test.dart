@@ -62,6 +62,7 @@ class FakeNode implements Channel {
   String? p2p;
   final reads = <Json>[];
   bool writable = true, dropReceipt = false;
+  String developmentSendState = 'queued';
   bool omitNodeVersion = false;
   bool echoNativeMessageOnDevelopmentSend = false;
   Completer<void>? projectPause;
@@ -137,7 +138,9 @@ class FakeNode implements Channel {
           ];
         }
         return {
-          'state': method == Wire.developmentSend ? 'queued' : 'accepted',
+          'state': method == Wire.developmentSend
+              ? developmentSendState
+              : 'accepted',
         };
       case Wire.developmentInterrupt:
         writes.add(params);
@@ -679,6 +682,45 @@ void main() {
     await tester.tap(find.byTooltip('插入当前'));
     await tester.pumpAndSettle();
     expect(find.textContaining('手机指令立即显示'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('development page reflects the native steered receipt', (
+    tester,
+  ) async {
+    final project = <String, dynamic>{
+      'id': 'active',
+      'agent': 'codex',
+      'provider': 'codex',
+      'title': '当前开发',
+    };
+    final fake = FakeNode()
+      ..developmentSendState = 'steered'
+      ..admin = {
+        'identities': <Json>[
+          {
+            'name': 'codex',
+            'self': 'east/codex',
+            'human': false,
+            'provider': 'codex',
+            'peers': <Json>[],
+            'rooms': <String>[],
+          },
+        ],
+        'development': [project],
+      };
+    final session = createSession(fake, admin: true);
+    await session.start();
+    await tester.pumpWidget(
+      MaterialApp(theme: linkTheme(), home: DevelopmentPage(session, project)),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '插入当前回合');
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.arrow_upward_rounded));
+    await tester.pumpAndSettle();
+    expect(find.text('已插入当前工作，将在下一个工具步骤后处理'), findsOneWidget);
+    expect(find.text('已提交到原生会话'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 
