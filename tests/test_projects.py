@@ -794,8 +794,27 @@ async def test_opencode_stale_decision_and_choice_mapping():
         opencode_prompt(client, "form", item)
 
 
-async def test_codex_queue_does_not_steer_and_only_returns_visible_text():
+async def test_opencode_active_send_steers_at_the_next_step_boundary():
+    client = OpenCode(dict(native="ses_123"))
+    posted = []
+
+    async def post(path, data):
+        posted.append((path, data))
+        return {"data": {"sessionID": client.ident}}
+
+    client.post = post
+    assert await client.send("running", "纠正方向", "request-1", lambda: None) == "steered"
+    assert posted == [
+        (
+            client.path + "/prompt",
+            {"text": "纠正方向", "id": "msg_request-1", "delivery": "steer"},
+        )
+    ]
+
+
+async def test_codex_active_send_steers_and_only_returns_visible_text():
     client = Codex(dict(native="native", since=2000))
+    client.live_turn = "turn-1"
     calls = []
 
     async def rpc_call(method, **params):
@@ -814,10 +833,10 @@ async def test_codex_queue_does_not_steer_and_only_returns_visible_text():
         }
 
     client.rpc = rpc_call
-    async def queue_native(text, key):
-        calls.append(("codex queue", text, key))
+    async def steer_native(text, key, turn_id):
+        calls.append(("codex steer", text, key, turn_id))
 
-    client.queue_native = queue_native
+    client.steer_native = steer_native
     state, entries = await client.read("running")
     assert state == "running"
     assert [entry[0:2] for entry in entries] == [
@@ -825,9 +844,24 @@ async def test_codex_queue_does_not_steer_and_only_returns_visible_text():
         ("assistant", "2"),
     ]
     assert all(entry[2]["entryId"].startswith("codex:") for entry in entries)
+    assert await client.send("running", "next", "id", lambda: None) == "steered"
+    assert [item[0] for item in calls] == ["thread/turns/list", "codex steer"]
+    assert calls[-1][1:] == ("next", "id", "turn-1")
+
+
+async def test_codex_active_send_uses_durable_queue_without_a_turn_id():
+    client = Codex(dict(native="native"))
+    calls = []
+
+    async def rpc_call(method, **params):
+        calls.append((method, params))
+        if method == "thread/turns/list":
+            return {"data": []}
+        return {}
+
+    client.rpc = rpc_call
     assert await client.send("running", "next", "id", lambda: None) == "queued"
-    assert [item[0] for item in calls] == ["thread/turns/list", "codex queue"]
-    assert calls[-1][1:] == ("next", "id")
+    assert [method for method, _ in calls] == ["thread/turns/list", "thread/queue/add"]
 
 
 async def test_codex_read_expands_the_active_turn_for_live_agent_output():
@@ -907,6 +941,29 @@ async def test_codex_queue_native_uses_the_shared_app_server_queue():
             "thread/queue/add",
             {
                 "threadId": "native",
+                "input": [{"type": "text", "text": "继续测试"}],
+                "clientUserMessageId": "app-request-1",
+            },
+        )
+    ]
+
+
+async def test_codex_steer_native_uses_the_active_turn_boundary():
+    client = Codex(dict(native="native"))
+    calls = []
+
+    async def rpc_call(method, **params):
+        calls.append((method, params))
+        return {}
+
+    client.rpc = rpc_call
+    await client.steer_native("继续测试", "app-request-1", "turn-1")
+    assert calls == [
+        (
+            "turn/steer",
+            {
+                "threadId": "native",
+                "expectedTurnId": "turn-1",
                 "input": [{"type": "text", "text": "继续测试"}],
                 "clientUserMessageId": "app-request-1",
             },

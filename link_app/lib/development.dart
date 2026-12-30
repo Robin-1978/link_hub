@@ -12,6 +12,7 @@ import 'session.dart';
 import 'tts.dart';
 import 'ui.dart';
 import 'wire.dart';
+import 'work_controller.dart';
 
 String agentName(String name) => switch (name) {
   'codex' => 'Codex',
@@ -42,36 +43,64 @@ class _DevelopmentState extends State<DevelopmentPage>
   // The Node still performs the authoritative grant check on every request.
   bool get known => visible || node.cachedDevelopment(share) != null;
   String get agent => agentName(widget.share["provider"]);
-  String state = 'loading';
-  int queued = 0;
-  String? unavailableReason;
-  String? receipt;
-  String? uncertain;
-  List<Json> entries = [];
-  // Provider activity is transient. Keep it out of the durable history so a
-  // later snapshot cannot erase or duplicate completed results.
-  List<Json> liveEntries = [];
-  List<Json> queue = [];
-  List<Json> pending = [];
-  List<Json> pendingAttachments = [];
+  late final WorkController work;
   List<Json> modelChoices = [];
   String? selectedModel;
   String? selectedEffort;
   String? currentModel;
+  bool loadingModels = false;
   final expandedTools = <String>{};
-  Json? prompt;
-  Timer? timer;
-  bool reading = false, foreground = true, loadingModels = false;
-  int sendCount = 0;
-  bool get sending => sendCount > 0;
-  bool manualRefreshing = false;
-  bool interrupting = false;
-  bool attaching = false;
-  double? attachmentProgress;
-  int revision = 0;
-  int refreshToken = 0;
-  int nodeRevision = -1;
-  int nodeChangeSignal = -1;
+
+  String get state => work.state;
+  int get queued => work.queued;
+  String? get unavailableReason => work.unavailableReason;
+  String? get uncertain => work.uncertain;
+  List<Json> get entries => work.entries;
+  List<Json> get liveEntries => work.liveEntries;
+  List<Json> get queue => work.queue;
+  List<Json> get pending => work.pending;
+  List<Json> get pendingAttachments => work.pendingAttachments;
+  Json? get prompt => work.prompt;
+  bool get sending => work.sending;
+  bool get manualRefreshing => work.manualRefreshing;
+  bool get interrupting => work.interrupting;
+  bool get attaching => work.attaching;
+  double? get attachmentProgress => work.attachmentProgress;
+  String? get receipt {
+    return switch (work.receipt) {
+      WorkReceipt.submitted => tr(
+        context,
+        '指令已提交，等待进度',
+        'Instruction submitted. Waiting for progress.',
+      ),
+      WorkReceipt.steered => tr(
+        context,
+        '已插入当前工作，将在下一个工具步骤后处理',
+        'Added to the current run. It will be processed after the next tool step.',
+      ),
+      WorkReceipt.queued => tr(
+        context,
+        '已排队，当前工作完成后继续',
+        'Queued. It will continue when the current work finishes.',
+      ),
+      WorkReceipt.stoppedContinued => tr(
+        context,
+        '已停止当前，已启动排队队列（共 $queued 条）',
+        'Current run stopped. The queue has started with $queued instruction(s).',
+      ),
+      WorkReceipt.stopped => tr(
+        context,
+        '当前运行已停止，已产生的修改保留',
+        'Current run stopped. Existing changes were kept.',
+      ),
+      WorkReceipt.idle => tr(
+        context,
+        '当前没有正在运行的指令',
+        'No instruction is running.',
+      ),
+      null => null,
+    };
+  }
 
   ButtonStyle actionButtonStyle(ColorScheme scheme) => IconButton.styleFrom(
     foregroundColor: scheme.primary,
@@ -92,31 +121,21 @@ class _DevelopmentState extends State<DevelopmentPage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    node.addListener(changed);
+    work = WorkController(
+      node,
+      share,
+      widget.share['provider'] as String? ?? '',
+    );
+    work.addListener(_workChanged);
     draft.addListener(_draftChanged);
-    final cached = node.cachedDevelopment(share);
-    if (cached != null) {
-      state = cached['state'] ?? 'idle';
-      queued = cached['queued'] as int? ?? 0;
-      unavailableReason = cached['reason'] as String?;
-      entries = _cleanCodexHistory(
-        (cached['messages'] as List? ?? const []).cast<Json>(),
-      );
-      queue = (cached['queue'] as List? ?? const []).whereType<Json>().toList();
-      pending = (cached['pending'] as List? ?? const [])
-          .whereType<Json>()
-          .toList();
-    }
-    refresh();
+    unawaited(work.start());
   }
 
   @override
   void dispose() {
-    node.removeListener(changed);
     WidgetsBinding.instance.removeObserver(this);
     draft.removeListener(_draftChanged);
-    timer?.cancel();
-    refreshToken++;
+    work.dispose();
     draft.dispose();
     super.dispose();
   }
@@ -125,489 +144,13 @@ class _DevelopmentState extends State<DevelopmentPage>
     if (mounted) setState(() {});
   }
 
+  void _workChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState value) {
-    foreground = value == AppLifecycleState.resumed;
-    timer?.cancel();
-    if (foreground) refresh();
-  }
-
-  void changed() {
-    if (!mounted) return;
-    final beforeKnown = known;
-    final beforeOnline = node.online;
-    final beforeState = state;
-    final beforePrompt = prompt?['id'];
-    if (node.pendingPrompt(share) != prompt?['id']) prompt = null;
-    final changed = node.revision != nodeRevision;
-    if (changed) nodeRevision = node.revision;
-    final signaled = node.changeSignal != nodeChangeSignal;
-    if (signaled) nodeChangeSignal = node.changeSignal;
-    if (!known || !node.online) {
-      timer?.cancel();
-      timer = null;
-      prompt = null;
-      revision++;
-      // Keep the last native output visible while a grant or connection is
-      // being re-established. Clearing it here made a transient snapshot gap
-      // look like Codex had permanently lost the session.
-      state = 'offline';
-    } else if ((state == 'offline' && timer == null) ||
-        (prompt == null && node.pendingPrompt(share) != null)) {
-      unawaited(refresh());
-    } else if ((changed || signaled) && !reading && !sending) {
-      // Read the native session as soon as the transport announces a change.
-      // Do not wait for the slower all-conversations cache synchronization.
-      unawaited(refresh());
-    }
-    if (beforeKnown != known ||
-        beforeOnline != node.online ||
-        beforeState != state ||
-        beforePrompt != prompt?['id']) {
-      setState(() {});
-    }
-  }
-
-  bool _sameEntries(List<Json> a, List<Json> b) {
-    if (identical(a, b)) return true;
-    if (a.length != b.length) return false;
-    for (var i = 0; i < a.length; i++) {
-      if (a[i]['entryId'] != b[i]['entryId'] ||
-          a[i]['role'] != b[i]['role'] ||
-          a[i]['text'] != b[i]['text'] ||
-          a[i]['clientRequestId'] != b[i]['clientRequestId'] ||
-          a[i]['origin'] != b[i]['origin'] ||
-          a[i]['delivery'] != b[i]['delivery'] ||
-          a[i]['kind'] != b[i]['kind'] ||
-          a[i]['changes'] != b[i]['changes']) {
-        return false;
-      }
-    }
-    return true;
-  }
-
-  bool _sameQueue(List<Json> a, List<Json> b) {
-    if (a.length != b.length) return false;
-    for (var i = 0; i < a.length; i++) {
-      if (a[i]['text'] != b[i]['text'] ||
-          a[i]['clientRequestId'] != b[i]['clientRequestId']) {
-        return false;
-      }
-    }
-    return true;
-  }
-
-  bool _samePending(List<Json> a, List<Json> b) {
-    if (a.length != b.length) return false;
-    for (var i = 0; i < a.length; i++) {
-      if (a[i]['text'] != b[i]['text'] ||
-          a[i]['clientRequestId'] != b[i]['clientRequestId'] ||
-          a[i]['delivery'] != b[i]['delivery']) {
-        return false;
-      }
-    }
-    return true;
-  }
-
-  String? _requestId(Json entry) {
-    final value = entry['clientRequestId'];
-    return value is String && value.isNotEmpty ? value : null;
-  }
-
-  String? _messageText(Json entry) {
-    final value = entry['text'];
-    return value is String && value.trim().isNotEmpty ? value : null;
-  }
-
-  String? _entryId(Json entry) {
-    final value = entry['entryId'];
-    return value is String && value.isNotEmpty ? value : null;
-  }
-
-  bool _sameTimelineMessage(Json a, Json b) {
-    final left = _entryId(a);
-    final right = _entryId(b);
-    if (left != null && right != null) return left == right;
-    final requestA = _requestId(a);
-    final requestB = _requestId(b);
-    if (requestA != null && requestB != null) {
-      return requestA == requestB && a['role'] == b['role'];
-    }
-    return a['role'] == b['role'] &&
-        a['kind'] == b['kind'] &&
-        a['text'] == b['text'];
-  }
-
-  List<Json> _cleanCodexHistory(List<Json> rows) {
-    if (widget.share['provider'] != 'codex') return rows;
-    return rows.where((entry) {
-      if (entry['role'] == 'user') return true;
-      if (entry['role'] != 'assistant') return false;
-      if (entry['phase'] == null) return true;
-      return entry['phase'] == 'final' || entry['phase'] == 'final_answer';
-    }).toList();
-  }
-
-  List<Json> _mergeTimeline(List<Json> old, List<Json> incoming) {
-    if (old.isEmpty) return incoming;
-    if (incoming.isEmpty) return old;
-    final result = <Json>[...old];
-    for (final item in incoming) {
-      final index = result.indexWhere((row) {
-        if (_sameTimelineMessage(row, item)) return true;
-        if (row['entryId'] is String || item['entryId'] is String) return false;
-        return row['role'] == item['role'] &&
-            row['text'] is String &&
-            item['text'] is String &&
-            (row['text'] as String).startsWith(item['text'] as String);
-      });
-      if (index >= 0) {
-        final current = result[index];
-        if (current['entryId'] is String ||
-            item['entryId'] is String ||
-            current['text'] is! String ||
-            item['text'] is! String ||
-            !(current['text'] as String).startsWith(item['text'] as String)) {
-          result[index] = item;
-        }
-      } else {
-        result.add(item);
-      }
-    }
-    while (result.length > 120) {
-      result.removeAt(0);
-    }
-    return result;
-  }
-
-  List<Json> _withoutConfirmed(List<Json> current, List<Json> messages) {
-    final currentIds = {
-      for (final item in current)
-        if (_requestId(item) case final id) id,
-    };
-    final confirmed = {
-      for (final message in messages)
-        if (_requestId(message) case final id when currentIds.contains(id)) id,
-    };
-    // Older Node versions sent a receipt hash to the native client.  Those
-    // native rows cannot carry the app's request id back.  Reconcile them by
-    // text as a compatibility fallback, so an already accepted instruction
-    // does not stay in the waiting card forever.
-    final confirmedText = <String, int>{};
-    for (final message in messages) {
-      final id = _requestId(message);
-      if (id != null && currentIds.contains(id)) continue;
-      final text = _messageText(message);
-      if (text != null) confirmedText[text] = (confirmedText[text] ?? 0) + 1;
-    }
-    return current.where((item) {
-      final id = _requestId(item);
-      if (id != null && confirmed.contains(id)) return false;
-      final text = _messageText(item);
-      if (text != null && (confirmedText[text] ?? 0) > 0) {
-        confirmedText[text] = confirmedText[text]! - 1;
-        return false;
-      }
-      return true;
-    }).toList();
-  }
-
-  List<Json> _markLocalMessages(List<Json> messages) {
-    final local = <String, Json>{};
-    for (final item in pending) {
-      final id = _requestId(item);
-      if (id != null) local[id] = item;
-    }
-    for (final item in entries.where((item) => item['origin'] == 'app')) {
-      final id = _requestId(item);
-      if (id != null) local[id] = item;
-    }
-    final pendingByText = <String, List<Json>>{};
-    for (final item in pending) {
-      final text = _messageText(item);
-      if (text != null) pendingByText.putIfAbsent(text, () => []).add(item);
-    }
-    final result = <Json>[];
-    for (final message in messages) {
-      final id = _requestId(message);
-      if (local.containsKey(id)) {
-        result.add({...message, 'origin': 'app'});
-        continue;
-      }
-      final text = _messageText(message);
-      final candidates = text == null ? null : pendingByText[text];
-      if (candidates != null && candidates.isNotEmpty) {
-        final item = candidates.removeAt(0);
-        final pendingId = _requestId(item);
-        result.add({
-          ...message,
-          'clientRequestId': ?pendingId,
-          'origin': 'app',
-        });
-        continue;
-      }
-      result.add(message);
-    }
-    return result;
-  }
-
-  List<Json> _withoutConfirmedQueue(List<Json> current, List<Json> messages) {
-    final messageIds = {
-      for (final message in messages)
-        if (_requestId(message) case final id) id,
-    };
-    final messageTexts = <String, int>{};
-    for (final message in messages) {
-      final text = _messageText(message);
-      if (text != null) messageTexts[text] = (messageTexts[text] ?? 0) + 1;
-    }
-    final result = <Json>[];
-    for (final item in current) {
-      final id = _requestId(item);
-      if (id != null && messageIds.contains(id)) continue;
-      final text = _messageText(item);
-      if (text != null && (messageTexts[text] ?? 0) > 0) {
-        messageTexts[text] = messageTexts[text]! - 1;
-        continue;
-      }
-      result.add(item);
-    }
-    return result;
-  }
-
-  List<Json> _deduplicateMessages(List<Json> messages) {
-    final result = <Json>[];
-    for (final message in messages) {
-      final id = _requestId(message);
-      if (message['role'] != 'user') {
-        result.add(message);
-        continue;
-      }
-      final index = result.indexWhere(
-        (item) =>
-            item['role'] == 'user' &&
-            ((id != null && _requestId(item) == id) ||
-                (item['origin'] != message['origin'] &&
-                    _messageText(item) == _messageText(message))),
-      );
-      if (index < 0) {
-        result.add(message);
-      } else {
-        // The native row is authoritative. It already carries origin=app
-        // when it belongs to this phone, so replacing the older copy keeps
-        // one visible message without losing its ownership marker.
-        result[index] = message;
-      }
-    }
-    return result;
-  }
-
-  bool _isFinalAssistant(Json entry) {
-    return entry['role'] == 'assistant' &&
-        (entry['phase'] == 'final' || entry['phase'] == 'final_answer');
-  }
-
-  List<Json> _orderedLiveEntries() {
-    final activity = liveEntries
-        .where((entry) => entry['role'] != 'assistant')
-        .toList();
-    final assistant = liveEntries
-        .where((entry) => entry['role'] == 'assistant')
-        .toList();
-    return [...activity, if (assistant.isNotEmpty) assistant.last];
-  }
-
-  List<Json> _displayTimeline() {
-    if (entries.isEmpty || liveEntries.isEmpty) {
-      return [...entries, ..._orderedLiveEntries()];
-    }
-    // A completed Codex answer is the visual end of a turn. While the native
-    // client is still reporting the turn's commentary or tools, keep those
-    // transient rows immediately before that answer instead of letting a
-    // newer activity card appear below the result.
-    final finalIndex = entries.lastIndexWhere(_isFinalAssistant);
-    if (finalIndex != entries.length - 1) {
-      return [...entries, ..._orderedLiveEntries()];
-    }
-    return [
-      ...entries.sublist(0, finalIndex),
-      ..._orderedLiveEntries(),
-      entries[finalIndex],
-    ];
-  }
-
-  List<Json> _waitingEntries() {
-    final messageIds = {
-      for (final item in entries)
-        if (_requestId(item) case final id) id,
-    };
-    final serverIds = {
-      for (final item in queue)
-        if (_requestId(item) case final id) id,
-    };
-    final messageTexts = <String, int>{};
-    for (final item in entries) {
-      final text = _messageText(item);
-      if (text != null) messageTexts[text] = (messageTexts[text] ?? 0) + 1;
-    }
-    final serverTexts = <String, int>{};
-    for (final item in queue) {
-      final text = _messageText(item);
-      if (text != null) serverTexts[text] = (serverTexts[text] ?? 0) + 1;
-    }
-    final result = <Json>[];
-    for (final item in pending) {
-      final id = _requestId(item);
-      final text = _messageText(item);
-      if (id != null && (serverIds.contains(id) || messageIds.contains(id))) {
-        continue;
-      }
-      if (text != null &&
-          ((serverTexts[text] ?? 0) > 0 || (messageTexts[text] ?? 0) > 0)) {
-        if ((serverTexts[text] ?? 0) > 0) {
-          serverTexts[text] = serverTexts[text]! - 1;
-        } else {
-          messageTexts[text] = messageTexts[text]! - 1;
-        }
-        continue;
-      }
-      result.add(item);
-    }
-    for (final item in queue) {
-      final id = _requestId(item);
-      if (id == null || !messageIds.contains(id)) {
-        final text = _messageText(item);
-        if (text != null && (messageTexts[text] ?? 0) > 0) {
-          messageTexts[text] = messageTexts[text]! - 1;
-          continue;
-        }
-        result.add(item);
-      }
-    }
-    return result;
-  }
-
-  Future<void> refresh({bool force = false}) async {
-    if ((reading && !force) || sending || !foreground) {
-      return;
-    }
-    timer?.cancel();
-    final token = ++refreshToken;
-    if (force && mounted) {
-      setState(() => manualRefreshing = true);
-    }
-    reading = true;
-    try {
-      // A hard refresh of this page must not wait for NodeSession.refresh(),
-      // which also synchronizes every normal chat. Read the selected native
-      // session directly while the binding is online and known. Full session
-      // recovery is still needed when the connection or grant snapshot is
-      // genuinely missing.
-      if (!node.online || !known) await node.refresh();
-      if (!mounted || token != refreshToken) return;
-      if (!node.online || !known) {
-        if (state != 'offline') setState(() => state = 'offline');
-        return;
-      }
-      final reply = await node.readProject(share, force: true);
-      if (!mounted || !known || token != refreshToken) return;
-      final fetched = _cleanCodexHistory(
-        _deduplicateMessages(
-          _markLocalMessages((reply['messages'] as List).cast<Json>()),
-        ),
-      );
-      final fetchedLive = _deduplicateMessages(
-        (reply['live'] as List? ?? const []).whereType<Json>().toList(),
-      );
-      final previous = _cleanCodexHistory(_deduplicateMessages(entries));
-      // A native page is a bounded projection. Merge it into the richer local
-      // timeline by stable entry id instead of replacing cached results with
-      // a shorter page that may omit older assistant output.
-      final next = _mergeTimeline(previous, fetched);
-      final nextState = reply['state'] as String? ?? 'offline';
-      final nextReason = reply['reason'] as String?;
-      final rawQueue = (reply['queue'] as List? ?? const [])
-          .whereType<Json>()
-          .toList();
-      final nextQueue = _withoutConfirmedQueue(rawQueue, next);
-      final nextQueued = nextQueue.length;
-      final candidatePrompt = reply['prompt'] as Json?;
-      final nextPrompt = candidatePrompt?['id'] == node.pendingPrompt(share)
-          ? candidatePrompt
-          : null;
-      final nextPending = _withoutConfirmed(pending, fetched);
-      final stateChanged = state != nextState;
-      final entriesChanged = !_sameEntries(entries, next);
-      final liveChanged = !_sameEntries(liveEntries, fetchedLive);
-      final promptChanged = prompt?['id'] != nextPrompt?['id'];
-      // Background reads should never briefly render a loading state. The
-      // event signal already tells the user that new output arrived.
-      reading = false;
-      final queuedChanged = queued != nextQueued;
-      final reasonChanged = unavailableReason != nextReason;
-      final queueChanged = !_sameQueue(queue, nextQueue);
-      final pendingChanged = !_samePending(pending, nextPending);
-      if (stateChanged ||
-          entriesChanged ||
-          liveChanged ||
-          promptChanged ||
-          queuedChanged ||
-          reasonChanged ||
-          queueChanged ||
-          pendingChanged) {
-        setState(() {
-          state = nextState;
-          queued = nextQueued;
-          unavailableReason = nextReason;
-          queue = nextQueue;
-          pending = nextPending;
-          prompt = nextPrompt;
-          if (nextState != 'offline') {
-            if (next.isNotEmpty &&
-                next.last['role'] == 'assistant' &&
-                (entries.isEmpty ||
-                    entries.last["text"] != next.last['text'])) {
-              receipt = null;
-            }
-            entries = next;
-            liveEntries = fetchedLive;
-          } else {
-            liveEntries = const [];
-          }
-        });
-      }
-      nodeRevision = node.revision;
-      unawaited(
-        node.cacheDevelopment(share, {
-          ...reply,
-          'queued': nextQueued,
-          'queue': nextQueue,
-          'messages': next,
-          'pending': nextPending,
-        }),
-      );
-    } catch (_) {
-      if (mounted && token == refreshToken && state != 'offline') {
-        setState(() => state = 'offline');
-      }
-    } finally {
-      if (token == refreshToken) {
-        reading = false;
-        if (force && mounted) {
-          setState(() => manualRefreshing = false);
-        }
-        if (mounted && foreground && known && node.online && !sending) {
-          final fallback = state == 'running' || receipt != null
-              // sync.changed is the normal path. This quiet read is a
-              // recovery path for a missed notification or a relay switch.
-              // Keep it low-frequency so a busy Agent is not polled every few
-              // seconds. refresh() only rebuilds when the snapshot differs.
-              ? const Duration(seconds: 15)
-              : const Duration(seconds: 30);
-          timer = Timer(fallback, refresh);
-        }
-      }
-    }
+    work.setForeground(value == AppLifecycleState.resumed);
   }
 
   void exitToWorkbench() {
@@ -625,179 +168,49 @@ class _DevelopmentState extends State<DevelopmentPage>
     Navigator.of(context).popUntil((route) => route.isFirst);
   }
 
+  Future<void> refresh({bool force = false}) => work.refresh(force: force);
+
   Future<void> submit() async {
-    if (attaching || !known || !node.canSend) return;
+    if (work.attaching || !work.known || !node.canSend) return;
     final text = draft.text.trim();
     if (text.isEmpty) return;
-    final key = uncertain ?? 'dev-${randomToken()}';
-    final attachments = List<Json>.from(pendingAttachments);
-    final chooseSessionOptions = state == 'idle' && sendCount == 0;
+    final attachments = List<Json>.from(work.pendingAttachments);
     draft.clear();
-    setState(() {
-      pending = [
-        ...pending.where((item) => _requestId(item) != key),
-        <String, dynamic>{
-          'role': 'user',
-          'text': text,
-          'clientRequestId': key,
-          'origin': 'app',
-          'delivery': 'sending',
-        },
-      ];
-      pendingAttachments = [];
-      sendCount++;
-      revision++;
-      refreshToken++;
-      reading = false;
-    });
-    unawaited(
-      node.cacheDevelopment(share, {
-        'state': state,
-        'queued': queued,
-        'queue': queue,
-        'messages': entries,
-        'pending': pending,
-      }),
-    );
-    timer?.cancel();
     try {
-      final result = await node.project(
-        share,
-        text: text,
-        request: key,
-        model: chooseSessionOptions ? selectedModel : null,
-        effort: chooseSessionOptions ? selectedEffort : null,
-        attachments: attachments.isEmpty ? null : attachments,
-        allowCachedShare: true,
+      await work.submit(
+        text,
+        model: selectedModel,
+        effort: selectedEffort,
+        attachments: attachments,
       );
-      if (!mounted || !known) return;
-      var accepted = false;
-      switch (result['state']) {
-        case 'accepted':
-        case 'queued':
-          accepted = true;
-          uncertain = null;
-          receipt = result['state'] == 'queued'
-              ? tr(
-                  context,
-                  '已排队，当前工作完成后继续',
-                  'Queued. It will continue when the current work finishes.',
-                )
-              : tr(
-                  context,
-                  '指令已提交，等待进度',
-                  'Instruction submitted. Waiting for progress.',
-                );
-          if (result['state'] == 'queued') {
-            queued++;
-          }
-          pending = [
-            for (final item in pending)
-              _requestId(item) == key
-                  ? {...item, 'delivery': result['state']}
-                  : item,
-          ];
-        case 'offline':
-          pending = pending.where((item) => _requestId(item) != key).toList();
-          notice(
-            context,
-            result['reason'] as String? ??
-                tr(
-                  context,
-                  '电脑上的 $agent 暂时无法连接，指令未提交',
-                  'The $agent on ${node.label} is unavailable. The instruction was not submitted.',
-                ),
-          );
-        default:
-          uncertain = key;
-          pending = [
-            for (final item in pending)
-              _requestId(item) == key ? {...item, 'delivery': 'unknown'} : item,
-          ];
-      }
-      if (accepted && mounted) {
-        setState(() {
-          if (state == 'idle' || state == 'failed') state = 'running';
-        });
-        unawaited(
-          node.cacheDevelopment(share, {
-            'state': 'running',
-            'queued': queued,
-            'queue': queue,
-            'messages': entries,
-            'pending': pending,
-          }),
-        );
-      }
-    } catch (e) {
-      if (mounted && known) {
-        uncertain = key;
-        setState(() {
-          pending = [
-            for (final item in pending)
-              _requestId(item) == key ? {...item, 'delivery': 'unknown'} : item,
-          ];
-        });
-      }
-    } finally {
-      if (mounted) {
-        setState(() => sendCount = sendCount > 0 ? sendCount - 1 : 0);
-        await refresh();
-      }
+    } catch (error) {
+      if (mounted) notice(context, error);
     }
   }
 
   Future<void> pickAttachments() async {
-    if (attaching || !known || !node.canSend) return;
+    if (work.attaching || !work.known || !node.canSend) return;
     final picked = await FilePicker.pickFiles(type: FileType.any);
     if (!mounted || picked.isEmpty) return;
-    final sizes = <int>[for (final file in picked) (await file.length()) ?? 0];
-    final total = sizes.fold<int>(0, (sum, size) => sum + size);
-    var completed = 0;
-    setState(() {
-      attaching = true;
-      attachmentProgress = total > 0 ? 0 : null;
-    });
+    final files = <File>[];
+    final sizes = <int>[];
+    for (final file in picked) {
+      if (file.path == null) {
+        if (mounted) notice(context, const LinkError('无法读取所选文件'));
+        return;
+      }
+      files.add(File(file.path!));
+      sizes.add(await file.length() ?? 0);
+    }
     try {
-      final uploaded = <Json>[];
-      for (var i = 0; i < picked.length; i++) {
-        final file = picked[i];
-        if (file.path == null) {
-          throw const LinkError('无法读取所选文件');
-        }
-        uploaded.add(
-          await node.uploadAttachment(
-            File(file.path!),
-            onProgress: (done, size) {
-              if (!mounted || total <= 0) return;
-              setState(
-                () => attachmentProgress =
-                    (completed + done) / total.clamp(1, 1 << 60),
-              );
-            },
-          ),
-        );
-        completed += sizes[i];
-      }
-      if (mounted) {
-        setState(
-          () => pendingAttachments = [...pendingAttachments, ...uploaded],
-        );
-      }
+      await work.addAttachments(files, sizes);
     } catch (error) {
       if (mounted) notice(context, error);
-    } finally {
-      if (mounted) {
-        setState(() {
-          attaching = false;
-          attachmentProgress = null;
-        });
-      }
     }
   }
 
   Future<void> interrupt() async {
-    if (interrupting || !known || !node.canSend) return;
+    if (work.interrupting || !work.known || !node.canSend) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -832,39 +245,10 @@ class _DevelopmentState extends State<DevelopmentPage>
       ),
     );
     if (confirmed != true || !mounted) return;
-    setState(() {
-      interrupting = true;
-      refreshToken++;
-    });
-    timer?.cancel();
     try {
-      final result = await node.interruptProject(share, allowCachedShare: true);
-      if (!mounted) return;
-      final nextQueued = result['queued'] as int? ?? queued;
-      final resultState = result['state'];
-      setState(() {
-        queued = nextQueued;
-        receipt = switch (resultState) {
-          'continued' => tr(
-            context,
-            '已停止当前，已启动排队队列（共 $nextQueued 条）',
-            'Current run stopped. The queue has started with $nextQueued instruction(s).',
-          ),
-          'interrupted' => tr(
-            context,
-            '当前运行已停止，已产生的修改保留',
-            'Current run stopped. Existing changes were kept.',
-          ),
-          'idle' => tr(context, '当前没有正在运行的指令', 'No instruction is running.'),
-          _ => null,
-        };
-        if (resultState == 'continued') state = 'running';
-      });
-      await refresh(force: true);
+      await work.interrupt();
     } catch (error) {
       if (mounted) notice(context, error);
-    } finally {
-      if (mounted) setState(() => interrupting = false);
     }
   }
 
@@ -1213,7 +597,7 @@ class _DevelopmentState extends State<DevelopmentPage>
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final available = node.canSend && known;
-    final waiting = _waitingEntries();
+    final waiting = work.waitingEntries();
     final status = !known
         ? tr(context, '已停止分享', 'Sharing stopped')
         : node.connecting
@@ -1248,7 +632,7 @@ class _DevelopmentState extends State<DevelopmentPage>
         available &&
         prompt == null &&
         (state == 'running' || state == 'waiting');
-    final timeline = _displayTimeline();
+    final timeline = work.displayTimeline();
     return PopScope(
       canPop: !sending && !interrupting,
       child: Scaffold(
@@ -1674,16 +1058,10 @@ class _DevelopmentState extends State<DevelopmentPage>
                       trailing: TextButton(
                         onPressed: sending
                             ? null
-                            : () => setState(() {
-                                final key = uncertain;
-                                uncertain = null;
-                                if (key != null) {
-                                  pending = pending
-                                      .where((item) => _requestId(item) != key)
-                                      .toList();
-                                }
+                            : () {
+                                work.clearUncertain();
                                 draft.clear();
-                              }),
+                              },
                         child: LocalizedText('清除', english: 'Clear'),
                       ),
                     ),
@@ -1714,10 +1092,8 @@ class _DevelopmentState extends State<DevelopmentPage>
                                         ),
                                         onDeleted: attaching
                                             ? null
-                                            : () => setState(
-                                                () => pendingAttachments.remove(
-                                                  attachment,
-                                                ),
+                                            : () => work.removeAttachment(
+                                                attachment,
                                               ),
                                       ),
                                   ],
@@ -1820,7 +1196,7 @@ class _DevelopmentState extends State<DevelopmentPage>
                                       : sending
                                       ? tr(context, '提交中', 'Sending')
                                       : state == 'running'
-                                      ? tr(context, '排队', 'Queue')
+                                      ? tr(context, '插入当前', 'Steer current')
                                       : tr(context, '发送', 'Send'),
                                   child: IconButton(
                                     onPressed:

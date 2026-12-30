@@ -110,6 +110,21 @@ class Codex:
             clientUserMessageId=key,
         )
 
+    async def steer_native(self, text, key, turn_id):
+        """Submit an Enter-like correction to the active Codex turn.
+
+        Codex's TUI keeps this input in its pending-steer buffer and delivers
+        it at the next tool/result boundary. It is different from
+        ``thread/queue/add``, which waits for the whole turn to finish.
+        """
+        await self.rpc(
+            "turn/steer",
+            threadId=self.ident,
+            expectedTurnId=turn_id,
+            input=[{"type": "text", "text": text}],
+            clientUserMessageId=key,
+        )
+
     async def _read_loop(self):
         try:
             async for raw in self.ws:
@@ -551,7 +566,8 @@ class Codex:
         return state, entries
 
     async def send(self, state, text, key, check, model=None, effort=None):
-        # Never steer a turn already in progress. Keep the IDE's own approval policy.
+        # Model and effort changes apply to a new turn only. A normal App
+        # instruction should behave like pressing Enter in Codex's TUI.
         if model is not None:
             if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/#-]{0,191}", model):
                 raise ValueError("invalid model")
@@ -567,6 +583,12 @@ class Codex:
         )
         if state in ("running", "waiting"):
             check()
+            turn_id = await self._active_turn_id()
+            if turn_id:
+                await self.steer_native(text, key, turn_id)
+                return "steered"
+            # A watcher can briefly report an active state before it has a
+            # turn id. Keep the input durable instead of dropping it.
             await self.queue_native(text, key)
             return "queued"
         info = (await self.rpc("thread/resume", threadId=self.ident, excludeTurns=True))["thread"]

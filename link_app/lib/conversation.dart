@@ -75,7 +75,6 @@ class _ConversationState extends State<Conversation> {
   final downloadingAttachments = <String>{};
   final attachmentStatuses = <String, String>{};
   bool checkingHost = false;
-  Timer? refreshTimer;
   Json? hostSnapshot;
   Json? reply;
   String? threadId;
@@ -103,13 +102,7 @@ class _ConversationState extends State<Conversation> {
       thread = cachedHistory();
     }
     restoreDraft();
-    refreshTimer = Timer.periodic(const Duration(seconds: 20), (_) {
-      if (mounted && node.online) {
-        // SSE is the normal update path. This is only a quiet recovery read
-        // for a missed notification and must not resync every conversation.
-        unawaited(node.refreshConversation(peer));
-      }
-    });
+    node.watchConversation(peer);
     if (event != null &&
         workTypeOf(event) == 'input_required' &&
         node.canDraft &&
@@ -158,7 +151,7 @@ class _ConversationState extends State<Conversation> {
     message.dispose();
     timeline.dispose();
     keyboard.dispose();
-    refreshTimer?.cancel();
+    node.unwatchConversation(peer);
     super.dispose();
   }
 

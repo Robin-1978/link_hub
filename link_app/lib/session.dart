@@ -1,11 +1,8 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
-import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'cache.dart';
@@ -14,6 +11,8 @@ import 'direct.dart';
 import 'identity.dart';
 import 'wire.dart';
 import 'work.dart';
+import 'project_coordinator.dart';
+import 'attachment_service.dart';
 
 typedef ChatDraft = ({String text, String? capability, Json? reply});
 
@@ -50,13 +49,20 @@ class History {
 }
 
 class NodeSession extends ChangeNotifier {
-  static const _files = MethodChannel('dev.linkhub.link_app/files');
   NodeSession(
     this.device, {
     this.connect = connectAuto,
     this.onApproved,
     this.cache,
-  });
+  }) {
+    _projects = ProjectCoordinator(
+      (share) => project(share, allowCachedShare: true),
+    );
+    _attachments = AttachmentService(
+      call: _attachmentCall,
+      online: () => online,
+    );
+  }
   final DeviceCache? cache;
   Json? _ownerSnapshot;
   Json? get _identity => _selected == null
@@ -81,66 +87,18 @@ class NodeSession extends ChangeNotifier {
 
   Json? cachedDevelopment(String share) => cache?.development(share);
 
-  // Development pages and the workbench use the same native session source.
-  // Keep the request and its latest page here so two widgets reacting to one
-  // device event cannot start competing reads or let an older response win.
-  final _projectSnapshots = <String, Json>{};
-  final _projectReads = <String, Future<Json>>{};
-  final _dirtyProjects = <String>{};
-  int _projectEpoch = 0;
+  late final ProjectCoordinator _projects;
+  late final AttachmentService _attachments;
 
-  Json? projectSnapshot(String share) => _projectSnapshots[share];
+  Json? projectSnapshot(String share) => _projects.snapshot(share);
 
-  void invalidateProject(String share) {
-    _projectEpoch++;
-    _dirtyProjects.add(share);
-  }
+  void invalidateProject(String share) => _projects.invalidate(share);
 
-  void _invalidateProjects() {
-    _projectEpoch++;
-    _dirtyProjects.addAll(_projectSnapshots.keys);
-  }
+  void _invalidateProjects() => _projects.invalidateAll();
 
   /// Read one native project page through the session-level coordinator.
-  /// Concurrent callers share one request. If a device event arrives while a
-  /// request is in flight, the stale response is discarded and read once more.
-  Future<Json> readProject(String share, {bool force = true}) {
-    final pending = _projectReads[share];
-    if (pending != null) return pending;
-    if (!force && !_dirtyProjects.contains(share)) {
-      final cached = _projectSnapshots[share];
-      if (cached != null) return Future<Json>.value(cached);
-    }
-    late final Future<Json> future;
-    future = () async {
-      for (var attempt = 0; attempt < 2; attempt++) {
-        final epoch = _projectEpoch;
-        final page = await project(share, allowCachedShare: true);
-        if (epoch == _projectEpoch || attempt == 1) {
-          _projectSnapshots[share] = page;
-          _dirtyProjects.remove(share);
-          return page;
-        }
-      }
-      throw StateError('project read did not settle');
-    }();
-    _projectReads[share] = future;
-    unawaited(
-      future.then<void>(
-        (_) {
-          if (identical(_projectReads[share], future)) {
-            _projectReads.remove(share);
-          }
-        },
-        onError: (Object error, StackTrace stack) {
-          if (identical(_projectReads[share], future)) {
-            _projectReads.remove(share);
-          }
-        },
-      ),
-    );
-    return future;
-  }
+  Future<Json> readProject(String share, {bool force = true}) =>
+      _projects.read(share, force: force);
 
   Future<void> cacheDevelopment(String share, Json page) async {
     await cache?.mergeDevelopment(share, page);
@@ -349,6 +307,8 @@ class NodeSession extends ChangeNotifier {
 
   Channel? _channel;
   Timer? _retry;
+  Timer? _conversationFallback;
+  final _watchedPeers = <String>{};
   bool _disposed = false;
   bool _syncing = false;
   Future<void>? _syncFuture;
@@ -553,6 +513,8 @@ class NodeSession extends ChangeNotifier {
     _invalidateProjects();
     status = error.message;
     _retry?.cancel();
+    _conversationFallback?.cancel();
+    _conversationFallback = null;
     if (error.retry && !device.pending) {
       final seconds = min(30, 1 << min(5, _attempt++));
       status += ' · $seconds 秒后重试';
@@ -611,8 +573,7 @@ class NodeSession extends ChangeNotifier {
     if (awaitingReceipt) throw const LinkError('请先核对上次提交的结果');
     final identity = identities.firstWhere((i) => i['name'] == name);
     _selected = name == device.endpoint.owner ? null : name;
-    _projectSnapshots.clear();
-    _dirtyProjects.clear();
+    _projects.clear();
     history.clear();
     _setContacts(identity);
     _notify();
@@ -641,6 +602,41 @@ class NodeSession extends ChangeNotifier {
       'name': actor,
       'peer': peer,
       'threadId': threadId,
+    });
+  }
+
+  /// Keep one low-frequency recovery timer for all open chat views. SSE and
+  /// normal sync notifications remain the primary update path.
+  void watchConversation(String peer) {
+    if (_disposed || peer.isEmpty) return;
+    _watchedPeers.add(peer);
+    _scheduleConversationFallback();
+  }
+
+  void unwatchConversation(String peer) {
+    _watchedPeers.remove(peer);
+    if (_watchedPeers.isEmpty) {
+      _conversationFallback?.cancel();
+      _conversationFallback = null;
+    }
+  }
+
+  void _scheduleConversationFallback() {
+    _conversationFallback?.cancel();
+    _conversationFallback = null;
+    if (_disposed || !online || _watchedPeers.isEmpty) return;
+    _conversationFallback = Timer(const Duration(seconds: 30), () async {
+      if (_disposed || !online || _watchedPeers.isEmpty) return;
+      final peers = List<String>.of(_watchedPeers);
+      try {
+        await Future.wait([
+          for (final peer in peers) refreshConversation(peer),
+        ], eagerError: false);
+      } catch (_) {
+        // A missed recovery read must not disable the next recovery window.
+      } finally {
+        _scheduleConversationFallback();
+      }
     });
   }
 
@@ -758,6 +754,7 @@ class NodeSession extends ChangeNotifier {
         revision++;
         _attempt = 0;
         _notify();
+        _scheduleConversationFallback();
       } while (_changed && _channel == channel);
     } catch (e) {
       if (_channel == channel) _disconnect(_problem(e));
@@ -840,191 +837,39 @@ class NodeSession extends ChangeNotifier {
     if (!online || !conversations.contains(peer)) return;
     history[peer] = page.refreshed(history[peer]);
     _notify();
+    _scheduleConversationFallback();
   }
 
   Future<Json> readCase(String caseId, int cursor) =>
       _read(Wire.caseGet, {'caseId': caseId, 'cursor': cursor});
 
+  Future<Json> _attachmentCall(String method, Json params) async {
+    final channel = _channel;
+    if (channel == null || !canSend) throw const LinkError('节点离线或当前设备只读');
+    final result = await channel.call(method, params);
+    if (_channel != channel) {
+      throw const LinkError('连接已更换，请重试附件操作');
+    }
+    return result;
+  }
+
   Future<Json> uploadAttachment(
     File file, {
     String? mime,
     void Function(int done, int total)? onProgress,
-  }) async {
-    final channel = _channel;
-    if (channel == null || !canSend) throw const LinkError('节点离线或当前设备只读');
-    final size = await file.length();
-    if (size == 0 || size > 32 * 1024 * 1024) {
-      throw const LinkError('附件大小需要在 1 字节至 32 MiB 之间');
-    }
-    final name = file.uri.pathSegments.last;
-    final digest = await sha256.bind(file.openRead()).first;
-    final metadata = <String, dynamic>{
-      // AttachmentId uses a filename-safe alphabet that excludes '_' and '-'.
-      'id': sha256
-          .convert(utf8.encode(randomToken()))
-          .toString()
-          .substring(0, 32),
-      'name': name,
-      'mime': mime ?? _attachmentMime(name),
-      'size': size,
-      'sha256': digest.toString(),
-    };
-    var offset = 0;
-    final input = await file.open();
-    try {
-      while (offset < size) {
-        final data = await input.read(min(48 * 1024, size - offset));
-        if (data.isEmpty) throw const LinkError('附件读取提前结束');
-        final end = offset + data.length;
-        final result = await channel.call(Wire.attachmentPut, {
-          ...metadata,
-          'offset': offset,
-          'data': base64Encode(data),
-          'complete': end == size,
-        });
-        if (result['nextOffset'] != end) {
-          throw const LinkError('附件上传偏移未推进');
-        }
-        offset = end;
-        onProgress?.call(offset, size);
-      }
-    } finally {
-      await input.close();
-    }
-    if (_channel != channel) throw const LinkError('连接已更换，请重试附件上传');
-    return metadata;
-  }
+  }) => _attachments.upload(file, mime: mime, onProgress: onProgress);
 
-  /// Return the verified private copy used by previews and exports. A cached
-  /// copy remains previewable while the Node is temporarily offline.
   Future<File> ensureAttachmentFile(
     Json attachment, {
     void Function(int done, int total)? onProgress,
-  }) async {
-    final documents = await getApplicationDocumentsDirectory();
-    final directory = Directory('${documents.path}/attachments');
-    await directory.create(recursive: true);
-    final id = attachment['id'] as String;
-    final name = _safeAttachmentName(attachment['name'] as String? ?? '附件');
-    final destination = File('${directory.path}/$id-$name');
-    final part = File('${destination.path}.part');
-    // Keep the user-visible download idempotent. The private copy is the
-    // verified source for previews and the Android MediaStore export.
-    if (await _validAttachmentCopy(destination, attachment)) {
-      onProgress?.call(
-        (attachment['size'] as num).toInt(),
-        (attachment['size'] as num).toInt(),
-      );
-      return destination;
-    }
-    final channel = _channel;
-    if (channel == null || !online) throw const LinkError('节点离线');
-    var offset = 0;
-    IOSink? output;
-    try {
-      output = part.openWrite(mode: FileMode.write);
-      while (true) {
-        final chunk = await channel.call(Wire.attachmentRead, {
-          'id': id,
-          'offset': offset,
-          'limit': 48 * 1024,
-        });
-        if (chunk['attachment'] is! Json ||
-            !_sameAttachment(chunk['attachment'] as Json, attachment) ||
-            chunk['offset'] != offset) {
-          throw const LinkError('附件元数据或偏移无效');
-        }
-        final data = base64Decode(chunk['data'] as String);
-        if (chunk['nextOffset'] != offset + data.length) {
-          throw const LinkError('附件下载偏移未推进');
-        }
-        output.add(data);
-        offset += data.length;
-        onProgress?.call(offset, (attachment['size'] as num).toInt());
-        if (chunk['complete'] == true) break;
-      }
-      await output.flush();
-      await output.close();
-      output = null;
-      if (offset != attachment['size'] ||
-          (await sha256.bind(part.openRead()).first).toString() !=
-              attachment['sha256']) {
-        throw const LinkError('附件校验失败，文件已丢弃');
-      }
-      if (await destination.exists()) await destination.delete();
-      await part.rename(destination.path);
-      return destination;
-    } catch (_) {
-      await output?.close();
-      await part.delete().catchError((_) => part);
-      rethrow;
-    }
-  }
+  }) => _attachments.ensure(attachment, onProgress: onProgress);
 
   Future<String> downloadAttachment(
     Json attachment, {
     void Function(int done, int total)? onProgress,
-  }) async {
-    final file = await ensureAttachmentFile(attachment, onProgress: onProgress);
-    if (!Platform.isAndroid) return file.path;
-    final location = await _files.invokeMethod<String>('exportAttachment', {
-      'path': file.path,
-      'id': attachment['id'],
-      'name': _safeAttachmentName(attachment['name'] as String? ?? '附件'),
-      'mime': attachment['mime'] as String? ?? 'application/octet-stream',
-      'sha256': attachment['sha256'],
-    });
-    if (location == null || location.isEmpty) {
-      throw const LinkError('无法确认系统下载目录中的附件');
-    }
-    return location;
-  }
+  }) => _attachments.download(attachment, onProgress: onProgress);
 
-  Future<void> openAttachment(Json attachment) async {
-    final file = await ensureAttachmentFile(attachment);
-    if (!Platform.isAndroid) return;
-    await _files.invokeMethod<void>('openAttachment', {
-      'path': file.path,
-      'mime': attachment['mime'] as String? ?? 'application/octet-stream',
-    });
-  }
-
-  static Future<bool> _validAttachmentCopy(File file, Json attachment) async {
-    try {
-      if (!await file.exists() ||
-          await file.length() != (attachment['size'] as num).toInt()) {
-        return false;
-      }
-      final digest = await sha256.bind(file.openRead()).first;
-      return digest.toString() == attachment['sha256'];
-    } catch (_) {
-      return false;
-    }
-  }
-
-  static String _safeAttachmentName(String name) {
-    final clean = name.replaceAll(RegExp(r'[/\\]'), '_').trim();
-    return clean.isEmpty || clean == '.' || clean == '..' ? '附件' : clean;
-  }
-
-  static bool _sameAttachment(Json a, Json b) =>
-      a['id'] == b['id'] &&
-      a['name'] == b['name'] &&
-      a['mime'] == b['mime'] &&
-      a['size'] == b['size'] &&
-      a['sha256'] == b['sha256'];
-
-  static String _attachmentMime(String name) {
-    final lower = name.toLowerCase();
-    if (lower.endsWith('.png')) return 'image/png';
-    if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
-    if (lower.endsWith('.gif')) return 'image/gif';
-    if (lower.endsWith('.webp')) return 'image/webp';
-    if (lower.endsWith('.txt')) return 'text/plain';
-    if (lower.endsWith('.pdf')) return 'application/pdf';
-    if (lower.endsWith('.json')) return 'application/json';
-    return 'application/octet-stream';
-  }
+  Future<void> openAttachment(Json attachment) => _attachments.open(attachment);
 
   Future<Json> _read(String method, Json params, {bool project = false}) async {
     final channel = _channel;
@@ -1107,11 +952,12 @@ class NodeSession extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _retry?.cancel();
+    _conversationFallback?.cancel();
+    _conversationFallback = null;
+    _watchedPeers.clear();
     _channel?.close();
     _channel = null;
-    _projectReads.clear();
-    _projectSnapshots.clear();
-    _dirtyProjects.clear();
+    _projects.clear();
     super.dispose();
   }
 }

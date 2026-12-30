@@ -496,7 +496,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'next');
       await tester.pump();
-      await tester.tap(find.byTooltip('排队'));
+      await tester.tap(find.byTooltip('插入当前'));
       await tester.pumpAndSettle();
       expect(fake.writes.last['text'], 'next');
       expect(fake.writes.last.containsKey('asIdentity'), false);
@@ -621,11 +621,7 @@ void main() {
         'development': [project],
       }
       ..developmentMessages = [
-        {
-          'role': 'assistant',
-          'text': '第一段输出，更多实时内容',
-          'phase': 'final_answer',
-        },
+        {'role': 'assistant', 'text': '第一段输出，更多实时内容', 'phase': 'final_answer'},
         {'role': 'tool', 'text': '执行中'},
       ];
     final session = createSession(fake, admin: true);
@@ -679,8 +675,8 @@ void main() {
     await tester.enterText(find.byType(TextField), '手机指令立即显示');
     await tester.pump();
     expect(find.byTooltip('添加附件'), findsNothing);
-    expect(find.byTooltip('排队'), findsOneWidget);
-    await tester.tap(find.byTooltip('排队'));
+    expect(find.byTooltip('插入当前'), findsOneWidget);
+    await tester.tap(find.byTooltip('插入当前'));
     await tester.pumpAndSettle();
     expect(find.textContaining('手机指令立即显示'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
@@ -718,11 +714,11 @@ void main() {
 
     await tester.enterText(find.byType(TextField), '第一条排队指令');
     await tester.pump();
-    await tester.tap(find.byTooltip('排队'));
+    await tester.tap(find.byTooltip('插入当前'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), '第二条排队指令');
     await tester.pump();
-    await tester.tap(find.byTooltip('排队'));
+    await tester.tap(find.byTooltip('插入当前'));
     await tester.pumpAndSettle();
 
     final sends = fake.writes.where((item) => item['text'] != null).toList();
@@ -765,7 +761,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), '只显示一次');
     await tester.pump();
-    await tester.tap(find.byTooltip('排队'));
+    await tester.tap(find.byTooltip('插入当前'));
     await tester.pumpAndSettle();
     expect(find.text('只显示一次'), findsOneWidget);
     expect(find.textContaining('等待中的指令'), findsNothing);

@@ -403,8 +403,16 @@ class OpenCode:
                 data["model"]["variant"] = variant
             await self.post(self.path + "/model", data)
         response = await self.post(
-            self.path + "/prompt", {"text": text, "id": "msg_" + key, "delivery": "queue"}
+            self.path + "/prompt",
+            {
+                "text": text,
+                "id": "msg_" + key,
+                # OpenCode v2 follows the same distinction as Codex. A normal
+                # prompt while active is a steer at the next step boundary.
+                # Explicit queue delivery waits until the session is idle.
+                "delivery": "steer" if state in ("running", "waiting") else "queue",
+            },
         )
         if response["data"]["sessionID"] != self.ident:
             raise ValueError("unexpected session")
-        return "queued" if state in ("running", "waiting") else "accepted"
+        return "steered" if state in ("running", "waiting") else "accepted"
