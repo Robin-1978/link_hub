@@ -1,16 +1,26 @@
 """Generate native client configuration without exposing the local profile token."""
 
 import json
+import shutil
 import sys
 from pathlib import Path
 
 CLIENTS = ("codex", "claude", "cursor", "opencode")
 
 
+def _command(profile):
+    executable = shutil.which("link_mcp")
+    if executable:
+        return executable, [str(profile.resolve())]
+    return str(Path(sys.executable).absolute()), [
+        str(Path(__file__).resolve().with_name("__main__.py")),
+        str(profile.resolve()),
+    ]
+
+
 def client_config(client, profile):
     # Only the profile's absolute path belongs in client configuration.
-    command = str(Path(sys.executable).absolute())
-    args = [str(Path(__file__).resolve().with_name("__main__.py")), str(profile.resolve())]
+    command, args = _command(profile)
     if client == "codex":
         return (
             "[mcp_servers.link]\n"

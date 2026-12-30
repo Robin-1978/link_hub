@@ -40,9 +40,12 @@ def test_native_mcp_config(client, tmp_path):
         server = json.loads(snippet)["mcpServers"]["link"]
         if client == "claude":
             assert server["type"] == "stdio"
-    assert server["command"] == sys.executable
-    script, config = server["args"]
-    assert Path(script).is_absolute() and Path(script).is_file()
+    if Path(server["command"]).name == "link_mcp":
+        (config,) = server["args"]
+    else:
+        assert server["command"] == sys.executable
+        script, config = server["args"]
+        assert Path(script).is_absolute() and Path(script).is_file()
     assert Path(config) == profile
 
 

@@ -92,7 +92,7 @@ async def open_local(path: Path):
 def build_server(profile: dict) -> MCPServer:
     server = MCPServer(
         "link_mcp",
-        version="0.10.0",
+        version="0.10.1",
         instructions=AGENT_INSTRUCTIONS,
     )
 

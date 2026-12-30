@@ -459,6 +459,7 @@ def main():
     mcp.add_argument("home", type=Path)
     mcp.add_argument("agent")
     mcp.add_argument("--client", choices=("codex", "opencode", "all"), default="all")
+    mcp.add_argument("--config", type=Path, help="optional existing client config to migrate")
     args = parser.parse_args()
     if args.operation == "probe-acp":
         command = adapter_command(args.client, args.executable)
@@ -519,7 +520,7 @@ def main():
     if args.operation == "install-mcp":
         try:
             require_private(home)
-            for path, status in install_mcp(home, args.agent, args.client):
+            for path, status in install_mcp(home, args.agent, args.client, args.config):
                 print(f"Link MCP {status}: {path}")
         except (OSError, ValueError, TypeError) as exc:
             parser.error(str(exc))

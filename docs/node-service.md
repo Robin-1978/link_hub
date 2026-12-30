@@ -66,6 +66,14 @@ python -m link_node install-mcp "$HOME/.link/node" opencode --client opencode
 
 这会幂等地登记 Codex 和 OpenCode 的全局 Link MCP 配置，保留原配置并创建本地备份。已有 Codex App Server 或 OpenCode 服务需要重启一次后读取新配置。之后手机新建 session、IDE session 和不同 workspace 共用同一 Link MCP，不需要在每个项目重复配置。
 
+旧项目若已有 `[mcp_servers.link]` 配置，可以指定该文件迁移旧的 Python 脚本入口：
+
+```bash
+python -m link_node install-mcp "$HOME/.link/node" codex --client codex --config "$PWD/.codex/config.toml"
+```
+
+安装器只改 Link MCP 的 command 和 profile，并保留其他 MCP 配置。
+
 Windows 更新不能由正在运行的 ACP/OpenCode 会话直接停止 Node。否则承载 ACP 的进程树会把更新脚本一起结束，Node 也没有机会重新启动。
 
 发布包目录中使用下面的脚本。第一次调用只创建一个独立的 Windows 计划任务并立即返回，Node 仍保持在线。计划任务会先创建完整的新虚拟环境，再切换服务，等待 `node.lock` 和本地控制台就绪。启动失败时自动恢复旧的服务启动命令。
