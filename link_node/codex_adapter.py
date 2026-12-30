@@ -360,13 +360,13 @@ class Codex:
                     return ident
         return None
 
-    async def interrupt(self, continue_queue=False):
+    async def interrupt(self, start_queued=False):
         turn_id = await self._active_turn_id()
         interrupted = False
         if turn_id:
             await self.rpc("turn/interrupt", threadId=self.ident, turnId=turn_id)
             interrupted = True
-        if not continue_queue:
+        if not start_queued:
             self.pending_steers.clear()
             self.live_active = False
             queue = await self.queued()

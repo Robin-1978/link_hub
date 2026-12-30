@@ -194,7 +194,7 @@ class NodeSession extends ChangeNotifier {
   Future<Json> interruptProject(
     String share, {
     bool allowCachedShare = false,
-    bool continueQueue = false,
+    bool startQueued = false,
   }) {
     if (!canSend ||
         (!projects.any((p) => p['id'] == share) && !allowCachedShare)) {
@@ -202,7 +202,7 @@ class NodeSession extends ChangeNotifier {
     }
     return _read(Wire.developmentInterrupt, {
       'share': share,
-      'continueQueue': continueQueue,
+      'startQueued': startQueued,
     }, project: true);
   }
 

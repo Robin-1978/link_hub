@@ -333,7 +333,7 @@ async def dispatch(node, device, query):
             return result
         if interrupt:
             check()
-            result = await adapter.interrupt(query.continueQueue)
+            result = await adapter.interrupt(query.startQueued)
             check()
             return result
         if not send:

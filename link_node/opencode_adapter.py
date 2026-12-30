@@ -155,13 +155,13 @@ class OpenCode:
     def queued_entries(items):
         return _queued_entries(items)
 
-    async def interrupt(self, continue_queue=False):
-        resume = "true" if continue_queue else "false"
+    async def interrupt(self, start_queued=False):
+        resume = "true" if start_queued else "false"
         response = await self.post(self.path + "/interrupt?resume=" + resume, {})
         data = response.get("data", response) if isinstance(response, dict) else {}
         interrupted = bool(data.get("interrupted")) if isinstance(data, dict) else False
         queue = await self.queued()
-        if continue_queue and queue:
+        if start_queued and queue:
             # OpenCode intentionally keeps queue-delivery inbox items parked
             # after an explicit interrupt. Promote only the first item to
             # steer, preserving order while waking the session. The remaining

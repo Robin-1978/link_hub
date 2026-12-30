@@ -380,7 +380,7 @@ class _DevelopmentState extends State<DevelopmentPage>
     );
     if (confirmed != true || !mounted) return;
     try {
-      await work.interrupt(continueQueue: queued > 0);
+      await work.interrupt(startQueued: queued > 0);
     } catch (error) {
       if (mounted) notice(context, error);
     }

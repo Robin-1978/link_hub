@@ -174,7 +174,7 @@ class ACPProject:
     async def models(self):
         return {"models": []}
 
-    async def interrupt(self, continue_queue=False):
+    async def interrupt(self, start_queued=False):
         return {"state": "idle", "queued": 0}
 
     async def send(self, state, text, key, check, model=None, effort=None):

@@ -411,7 +411,7 @@ class WorkController extends ChangeNotifier {
     }
   }
 
-  Future<WorkReceipt?> interrupt({bool continueQueue = false}) async {
+  Future<WorkReceipt?> interrupt({bool startQueued = false}) async {
     if (interrupting || !available) return null;
     interrupting = true;
     _fallback?.cancel();
@@ -420,7 +420,7 @@ class WorkController extends ChangeNotifier {
       final result = await node.interruptProject(
         share,
         allowCachedShare: true,
-        continueQueue: continueQueue,
+        startQueued: startQueued,
       );
       if (_disposed) return null;
       queued = result['queued'] as int? ?? queued;

@@ -171,11 +171,11 @@
     },
     {
       "name": "development.interrupt",
-      "summary": "停止当前原生 turn。continueQueue 为 true 时显式启动第一条已排队指令。",
+      "summary": "停止当前原生 turn。startQueued 为 true 时显式启动第一条 parked queue 指令。",
       "paramStructure": "by-name",
       "params": [
         {"name": "share", "required": true, "schema": {"$ref": "../../common/v1/types.json#/definitions/ID"}},
-        {"name": "continueQueue", "required": false, "schema": {"type": "boolean", "default": false}}
+        {"name": "startQueued", "required": false, "schema": {"type": "boolean", "default": false}}
       ],
       "result": {"name": "receipt", "schema": {"$ref": "schemas/development.json#/definitions/InterruptReceipt"}},
       "errors": [{"$ref": "#/components/errors/InvalidParams"}, {"$ref": "#/components/errors/ReadOnly"}]

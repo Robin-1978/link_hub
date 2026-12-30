@@ -150,7 +150,7 @@ class DevelopmentSend(Model):
 
 class DevelopmentInterrupt(Model):
     share: ID
-    continueQueue: bool = False
+    startQueued: bool = False
 
 
 class DevelopmentReply(Model):
