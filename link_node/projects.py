@@ -349,6 +349,8 @@ async def dispatch(node, device, query):
             if queued:
                 result["queued"] = len(queued)
                 result["queue"] = queued_details(queued)
+            if hasattr(adapter, "steer_pending"):
+                result["steerPending"] = len(adapter.steer_pending())
             check()
             if prompt := node.requests.get(share):
                 result.update(state="waiting", prompt=prompt.data)

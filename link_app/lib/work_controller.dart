@@ -23,6 +23,7 @@ class WorkController extends ChangeNotifier {
 
   String state = 'loading';
   int queued = 0;
+  int steerPending = 0;
   String? unavailableReason;
   WorkReceipt? receipt;
   String? uncertain;
@@ -58,6 +59,7 @@ class WorkController extends ChangeNotifier {
     if (cached == null) return;
     state = cached['state'] as String? ?? 'idle';
     queued = cached['queued'] as int? ?? 0;
+    steerPending = cached['steerPending'] as int? ?? 0;
     unavailableReason = cached['reason'] as String?;
     entries = _cleanCodexHistory(
       (cached['messages'] as List? ?? const []).whereType<Json>().toList(),
@@ -260,6 +262,7 @@ class WorkController extends ChangeNotifier {
           state != nextState ||
           unavailableReason != nextReason ||
           queued != nextQueue.length ||
+          steerPending != (reply['steerPending'] as int? ?? 0) ||
           !TimelineMerge.sameEntries(entries, next) ||
           !TimelineMerge.sameEntries(liveEntries, fetchedLive) ||
           prompt?['id'] != nextPrompt?['id'] ||
@@ -274,6 +277,7 @@ class WorkController extends ChangeNotifier {
       state = nextState;
       unavailableReason = nextReason;
       queued = nextQueue.length;
+      steerPending = reply['steerPending'] as int? ?? 0;
       queue = nextQueue;
       pending = nextPending;
       prompt = nextPrompt;
@@ -487,6 +491,7 @@ class WorkController extends ChangeNotifier {
       node.cacheDevelopment(share, {
         'state': state,
         'queued': queued,
+        'steerPending': steerPending,
         'queue': queue,
         'messages': entries,
         'pending': pending,

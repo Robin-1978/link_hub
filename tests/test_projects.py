@@ -929,6 +929,23 @@ async def test_codex_active_send_steers_and_only_returns_visible_text():
     assert calls[-1][1:] == ("next", "id", "turn-1")
 
 
+async def test_codex_interrupt_processes_pending_steer_immediately():
+    client = Codex(dict(native="native"))
+    client.live_turn = "turn-1"
+    client.pending_steers["request-1"] = {"text": "立即处理", "turnId": "turn-1"}
+    calls = []
+
+    async def rpc_call(method, **params):
+        calls.append((method, params))
+        return {"data": []} if method == "thread/queue/list" else {}
+
+    client.rpc = rpc_call
+    assert await client.interrupt() == {"state": "continued", "queued": 1}
+    assert [method for method, _ in calls] == ["turn/interrupt", "turn/start"]
+    assert calls[-1][1]["input"] == [{"type": "text", "text": "立即处理"}]
+    assert not client.steer_pending()
+
+
 async def test_codex_active_send_uses_durable_queue_without_a_turn_id():
     client = Codex(dict(native="native"))
     calls = []

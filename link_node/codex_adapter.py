@@ -78,6 +78,7 @@ class Codex:
         self.live_active = False
         self.live_turn = None
         self.live_revision = 0
+        self.pending_steers = {}
         self.current_model = None
         self._models = None
 
@@ -124,6 +125,24 @@ class Codex:
             input=[{"type": "text", "text": text}],
             clientUserMessageId=key,
         )
+        self.pending_steers[key] = {"text": text, "turnId": turn_id}
+
+    def steer_pending(self):
+        return [
+            {"text": value["text"], "clientRequestId": key}
+            for key, value in self.pending_steers.items()
+        ]
+
+    def _reconcile_steers(self, entries):
+        positions = {}
+        for index, entry in enumerate(entries):
+            metadata = entry[2] if len(entry) > 2 and isinstance(entry[2], dict) else {}
+            key = metadata.get("clientRequestId")
+            if isinstance(key, str) and key in self.pending_steers and entry[0] == "user":
+                positions[key] = index
+        for key, index in positions.items():
+            if any(entry[0] != "user" for entry in entries[index + 1 :]):
+                self.pending_steers.pop(key, None)
 
     async def _read_loop(self):
         try:
@@ -347,6 +366,17 @@ class Codex:
         if turn_id:
             await self.rpc("turn/interrupt", threadId=self.ident, turnId=turn_id)
             interrupted = True
+        steers = list(self.pending_steers.items())
+        if steers:
+            await self.rpc(
+                "turn/start",
+                threadId=self.ident,
+                input=[{"type": "text", "text": value["text"]} for _, value in steers],
+                clientUserMessageId=steers[0][0],
+            )
+            self.pending_steers.clear()
+            self.live_active = True
+            return {"state": "continued", "queued": len(steers)}
         queue = await self.queued()
         if queue:
             # Codex deliberately parks queued submissions after an explicit
@@ -450,6 +480,7 @@ class Codex:
         elif method == "turn/completed":
             self.live_active = False
             self.live_revision += 1
+            self.pending_steers.clear()
             for key, prompt in list((self.pending or {}).items()):
                 turn = params.get("turn") or {}
                 if getattr(prompt, "turn", None) == turn.get("id"):
@@ -567,6 +598,7 @@ class Codex:
                     entries.append((role, text, values))
         if self.live_active:
             entries.extend(self.live_entries())
+        self._reconcile_steers(entries)
         if state == "idle" and turns and turns[0].get("status") == "failed":
             state = "failed"
         return state, entries

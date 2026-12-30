@@ -53,6 +53,7 @@ class _DevelopmentState extends State<DevelopmentPage>
 
   String get state => work.state;
   int get queued => work.queued;
+  int get steerPending => work.steerPending;
   String? get unavailableReason => work.unavailableReason;
   String? get uncertain => work.uncertain;
   List<Json> get entries => work.entries;
@@ -216,11 +217,15 @@ class _DevelopmentState extends State<DevelopmentPage>
       builder: (context) => AlertDialog(
         title: const LocalizedText('停止当前运行？', english: 'Stop the current run?'),
         content: Text(
-          queued > 0
+          queued > 0 || steerPending > 0
               ? tr(
                   context,
-                  '当前 turn 会停止，已有 $queued 条排队指令保留，并从第一条继续。',
-                  'The current turn will stop. $queued queued instructions will stay and continue from the first one.',
+                  steerPending > 0
+                      ? '当前 turn 会中断，并立即处理已插入的指令。'
+                      : '当前 turn 会停止，已有 $queued 条排队指令保留，并从第一条继续。',
+                  steerPending > 0
+                      ? 'The current turn will stop and process the inserted instruction immediately.'
+                      : 'The current turn will stop. $queued queued instructions will stay and continue from the first one.',
                 )
               : tr(
                   context,
@@ -236,8 +241,14 @@ class _DevelopmentState extends State<DevelopmentPage>
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
             child: Text(
-              queued > 0
-                  ? tr(context, '停止并继续队列', 'Stop and continue queue')
+              queued > 0 || steerPending > 0
+                  ? tr(
+                      context,
+                      steerPending > 0 ? '中断并立即处理' : '停止并继续队列',
+                      steerPending > 0
+                          ? 'Interrupt and process now'
+                          : 'Stop and continue queue',
+                    )
                   : tr(context, '停止当前', 'Stop current run'),
             ),
           ),
@@ -755,11 +766,15 @@ class _DevelopmentState extends State<DevelopmentPage>
                         ),
                         if (canStop)
                           Tooltip(
-                            message: queued > 0
+                            message: queued > 0 || steerPending > 0
                                 ? tr(
                                     context,
-                                    '停止当前，继续队列',
-                                    'Stop current, continue queue',
+                                    steerPending > 0
+                                        ? '中断并立即处理已插入指令'
+                                        : '停止当前，继续队列',
+                                    steerPending > 0
+                                        ? 'Interrupt and process inserted input'
+                                        : 'Stop current, continue queue',
                                   )
                                 : tr(context, '停止当前运行', 'Stop current run'),
                             child: IconButton(
@@ -775,7 +790,7 @@ class _DevelopmentState extends State<DevelopmentPage>
                                       ),
                                     )
                                   : Icon(
-                                      queued > 0
+                                      queued > 0 || steerPending > 0
                                           ? Icons.skip_next_rounded
                                           : Icons.stop_circle_outlined,
                                       size: 18,

@@ -70,6 +70,7 @@ class FakeNode implements Channel {
   int revision = 1;
   List<Json> developmentMessages = const [];
   List<Json> developmentQueue = const [];
+  int developmentSteerPending = 0;
   @override
   Stream<Json> get changes => changed.stream;
   @override
@@ -125,6 +126,7 @@ class FakeNode implements Channel {
           'messages': developmentMessages,
           'queued': developmentQueue.length,
           'queue': developmentQueue,
+          'steerPending': developmentSteerPending,
           'prompt': ?prompt,
         };
       case Wire.developmentSend:
@@ -721,6 +723,41 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('已插入当前工作，将在下一个工具步骤后处理'), findsOneWidget);
     expect(find.text('已提交到原生会话'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('development page shows fast-forward for a pending steer', (
+    tester,
+  ) async {
+    final project = <String, dynamic>{
+      'id': 'active',
+      'agent': 'codex',
+      'provider': 'codex',
+      'title': '当前开发',
+    };
+    final fake = FakeNode()
+      ..developmentSteerPending = 1
+      ..admin = {
+        'identities': <Json>[
+          {
+            'name': 'codex',
+            'self': 'east/codex',
+            'human': false,
+            'provider': 'codex',
+            'peers': <Json>[],
+            'rooms': <String>[],
+          },
+        ],
+        'development': [project],
+      };
+    final session = createSession(fake, admin: true);
+    await session.start();
+    await tester.pumpWidget(
+      MaterialApp(theme: linkTheme(), home: DevelopmentPage(session, project)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.skip_next_rounded), findsOneWidget);
+    expect(find.byTooltip('中断并立即处理已插入指令'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 
