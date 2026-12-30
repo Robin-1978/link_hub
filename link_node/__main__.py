@@ -27,6 +27,7 @@ from .devices import Devices
 from .local import console_ready, local_server, node_lock, require_private, save
 from .management import Management
 from .membership import Membership
+from .mcp_config import install as install_mcp
 from .project_requests import Requests
 from .runners import invoke, worker
 from .store import Store
@@ -451,6 +452,13 @@ def main():
     recover.add_argument("agent")
     recover.add_argument("task_id")
     recover.add_argument("version", type=int)
+    mcp = commands.add_parser(
+        "install-mcp",
+        help="install the selected Node Agent Link MCP into native user configuration",
+    )
+    mcp.add_argument("home", type=Path)
+    mcp.add_argument("agent")
+    mcp.add_argument("--client", choices=("codex", "opencode", "all"), default="all")
     args = parser.parse_args()
     if args.operation == "probe-acp":
         command = adapter_command(args.client, args.executable)
@@ -507,6 +515,14 @@ def main():
         if not console_ready(home):
             parser.error("start the node with serve --web first")
         print((home / "console.url").read_text(encoding="utf-8").strip())
+        return
+    if args.operation == "install-mcp":
+        try:
+            require_private(home)
+            for path, status in install_mcp(home, args.agent, args.client):
+                print(f"Link MCP {status}: {path}")
+        except (OSError, ValueError, TypeError) as exc:
+            parser.error(str(exc))
         return
     with ExitStack() as stack:
         try:

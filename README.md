@@ -45,7 +45,7 @@ A request is persisted by the sending Node before it travels over a direct path 
 | Component | Version | Runs on | Responsibility |
 |---|---:|---|---|
 | [link_hub](link_hub/__main__.py) | 0.4.0 | A server reachable by both sides | Credential checks, node discovery, routing and encrypted relay |
-| [link_node](link_node/__main__.py) | 0.24.3 | Each participating machine | Identity, sessions, attachments, devices, runners and A2A-aligned Work projections |
+| [link_node](link_node/__main__.py) | 0.24.4 | Each participating machine | Identity, sessions, attachments, devices, runners and A2A-aligned Work projections |
 | [link_mcp](link_mcp/__main__.py) | 0.10.0 | The IDE or ACP runner host | A unified Link tool entry point for Agents |
 | [link_app](link_app/README.md) | 0.0.79 | Android 10 and later | QR binding, bilingual workspace, development sessions and collaboration |
 
