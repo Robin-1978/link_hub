@@ -51,6 +51,7 @@ public class MainActivity extends FlutterActivity {
     private SpeechRecognizer speechRecognizer;
     private EventChannel.EventSink asrEvents;
     private boolean asrListening = false;
+    private boolean asrOnDevice = false;
 
     private void emitAsr(String state, String text, String error) {
         if (asrEvents == null) return;
@@ -71,13 +72,19 @@ public class MainActivity extends FlutterActivity {
                 return "需要麦克风权限";
             case SpeechRecognizer.ERROR_NETWORK:
             case SpeechRecognizer.ERROR_NETWORK_TIMEOUT:
-                return "语音识别网络不可用";
+                return asrOnDevice
+                    ? "本地语音模型不可用"
+                    : "系统语音识别网络不可用，请检查网络或系统语音服务";
             case SpeechRecognizer.ERROR_NO_MATCH:
                 return "没有识别到语音";
             case SpeechRecognizer.ERROR_RECOGNIZER_BUSY:
                 return "语音识别正在使用";
             case SpeechRecognizer.ERROR_SPEECH_TIMEOUT:
                 return "没有检测到说话";
+            case SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE:
+                return "中文语音模型未下载，请在系统语音设置中下载语言包";
+            case SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED:
+                return "系统语音服务不支持当前语言";
             default:
                 return "系统语音识别失败";
         }
@@ -88,7 +95,19 @@ public class MainActivity extends FlutterActivity {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             throw new IllegalStateException("系统没有可用的语音识别服务");
         }
-        speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
+            try {
+                speechRecognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(this);
+                asrOnDevice = true;
+            } catch (UnsupportedOperationException ignored) {
+                speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this);
+                asrOnDevice = false;
+            }
+        } else {
+            speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this);
+            asrOnDevice = false;
+        }
         speechRecognizer.setRecognitionListener(new RecognitionListener() {
             private String bestText(Bundle results) {
                 ArrayList<String> values = results == null
@@ -143,7 +162,8 @@ public class MainActivity extends FlutterActivity {
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
                 RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+            .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, asrOnDevice);
         if (language != null && !language.isEmpty()) {
             intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, language);
         }
@@ -456,6 +476,7 @@ public class MainActivity extends FlutterActivity {
                             status.put("permission", checkSelfPermission(
                                 Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED);
                             status.put("listening", asrListening);
+                            status.put("onDeviceActive", asrOnDevice);
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                                 status.put("onDevice",
                                     SpeechRecognizer.isOnDeviceRecognitionAvailable(this));

@@ -940,7 +940,7 @@ async def test_codex_interrupt_processes_pending_steer_immediately():
         return {"data": []} if method == "thread/queue/list" else {}
 
     client.rpc = rpc_call
-    assert await client.interrupt() == {"state": "continued", "queued": 1}
+    assert await client.interrupt(continue_queue=True) == {"state": "continued", "queued": 1}
     assert [method for method, _ in calls] == ["turn/interrupt", "turn/start"]
     assert calls[-1][1]["input"] == [{"type": "text", "text": "立即处理"}]
     assert not client.steer_pending()
@@ -1087,7 +1087,7 @@ async def test_codex_interrupt_starts_the_parked_queue():
         return {}
 
     client.rpc = rpc_call
-    assert await client.interrupt() == {"state": "continued", "queued": 1}
+    assert await client.interrupt(continue_queue=True) == {"state": "continued", "queued": 1}
     assert [method for method, _ in calls] == [
         "turn/interrupt",
         "thread/queue/list",
@@ -1153,7 +1153,7 @@ async def test_opencode_interrupt_promotes_the_first_queued_input():
     client.post = post
     client.patch = patch
     client.get = get
-    assert await client.interrupt() == {"state": "continued", "queued": 1}
+    assert await client.interrupt(continue_queue=True) == {"state": "continued", "queued": 1}
     assert calls == [
         ("post", client.path + "/interrupt?resume=true", {}),
         ("get", client.path + "/inbox"),

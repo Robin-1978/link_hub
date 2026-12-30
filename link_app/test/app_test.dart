@@ -726,7 +726,7 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('development page shows fast-forward for a pending steer', (
+  testWidgets('development page keeps stop for an already steered input', (
     tester,
   ) async {
     final project = <String, dynamic>{
@@ -756,8 +756,9 @@ void main() {
       MaterialApp(theme: linkTheme(), home: DevelopmentPage(session, project)),
     );
     await tester.pumpAndSettle();
-    expect(find.byIcon(Icons.skip_next_rounded), findsOneWidget);
-    expect(find.byTooltip('中断并立即处理已插入指令'), findsOneWidget);
+    expect(find.byIcon(Icons.skip_next_rounded), findsNothing);
+    expect(find.byIcon(Icons.stop_circle_outlined), findsOneWidget);
+    expect(find.byTooltip('停止当前运行'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 

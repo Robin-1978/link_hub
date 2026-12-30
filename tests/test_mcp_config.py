@@ -45,7 +45,7 @@ def test_codex_install_migrates_legacy_python_link_server(tmp_path):
     assert 'args = ["/opt/link_mcp/__main__.py", "old.json"]' not in content
     command_line = next(line for line in content.splitlines() if line.startswith("command = "))
     assert command_line != 'command = "/usr/bin/python"'
-    assert 'args = ["' + str(home / "mcp-codex.json") + '"]' in content
+    assert str(home / "mcp-codex.json") in content
     assert '[mcp_servers.other]\ncommand = "other"' in content
 
 

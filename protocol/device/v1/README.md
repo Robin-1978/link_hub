@@ -196,7 +196,7 @@ Node 0.17.0 在设备连接中提供项目目录、原生会话选择、实时�
 | `development.read` | 按 `share` 读取最近的用户、助手、命令、文件变更、工具和进度摘要，最多 24 项。`queue` 直接反映 Codex 或 OpenCode 的原生等待队列，每项包含安全的 `text`，以及可用时的 `clientRequestId`、`delivery: "queued"` 和 `origin: "native"`。同时返回 `queued` 数量，可能附带一条正在等待的 `prompt` |
 | `development.models` | 读取原生会话当前可用的模型。返回模型标识、显示名称和可选推理强度。手机不选择时沿用会话当前模型 |
 | `development.send` | 提交 `share`、`text`、`clientRequestId`，可选 `model`、`effort` 和最多 8 个已上传附件。Node 将附件复制到项目内的 `.link/attachments` 并把相对路径交给原生 Agent。模型选择只影响下一条空闲指令，忙时仍排队。未确定是否提交时返回 `unknown`，不得自动重发。手动重试沿用同一编号和正文 |
-| `development.interrupt` | 停止当前原生 turn。若已有排队输入，显式启动第一条并保留后续顺序。没有排队输入时只停止当前 turn，不回滚已经产生的文件修改 |
+| `development.interrupt` | 停止当前原生 turn。`continueQueue` 为 `true` 时显式启动第一条排队输入并保留后续顺序。没有排队输入时只停止当前 turn，不回滚已经产生的文件修改 |
 | `development.reply` | 提交 `share`、`prompt` 和 `decision`。权限请求只允许 `allowOnce` 或 `deny`。问题用 `answer`，`answers` 按从零开始的字段序号字符串索引，值为选项下标数组或允许自填时的文本 |
 | `admin.action` 的 `collaboration` | `data` 只提交申请编号 `id` 与 `action`。未批准时可 `approve` 或 `reject`，批准后可 `revoke`。方向和项目成员由接收节点决定 |
 

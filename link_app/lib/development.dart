@@ -91,8 +91,8 @@ class _DevelopmentState extends State<DevelopmentPage>
       ),
       WorkReceipt.stoppedContinued => tr(
         context,
-        '已停止当前，已启动排队队列（共 $queued 条）',
-        'Current run stopped. The queue has started with $queued instruction(s).',
+        '已跳过当前运行，已启动队列（共 $queued 条）',
+        'Skipped the current run. The queue has started with $queued instruction(s).',
       ),
       WorkReceipt.stopped => tr(
         context,
@@ -343,17 +343,18 @@ class _DevelopmentState extends State<DevelopmentPage>
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const LocalizedText('停止当前运行？', english: 'Stop the current run?'),
+        title: LocalizedText(
+          queued > 0 ? '跳过当前运行并执行队列？' : '停止当前运行？',
+          english: queued > 0
+              ? 'Skip the current run and execute the queue?'
+              : 'Stop the current run?',
+        ),
         content: Text(
-          queued > 0 || steerPending > 0
+          queued > 0
               ? tr(
                   context,
-                  steerPending > 0
-                      ? '当前 turn 会中断，并立即处理已插入的指令。'
-                      : '当前 turn 会停止，已有 $queued 条排队指令保留，并从第一条继续。',
-                  steerPending > 0
-                      ? 'The current turn will stop and process the inserted instruction immediately.'
-                      : 'The current turn will stop. $queued queued instructions will stay and continue from the first one.',
+                  '当前工具会中断，队列第一条会立即开始。Session 会继续保留。',
+                  'The current tool will be interrupted and the first queued instruction will start. The session stays available.',
                 )
               : tr(
                   context,
@@ -369,14 +370,8 @@ class _DevelopmentState extends State<DevelopmentPage>
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
             child: Text(
-              queued > 0 || steerPending > 0
-                  ? tr(
-                      context,
-                      steerPending > 0 ? '中断并立即处理' : '停止并继续队列',
-                      steerPending > 0
-                          ? 'Interrupt and process now'
-                          : 'Stop and continue queue',
-                    )
+              queued > 0
+                  ? tr(context, '跳过并执行队列', 'Skip and execute queue')
                   : tr(context, '停止当前', 'Stop current run'),
             ),
           ),
@@ -385,7 +380,7 @@ class _DevelopmentState extends State<DevelopmentPage>
     );
     if (confirmed != true || !mounted) return;
     try {
-      await work.interrupt();
+      await work.interrupt(continueQueue: queued > 0);
     } catch (error) {
       if (mounted) notice(context, error);
     }
@@ -894,15 +889,11 @@ class _DevelopmentState extends State<DevelopmentPage>
                         ),
                         if (canStop)
                           Tooltip(
-                            message: queued > 0 || steerPending > 0
+                            message: queued > 0
                                 ? tr(
                                     context,
-                                    steerPending > 0
-                                        ? '中断并立即处理已插入指令'
-                                        : '停止当前，继续队列',
-                                    steerPending > 0
-                                        ? 'Interrupt and process inserted input'
-                                        : 'Stop current, continue queue',
+                                    '跳过当前，立即执行队列',
+                                    'Skip current and execute queue',
                                   )
                                 : tr(context, '停止当前运行', 'Stop current run'),
                             child: IconButton(
@@ -918,7 +909,7 @@ class _DevelopmentState extends State<DevelopmentPage>
                                       ),
                                     )
                                   : Icon(
-                                      queued > 0 || steerPending > 0
+                                      queued > 0
                                           ? Icons.skip_next_rounded
                                           : Icons.stop_circle_outlined,
                                       size: 18,
