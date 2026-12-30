@@ -1,6 +1,7 @@
 package dev.linkhub.link_app;
 
 import android.content.Intent;
+import android.Manifest;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.pm.PackageInfo;
@@ -13,6 +14,9 @@ import android.provider.MediaStore;
 import android.provider.Settings;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
 
 import androidx.core.content.FileProvider;
 import java.io.File;
@@ -35,6 +39,8 @@ public class MainActivity extends FlutterActivity {
     private static final String CHANNEL = "dev.linkhub.link_app/updates";
     private static final String TTS_CHANNEL = "dev.linkhub.link_app/tts";
     private static final String TTS_EVENTS = "dev.linkhub.link_app/tts_events";
+    private static final String ASR_CHANNEL = "dev.linkhub.link_app/asr";
+    private static final String ASR_EVENTS = "dev.linkhub.link_app/asr_events";
     private TextToSpeech textToSpeech;
     private boolean ttsReady = false;
     private String pendingTtsText;
@@ -42,6 +48,120 @@ public class MainActivity extends FlutterActivity {
     private String activeTtsId;
     private int pendingUtterances;
     private EventChannel.EventSink ttsEvents;
+    private SpeechRecognizer speechRecognizer;
+    private EventChannel.EventSink asrEvents;
+    private boolean asrListening = false;
+
+    private void emitAsr(String state, String text, String error) {
+        if (asrEvents == null) return;
+        Map<String, Object> event = new HashMap<>();
+        event.put("state", state);
+        if (text != null && !text.isEmpty()) event.put("text", text);
+        if (error != null && !error.isEmpty()) event.put("error", error);
+        runOnUiThread(() -> {
+            if (asrEvents != null) asrEvents.success(event);
+        });
+    }
+
+    private String asrError(int code) {
+        switch (code) {
+            case SpeechRecognizer.ERROR_AUDIO:
+                return "麦克风不可用";
+            case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS:
+                return "需要麦克风权限";
+            case SpeechRecognizer.ERROR_NETWORK:
+            case SpeechRecognizer.ERROR_NETWORK_TIMEOUT:
+                return "语音识别网络不可用";
+            case SpeechRecognizer.ERROR_NO_MATCH:
+                return "没有识别到语音";
+            case SpeechRecognizer.ERROR_RECOGNIZER_BUSY:
+                return "语音识别正在使用";
+            case SpeechRecognizer.ERROR_SPEECH_TIMEOUT:
+                return "没有检测到说话";
+            default:
+                return "系统语音识别失败";
+        }
+    }
+
+    private void initializeAsr() {
+        if (speechRecognizer != null) return;
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            throw new IllegalStateException("系统没有可用的语音识别服务");
+        }
+        speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this);
+        speechRecognizer.setRecognitionListener(new RecognitionListener() {
+            private String bestText(Bundle results) {
+                ArrayList<String> values = results == null
+                    ? null
+                    : results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                return values == null || values.isEmpty() ? "" : values.get(0);
+            }
+
+            @Override public void onReadyForSpeech(Bundle params) {
+                emitAsr("ready", null, null);
+            }
+
+            @Override public void onBeginningOfSpeech() {
+                emitAsr("started", null, null);
+            }
+
+            @Override public void onRmsChanged(float rmsdB) {}
+            @Override public void onBufferReceived(byte[] buffer) {}
+
+            @Override public void onEndOfSpeech() {
+                emitAsr("processing", null, null);
+            }
+
+            @Override public void onError(int error) {
+                asrListening = false;
+                emitAsr("error", null, asrError(error));
+            }
+
+            @Override public void onResults(Bundle results) {
+                asrListening = false;
+                emitAsr("result", bestText(results), null);
+            }
+
+            @Override public void onPartialResults(Bundle results) {
+                String text = bestText(results);
+                if (!text.isEmpty()) emitAsr("partial", text, null);
+            }
+
+            @Override public void onEvent(int eventType, Bundle params) {}
+        });
+    }
+
+    private void startAsr(String language) {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+            != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, 4201);
+            throw new SecurityException("permission");
+        }
+        initializeAsr();
+        if (asrListening) speechRecognizer.cancel();
+        Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+        if (language != null && !language.isEmpty()) {
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, language);
+        }
+        asrListening = true;
+        speechRecognizer.startListening(intent);
+        emitAsr("listening", null, null);
+    }
+
+    private void stopAsr() {
+        if (speechRecognizer == null || !asrListening) return;
+        speechRecognizer.stopListening();
+    }
+
+    private void cancelAsr() {
+        if (speechRecognizer != null) speechRecognizer.cancel();
+        asrListening = false;
+        emitAsr("cancelled", null, null);
+    }
 
     private static boolean matchesSha256(ContentResolver resolver, Uri uri, String expected)
         throws Exception {
@@ -302,6 +422,57 @@ public class MainActivity extends FlutterActivity {
                     result.error("tts", "TTS unavailable", e.getMessage());
                 }
             });
+        new EventChannel(engine.getDartExecutor().getBinaryMessenger(), ASR_EVENTS)
+            .setStreamHandler(new EventChannel.StreamHandler() {
+                @Override
+                public void onListen(Object arguments, EventChannel.EventSink events) {
+                    asrEvents = events;
+                }
+
+                @Override
+                public void onCancel(Object arguments) {
+                    asrEvents = null;
+                }
+            });
+        new MethodChannel(engine.getDartExecutor().getBinaryMessenger(), ASR_CHANNEL)
+            .setMethodCallHandler((call, result) -> {
+                try {
+                    switch (call.method) {
+                        case "start":
+                            startAsr(call.argument("language"));
+                            result.success(true);
+                            break;
+                        case "stop":
+                            stopAsr();
+                            result.success(true);
+                            break;
+                        case "cancel":
+                            cancelAsr();
+                            result.success(true);
+                            break;
+                        case "status":
+                            Map<String, Object> status = new HashMap<>();
+                            status.put("available", SpeechRecognizer.isRecognitionAvailable(this));
+                            status.put("permission", checkSelfPermission(
+                                Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED);
+                            status.put("listening", asrListening);
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                status.put("onDevice",
+                                    SpeechRecognizer.isOnDeviceRecognitionAvailable(this));
+                            } else {
+                                status.put("onDevice", false);
+                            }
+                            result.success(status);
+                            break;
+                        default:
+                            result.notImplemented();
+                    }
+                } catch (SecurityException e) {
+                    result.error("permission", "需要麦克风权限", null);
+                } catch (Exception e) {
+                    result.error("asr", "系统语音识别不可用", e.getMessage());
+                }
+            });
         new MethodChannel(engine.getDartExecutor().getBinaryMessenger(), "dev.linkhub.link_app/files")
             .setMethodCallHandler((call, result) -> {
                 if (!"exportAttachment".equals(call.method) &&
@@ -425,6 +596,11 @@ public class MainActivity extends FlutterActivity {
         if (textToSpeech != null) {
             textToSpeech.shutdown();
             textToSpeech = null;
+        }
+        cancelAsr();
+        if (speechRecognizer != null) {
+            speechRecognizer.destroy();
+            speechRecognizer = null;
         }
         super.onDestroy();
     }

@@ -3,8 +3,10 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/services.dart';
 
 import 'identity.dart';
+import 'asr.dart';
 import 'localization.dart';
 import 'markup.dart';
 import 'project_prompt.dart';
@@ -49,6 +51,9 @@ class _DevelopmentState extends State<DevelopmentPage>
   String? selectedEffort;
   String? currentModel;
   bool loadingModels = false;
+  bool voiceMode = false;
+  bool voiceRecording = false;
+  int _asrRevision = -1;
   final expandedTools = <String>{};
 
   String get state => work.state;
@@ -128,6 +133,7 @@ class _DevelopmentState extends State<DevelopmentPage>
       widget.share['provider'] as String? ?? '',
     );
     work.addListener(_workChanged);
+    linkAsr.onChanged = _asrChanged;
     draft.addListener(_draftChanged);
     unawaited(work.start());
   }
@@ -136,6 +142,8 @@ class _DevelopmentState extends State<DevelopmentPage>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     draft.removeListener(_draftChanged);
+    if (linkAsr.onChanged == _asrChanged) linkAsr.onChanged = null;
+    unawaited(linkAsr.cancel());
     work.dispose();
     draft.dispose();
     super.dispose();
@@ -147,6 +155,126 @@ class _DevelopmentState extends State<DevelopmentPage>
 
   void _workChanged() {
     if (mounted) setState(() {});
+  }
+
+  void _asrChanged() {
+    if (!mounted || _asrRevision == linkAsr.revision) return;
+    _asrRevision = linkAsr.revision;
+    if (voiceMode && linkAsr.text.isNotEmpty) {
+      draft.value = TextEditingValue(
+        text: linkAsr.text,
+        selection: TextSelection.collapsed(offset: linkAsr.text.length),
+      );
+    }
+    if (linkAsr.state == 'result') {
+      voiceMode = false;
+      voiceRecording = false;
+    } else if (linkAsr.state == 'error') {
+      voiceMode = false;
+      voiceRecording = false;
+      final error = linkAsr.error;
+      if (error != null && error.isNotEmpty) {
+        notice(context, error);
+      }
+    }
+    setState(() {});
+  }
+
+  void enterVoiceMode() {
+    if (!node.canSend || attaching || !known || draft.text.trim().isNotEmpty) {
+      return;
+    }
+    linkAsr.reset();
+    setState(() {
+      voiceMode = true;
+      voiceRecording = false;
+    });
+  }
+
+  Future<void> startVoiceRecording() async {
+    if (!voiceMode || voiceRecording) return;
+    setState(() => voiceRecording = true);
+    try {
+      final language = Localizations.localeOf(context).languageCode == 'zh'
+          ? 'zh-CN'
+          : 'en-US';
+      await linkAsr.start(language: language);
+    } on PlatformException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        voiceMode = false;
+        voiceRecording = false;
+      });
+      final message = error.code == 'permission'
+          ? tr(
+              context,
+              '需要麦克风权限才能听写。',
+              'Microphone permission is required for dictation.',
+            )
+          : tr(
+              context,
+              '系统语音识别不可用。',
+              'System speech recognition is unavailable.',
+            );
+      notice(context, message);
+    }
+  }
+
+  void stopVoiceRecording() {
+    if (!voiceRecording) return;
+    setState(() => voiceRecording = false);
+    unawaited(linkAsr.stop());
+  }
+
+  void cancelVoiceMode() {
+    unawaited(linkAsr.cancel());
+    draft.clear();
+    setState(() {
+      voiceMode = false;
+      voiceRecording = false;
+    });
+  }
+
+  Widget voiceRecorder(ColorScheme scheme) {
+    final recording = voiceRecording;
+    return Expanded(
+      child: Listener(
+        onPointerDown: (_) => unawaited(startVoiceRecording()),
+        onPointerUp: (_) => stopVoiceRecording(),
+        onPointerCancel: (_) => stopVoiceRecording(),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          height: 44,
+          decoration: BoxDecoration(
+            color: recording ? scheme.primary : scheme.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(
+              color: recording ? scheme.primary : scheme.outlineVariant,
+            ),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                recording ? Icons.mic_rounded : Icons.mic_none_rounded,
+                size: 20,
+                color: recording ? scheme.onPrimary : scheme.primary,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                recording
+                    ? tr(context, '正在识别，松开结束', 'Listening, release to finish')
+                    : tr(context, '按住说话', 'Hold to speak'),
+                style: TextStyle(
+                  color: recording ? scheme.onPrimary : scheme.onSurface,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -1151,105 +1279,162 @@ class _DevelopmentState extends State<DevelopmentPage>
                               ),
                               const SizedBox(height: 6),
                             ],
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.center,
-                              children: [
-                                Expanded(
-                                  child: TextField(
-                                    controller: draft,
-                                    readOnly: attaching || uncertain != null,
-                                    minLines: 1,
-                                    maxLines: 4,
-                                    maxLength: Wire.textLimit,
-                                    decoration: InputDecoration(
-                                      hintText: tr(
-                                        context,
-                                        '下一步要做什么？',
-                                        'What should happen next?',
-                                      ),
-                                      counterText: '',
-                                      fillColor: scheme.surfaceContainerHighest,
-                                      filled: true,
-                                      border: OutlineInputBorder(
-                                        borderSide: BorderSide.none,
-                                        borderRadius: BorderRadius.all(
-                                          Radius.circular(18),
+                            if (voiceMode)
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.center,
+                                children: [
+                                  voiceRecorder(scheme),
+                                  const SizedBox(width: 4),
+                                  IconButton(
+                                    onPressed: voiceRecording
+                                        ? null
+                                        : cancelVoiceMode,
+                                    tooltip: tr(
+                                      context,
+                                      '取消听写',
+                                      'Cancel dictation',
+                                    ),
+                                    style: actionButtonStyle(scheme),
+                                    icon: const Icon(
+                                      Icons.close_rounded,
+                                      size: 20,
+                                    ),
+                                  ),
+                                ],
+                              )
+                            else
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.center,
+                                children: [
+                                  Expanded(
+                                    child: TextField(
+                                      controller: draft,
+                                      readOnly: attaching || uncertain != null,
+                                      minLines: 1,
+                                      maxLines: 4,
+                                      maxLength: Wire.textLimit,
+                                      decoration: InputDecoration(
+                                        hintText: tr(
+                                          context,
+                                          '下一步要做什么？',
+                                          'What should happen next?',
                                         ),
-                                      ),
-                                      enabledBorder: OutlineInputBorder(
-                                        borderRadius: BorderRadius.all(
-                                          Radius.circular(18),
-                                        ),
-                                        borderSide: BorderSide.none,
-                                      ),
-                                      focusedBorder: OutlineInputBorder(
-                                        borderRadius: BorderRadius.all(
-                                          Radius.circular(18),
-                                        ),
-                                        borderSide: BorderSide(
-                                          color: scheme.primary,
-                                          width: 1.5,
-                                        ),
-                                      ),
-                                      contentPadding:
-                                          const EdgeInsets.symmetric(
-                                            horizontal: 14,
-                                            vertical: 9,
+                                        counterText: '',
+                                        fillColor:
+                                            scheme.surfaceContainerHighest,
+                                        filled: true,
+                                        border: OutlineInputBorder(
+                                          borderSide: BorderSide.none,
+                                          borderRadius: BorderRadius.all(
+                                            Radius.circular(18),
                                           ),
-                                      hintStyle: TextStyle(
-                                        color: scheme.onSurfaceVariant,
+                                        ),
+                                        enabledBorder: OutlineInputBorder(
+                                          borderRadius: BorderRadius.all(
+                                            Radius.circular(18),
+                                          ),
+                                          borderSide: BorderSide.none,
+                                        ),
+                                        focusedBorder: OutlineInputBorder(
+                                          borderRadius: BorderRadius.all(
+                                            Radius.circular(18),
+                                          ),
+                                          borderSide: BorderSide(
+                                            color: scheme.primary,
+                                            width: 1.5,
+                                          ),
+                                        ),
+                                        contentPadding:
+                                            const EdgeInsets.symmetric(
+                                              horizontal: 14,
+                                              vertical: 9,
+                                            ),
+                                        hintStyle: TextStyle(
+                                          color: scheme.onSurfaceVariant,
+                                        ),
                                       ),
                                     ),
                                   ),
-                                ),
-                                const SizedBox(width: 4),
-                                Tooltip(
-                                  message: draft.text.trim().isEmpty
-                                      ? tr(context, '添加附件', 'Attach file')
-                                      : uncertain != null
-                                      ? tr(context, '重试', 'Retry')
-                                      : sending
-                                      ? tr(context, '提交中', 'Sending')
-                                      : state == 'running'
-                                      ? tr(context, '插入当前', 'Steer current')
-                                      : tr(context, '发送', 'Send'),
-                                  child: IconButton(
-                                    onPressed:
-                                        !available ||
-                                            attaching ||
-                                            (draft.text.trim().isNotEmpty &&
+                                  const SizedBox(width: 4),
+                                  if (draft.text.trim().isEmpty) ...[
+                                    Tooltip(
+                                      message: tr(
+                                        context,
+                                        '添加附件',
+                                        'Attach file',
+                                      ),
+                                      child: IconButton(
+                                        onPressed: !available || attaching
+                                            ? null
+                                            : pickAttachments,
+                                        style: actionButtonStyle(scheme),
+                                        icon: attaching
+                                            ? SizedBox.square(
+                                                dimension: 17,
+                                                child:
+                                                    CircularProgressIndicator(
+                                                      strokeWidth: 2,
+                                                      value: attachmentProgress,
+                                                    ),
+                                              )
+                                            : const Icon(
+                                                Icons.add_rounded,
+                                                size: 20,
+                                              ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 2),
+                                    Tooltip(
+                                      message: tr(
+                                        context,
+                                        '语音听写',
+                                        'Voice dictation',
+                                      ),
+                                      child: IconButton(
+                                        onPressed: !available || attaching
+                                            ? null
+                                            : enterVoiceMode,
+                                        style: actionButtonStyle(scheme),
+                                        icon: const Icon(
+                                          Icons.mic_none_rounded,
+                                          size: 20,
+                                        ),
+                                      ),
+                                    ),
+                                  ] else
+                                    Tooltip(
+                                      message: uncertain != null
+                                          ? tr(context, '重试', 'Retry')
+                                          : sending
+                                          ? tr(context, '提交中', 'Sending')
+                                          : state == 'running'
+                                          ? tr(context, '插入当前', 'Steer current')
+                                          : tr(context, '发送', 'Send'),
+                                      child: IconButton(
+                                        onPressed:
+                                            !available ||
+                                                attaching ||
                                                 (state == 'loading' ||
-                                                    state == 'offline'))
-                                        ? null
-                                        : draft.text.trim().isEmpty
-                                        ? pickAttachments
-                                        : submit,
-                                    style: actionButtonStyle(scheme),
-                                    icon: sending
-                                        ? const SizedBox.square(
-                                            dimension: 17,
-                                            child: CircularProgressIndicator(
-                                              strokeWidth: 2,
-                                            ),
-                                          )
-                                        : attaching
-                                        ? SizedBox.square(
-                                            dimension: 17,
-                                            child: CircularProgressIndicator(
-                                              strokeWidth: 2,
-                                              value: attachmentProgress,
-                                            ),
-                                          )
-                                        : Icon(
-                                            draft.text.trim().isEmpty
-                                                ? Icons.add_rounded
-                                                : Icons.arrow_upward_rounded,
-                                            size: 20,
-                                          ),
-                                  ),
-                                ),
-                              ],
-                            ),
+                                                    state == 'offline')
+                                            ? null
+                                            : submit,
+                                        style: actionButtonStyle(scheme),
+                                        icon: sending
+                                            ? const SizedBox.square(
+                                                dimension: 17,
+                                                child:
+                                                    CircularProgressIndicator(
+                                                      strokeWidth: 2,
+                                                    ),
+                                              )
+                                            : const Icon(
+                                                Icons.arrow_upward_rounded,
+                                                size: 20,
+                                              ),
+                                      ),
+                                    ),
+                                ],
+                              ),
                           ],
                         ),
                       ),
