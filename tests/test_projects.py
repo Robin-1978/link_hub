@@ -247,8 +247,8 @@ def test_progress_drops_historical_commentary_but_keeps_user_inputs():
         ("user", "当前输入"),
     ]
     assert [(item["role"], item["text"]) for item in page["live"]] == [
-        ("tool", "最新工具"),
         ("assistant", "当前中间说明"),
+        ("tool", "最新工具"),
     ]
 
 
@@ -679,6 +679,59 @@ async def test_codex_live_events_are_readable_and_versioned():
     assert not client.live_active
 
 
+async def test_codex_new_user_item_starts_a_new_live_slice():
+    client = Codex(dict(native="native"))
+    client.event(
+        dict(
+            method="turn/started",
+            params={"threadId": "native", "turn": {"id": "turn"}},
+        )
+    )
+    client.event(
+        dict(
+            method="item/started",
+            params={
+                "threadId": "native",
+                "item": {
+                    "id": "old-tool",
+                    "type": "commandExecution",
+                    "command": "old command",
+                },
+            },
+        )
+    )
+    client.event(
+        dict(
+            method="item/started",
+            params={
+                "threadId": "native",
+                "item": {
+                    "id": "new-user",
+                    "type": "userMessage",
+                    "content": [{"type": "text", "text": "巡检合入也要保留"}],
+                },
+            },
+        )
+    )
+    client.event(
+        dict(
+            method="item/started",
+            params={
+                "threadId": "native",
+                "item": {
+                    "id": "new-tool",
+                    "type": "commandExecution",
+                    "command": "new command",
+                },
+            },
+        )
+    )
+    live = client.live_entries()
+    assert [item[0] for item in live] == ["user", "tool"]
+    assert all("old command" not in item[1] for item in live)
+    assert "巡检合入也要保留" in live[0][1]
+
+
 async def test_codex_late_watcher_keeps_an_active_item_live():
     client = Codex(dict(native="native"))
     client.event(
@@ -810,6 +863,33 @@ async def test_opencode_active_send_steers_at_the_next_step_boundary():
             {"text": "纠正方向", "id": "msg_request-1", "delivery": "steer"},
         )
     ]
+
+
+async def test_opencode_read_keeps_native_content_order():
+    client = OpenCode(dict(native="ses_123"))
+
+    async def get(path):
+        if path.endswith("/message?limit=24&order=desc"):
+            return [
+                {
+                    "type": "assistant",
+                    "id": "assistant-1",
+                    "content": [
+                        {"type": "tool", "name": "git", "state": {"status": "running"}},
+                        {"type": "reasoning", "text": "先检查巡检合入"},
+                        {"type": "text", "text": "正在检查", "phase": "commentary"},
+                    ],
+                },
+                {"type": "user", "id": "msg-request-1", "text": "巡检合入也要保留"},
+            ]
+        return []
+
+    client.get = get
+    state, entries = await client.read("running")
+    assert state == "running"
+    assert [item[0] for item in entries] == ["user", "tool", "progress", "assistant"]
+    page = projects.progress(state, entries)
+    assert [item["role"] for item in page["live"]] == ["tool", "progress", "assistant"]
 
 
 async def test_codex_active_send_steers_and_only_returns_visible_text():

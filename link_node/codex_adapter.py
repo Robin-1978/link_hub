@@ -397,6 +397,12 @@ class Codex:
         }:
             item = params.get("item")
             if isinstance(item, dict):
+                # A steer can add a user item inside the current turn. Start
+                # a new live slice at that provider event so older temporary
+                # frames cannot be appended after the new user input.
+                if item.get("type") == "userMessage":
+                    self.live_items.clear()
+                    self.live_order.clear()
                 # A watcher can attach after turn/started. Codex then sends
                 # the currently active item without replaying that turn event.
                 # Treat the item as live so development.read includes it.

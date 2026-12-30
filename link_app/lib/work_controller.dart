@@ -132,27 +132,8 @@ class WorkController extends ChangeNotifier {
     }).toList();
   }
 
-  List<Json> orderedLiveEntries() {
-    final activity = liveEntries.where((entry) => entry['role'] != 'assistant');
-    final assistant = liveEntries.where(
-      (entry) => entry['role'] == 'assistant',
-    );
-    return [...activity, if (assistant.isNotEmpty) assistant.last];
-  }
-
   List<Json> displayTimeline() {
-    if (entries.isEmpty || liveEntries.isEmpty) {
-      return [...entries, ...orderedLiveEntries()];
-    }
-    final finalIndex = entries.lastIndexWhere(_isFinalAssistant);
-    if (finalIndex != entries.length - 1) {
-      return [...entries, ...orderedLiveEntries()];
-    }
-    return [
-      ...entries.sublist(0, finalIndex),
-      ...orderedLiveEntries(),
-      entries[finalIndex],
-    ];
+    return [...entries, ...liveEntries];
   }
 
   List<Json> waitingEntries() {
@@ -505,10 +486,6 @@ class WorkController extends ChangeNotifier {
       }),
     );
   }
-
-  bool _isFinalAssistant(Json entry) =>
-      entry['role'] == 'assistant' &&
-      (entry['phase'] == 'final' || entry['phase'] == 'final_answer');
 
   void _notify() {
     if (!_disposed) notifyListeners();

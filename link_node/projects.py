@@ -135,7 +135,12 @@ def _semantic_projection(parts, state, limit=24):
                 part = {key: value for key, value in part.items() if key != "live"}
             if current is not None:
                 groups.append(current)
-            current = {"user": part, "assistant": None, "final": None, "activity": []}
+            current = {
+                "user": part,
+                "assistant": None,
+                "final": None,
+                "stream": [],
+            }
             continue
         if part.get("live"):
             live.append(part)
@@ -147,8 +152,10 @@ def _semantic_projection(parts, state, limit=24):
             current["assistant"] = part
             if part.get("phase") in FINAL_PHASES:
                 current["final"] = part
+            else:
+                current["stream"].append(part)
         elif role in {"tool", "progress"}:
-            current["activity"].append(part)
+            current["stream"].append(part)
     if current is not None:
         groups.append(current)
 
@@ -178,25 +185,31 @@ def _semantic_projection(parts, state, limit=24):
     # assistant/activity row as a transient fallback. It will not be cached.
     if active and groups:
         group = groups[-1]
-        if group["assistant"] is not None and group["final"] is None:
-            live.append(group["assistant"])
-        if group["activity"]:
-            live.append(group["activity"][-1])
+        stream = group["stream"]
+        if stream:
+            # Keep only the latest in-progress assistant text, while retaining
+            # its native position relative to commands and reasoning.
+            latest = group["assistant"] if group["final"] is None else None
+            for part in stream:
+                if part.get("role") != "assistant" or part is latest:
+                    live.append(part)
 
     deduplicated = []
     for part in live:
         if not any(_same_part(part, previous) for previous in deduplicated):
             deduplicated.append(part)
-    # The native watcher reports frames in arrival order. A tool frame can
-    # arrive after the assistant's current text, but the work timeline keeps
-    # that assistant text as the visual end of the running turn. This lets
-    # newer thinking and tool frames roll above the current Agent output.
+    # A live watcher may have emitted several assistant deltas before the
+    # latest command frame. Keep only the newest assistant row without moving
+    # it across the provider's other frames.
     assistants = [part for part in deduplicated if part.get("role") == "assistant"]
-    activity = [part for part in deduplicated if part.get("role") != "assistant"]
-    # Keep one current assistant stream. Codex can leave several commentary
-    # items in its in-progress turn, while the phone needs the latest text.
-    ordered_live = activity + assistants[-1:]
-    return history, ordered_live[-24:]
+    if len(assistants) > 1:
+        latest = assistants[-1]
+        deduplicated = [
+            part for part in deduplicated if part.get("role") != "assistant" or part is latest
+        ]
+    # Preserve provider event order. The App renders this live slice after
+    # durable history without inventing a second chronology.
+    return history, deduplicated[-24:]
 
 
 def progress(state, entries):
