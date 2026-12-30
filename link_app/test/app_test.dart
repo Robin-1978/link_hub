@@ -894,7 +894,7 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('development refresh reads the project without chat sync', (
+  testWidgets('development hard refresh resyncs the Node and project', (
     tester,
   ) async {
     final project = <String, dynamic>{
@@ -927,7 +927,7 @@ void main() {
     await tester.tap(find.byTooltip('重新读取最新进度'));
     await tester.pumpAndSettle();
     expect(fake.methods, contains(Wire.developmentRead));
-    expect(fake.methods, isNot(contains(Wire.syncSnapshot)));
+    expect(fake.methods, contains(Wire.syncSnapshot));
     await tester.pumpWidget(const SizedBox());
   });
 

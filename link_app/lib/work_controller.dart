@@ -106,7 +106,7 @@ class WorkController extends ChangeNotifier {
       if (_reading || sending) {
         _refreshAgain = true;
       } else {
-        unawaited(refresh());
+        unawaited(refresh(hard: true));
       }
     }
 
@@ -187,27 +187,27 @@ class WorkController extends ChangeNotifier {
     return result;
   }
 
-  Future<void> refresh({bool force = false}) {
+  Future<void> refresh({bool force = false, bool hard = false}) {
     if (_disposed || (!foreground && !force)) return Future<void>.value();
     final current = _refreshFuture;
     if (current != null) {
-      if (force) _refreshAgain = true;
+      if (force || hard) _refreshAgain = true;
       return current;
     }
     late final Future<void> future;
-    future = _refreshImpl(force).whenComplete(() {
+    future = _refreshImpl(force, hard: hard).whenComplete(() {
       if (!identical(_refreshFuture, future)) return;
       _refreshFuture = null;
       if (_refreshAgain && !_disposed) {
         _refreshAgain = false;
-        unawaited(refresh(force: true));
+        unawaited(refresh(hard: true));
       }
     });
     _refreshFuture = future;
     return future;
   }
 
-  Future<void> _refreshImpl(bool force) async {
+  Future<void> _refreshImpl(bool force, {bool hard = false}) async {
     if (_disposed) return;
     _fallback?.cancel();
     _fallback = null;
@@ -217,13 +217,17 @@ class WorkController extends ChangeNotifier {
       _notify();
     }
     try {
-      if (!node.online || !known) await node.refresh();
+      if (force || !node.online || !known) await node.refresh();
       if (_disposed) return;
       if (!node.online || !known) {
         state = 'offline';
         return;
       }
-      final reply = await node.readProject(share, force: true);
+      final reply = await node.readProject(
+        share,
+        force: true,
+        hard: force || hard,
+      );
       if (_disposed || !known) return;
       final fetched = _cleanCodexHistory(
         TimelineMerge.deduplicateMessages(
@@ -307,7 +311,7 @@ class WorkController extends ChangeNotifier {
         final delay = state == 'running' || receipt != null
             ? const Duration(seconds: 15)
             : const Duration(seconds: 30);
-        _fallback = Timer(delay, () => unawaited(refresh()));
+        _fallback = Timer(delay, () => unawaited(refresh(hard: true)));
       }
     }
   }

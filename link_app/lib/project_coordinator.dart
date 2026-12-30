@@ -26,9 +26,13 @@ class ProjectCoordinator {
     _dirty.addAll(_snapshots.keys);
   }
 
-  Future<Json> read(String share, {bool force = true}) {
+  Future<Json> read(String share, {bool force = true, bool hard = false}) {
     final pending = _reads[share];
-    if (pending != null) return pending;
+    if (pending != null && !hard) return pending;
+    if (hard && pending != null) {
+      _epoch++;
+      _reads.remove(share);
+    }
     if (!force && !_dirty.contains(share)) {
       final cached = _snapshots[share];
       if (cached != null) return Future<Json>.value(cached);
@@ -38,6 +42,12 @@ class ProjectCoordinator {
       for (var attempt = 0; attempt < 2; attempt++) {
         final epoch = _epoch;
         final page = await _read(share);
+        // A clear leaves no replacement read, so the old request must retry
+        // against the new epoch. A hard read installs a replacement future,
+        // so this older result must not overwrite the fresh snapshot.
+        if (!identical(_reads[share], future) && _reads[share] != null) {
+          return page;
+        }
         if (epoch == _epoch || attempt == 1) {
           _snapshots[share] = page;
           _dirty.remove(share);

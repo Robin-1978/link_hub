@@ -59,4 +59,20 @@ void main() {
       expect(await coordinator.read('share-1', force: false), {'revision': 2});
     },
   );
+
+  test('hard read supersedes an older in-flight read', () async {
+    final oldGate = Completer<Map<String, dynamic>>();
+    var calls = 0;
+    final coordinator = ProjectCoordinator((_) {
+      calls++;
+      return calls == 1 ? oldGate.future : Future.value({'revision': 2});
+    });
+
+    final old = coordinator.read('share-1');
+    final fresh = coordinator.read('share-1', hard: true);
+    expect(await fresh, {'revision': 2});
+    oldGate.complete({'revision': 1});
+    expect(await old, {'revision': 2});
+    expect(await coordinator.read('share-1', force: false), {'revision': 2});
+  });
 }

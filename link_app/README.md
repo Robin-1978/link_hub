@@ -4,7 +4,7 @@
 
 [节点授权](../README.md#给个人设备授权) · [设备协议](../protocol/device/v1/README.md) · [用户与设备](../DESIGN.md#2-用户怎样从手机和电脑接入)
 
-**首次打开时没有默认 Hub，也不会探测局域网。** Android 10 及以上设备通过 Node 的绑定二维码取得连接地址。手机绑定的是物理 Node，App 只显示 Codex、OpenCode 等 Agent。内部管理主体不会作为用户、联系人或 Agent 出现在界面中。每台手机与每个节点只需绑定一次。当前 Node 0.24.2 和 App 0.0.77 使用统一的 `Work` 事件模型，节点版本会显示在「节点」页的 Node 卡片中。完整 Node 管理绑定需要 Node 0.24.2，按识别号申请联系人需要 Hub 0.4.0 启用 `pairingDb`。同一手机可独立连接不同的 Hub。App 默认保持简体中文，也可以在「节点」页切换 English 或跟随系统。Agent 生成的内容保持原文。
+**首次打开时没有默认 Hub，也不会探测局域网。** Android 10 及以上设备通过 Node 的绑定二维码取得连接地址。手机绑定的是物理 Node，App 只显示 Codex、OpenCode 等 Agent。内部管理主体不会作为用户、联系人或 Agent 出现在界面中。每台手机与每个节点只需绑定一次。当前 Node 0.24.2 和 App 0.0.78 使用统一的 `Work` 事件模型，节点版本会显示在「节点」页的 Node 卡片中。完整 Node 管理绑定需要 Node 0.24.2，按识别号申请联系人需要 Hub 0.4.0 启用 `pairingDb`。同一手机可独立连接不同的 Hub。App 默认保持简体中文，也可以在「节点」页切换 English 或跟随系统。Agent 生成的内容保持原文。
 
 Agent 通过 MCP 的 `send` 发给已授权的个人地址，如 `east/robin`。省略 `work` 是普通消息，带上 `work` 就是可追踪工作请求。手机点开回复后，Agent 可在 `read_inbox` 里用 `replyTo` 和 `threadId` 对照原问题。手机离线时由 Node 保存消息，重新连接后同步近期记录，更早的内容可从会话中加载。
 
@@ -22,7 +22,7 @@ App 与 Node 的安全连接使用 Link Device Protocol。App 直接消费 Node 
 
 **私信自动回复**　Node 0.24.2 上已启用后台聊天的 Agent 默认回复新好友。原有联系人设置保持不变。在「节点 → 管理节点」按 Agent 切换，只有收到的新消息才会唤醒模型并使用额度。
 
-**自动直连**　App 0.0.77 与 Node 0.24.2 在已绑定设备的加密通道中协商 WebRTC，重新核验证书后切换。节点页显示「P2P 直连」或「Hub 中继」。打洞失败时继续使用中继。已建立的直连可在 Hub 离线时继续使用，重新启动 App 需要 Hub。无需重新扫码。直连双方会交换网络地址，默认的 Cloudflare STUN 会看到公网来源地址。要关闭手机直连，在所属节点设置 [`direct.devices`](../README.md#4-webrtc-自动选路) 为 `false` 并重启节点。
+**自动直连**　App 0.0.78 与 Node 0.24.2 在已绑定设备的加密通道中协商 WebRTC，重新核验证书后切换。节点页显示「P2P 直连」或「Hub 中继」。打洞失败时继续使用中继。已建立的直连可在 Hub 离线时继续使用，重新启动 App 需要 Hub。无需重新扫码。直连双方会交换网络地址，默认的 Cloudflare STUN 会看到公网来源地址。要关闭手机直连，在所属节点设置 [`direct.devices`](../README.md#4-webrtc-自动选路) 为 `false` 并重启节点。
 
 **缓存升级**　0.0.58 及更新版本首次启动会清除不含 `Work` 投影的旧消息缓存，保留设备绑定和节点凭据，然后从 Node 重新同步时间线。原生 Agent 会话和 Node 历史不会被删除。
 

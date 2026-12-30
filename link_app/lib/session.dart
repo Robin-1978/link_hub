@@ -97,8 +97,11 @@ class NodeSession extends ChangeNotifier {
   void _invalidateProjects() => _projects.invalidateAll();
 
   /// Read one native project page through the session-level coordinator.
-  Future<Json> readProject(String share, {bool force = true}) =>
-      _projects.read(share, force: force);
+  Future<Json> readProject(
+    String share, {
+    bool force = true,
+    bool hard = false,
+  }) => _projects.read(share, force: force, hard: hard);
 
   Future<void> cacheDevelopment(String share, Json page) async {
     await cache?.mergeDevelopment(share, page);
