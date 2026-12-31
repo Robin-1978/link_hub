@@ -1,6 +1,6 @@
 # 用 Link MCP 连续协作
 
-适用于 Link MCP 0.11.1 和 Node 0.30.1。IDE 初始化只加载[短说明](../link_mcp/agent_contract.py)。完整工具参数以 [MCP 服务声明](../link_mcp/__main__.py)为准。
+适用于 Link MCP 0.11.1 和 Node 0.30.2。IDE 初始化只加载[短说明](../link_mcp/agent_contract.py)。完整工具参数以 [MCP 服务声明](../link_mcp/__main__.py)为准。
 
 ## 问一句，再接着做
 

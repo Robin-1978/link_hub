@@ -121,7 +121,7 @@ class Management:
             x509.load_pem_x509_certificate((node.home / f"{node.cfg.nodeId}.crt").read_bytes())
         )
 
-    def identity(self, name):
+    def identity(self, name, *, states=None):
         cfg = self.node.cfg
         agent = cfg.agents[name]
         info = self.node.operate(name, "list_peers", {})
@@ -144,7 +144,7 @@ class Management:
             runner=agent.runner.kind if agent.runner else None,
             automatic=bool(agent.runner and agent.runner.onRequest),
             executionMode=agent.runner.executionMode if agent.runner else None,
-            state=self.node.node_status(name)["agents"][name]["state"],
+            state=(states or self.node.node_status(name)["agents"])[name]["state"],
         )
         return info
 
@@ -177,7 +177,8 @@ class Management:
     def owner_snapshot(self, name=None, peer=None, thread_id=None):
         node = self.node
         cfg = node.cfg
-        identities = [self.identity(user) for user in cfg.agents]
+        states = node.node_status()["agents"]
+        identities = [self.identity(user, states=states) for user in cfg.agents]
         response = {
             "nodeId": cfg.nodeId,
             "version": NODE_VERSION,

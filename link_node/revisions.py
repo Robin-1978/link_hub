@@ -2,8 +2,8 @@
 
 Message history has its durable per-identity cursor in ``device_changes``.
 Management, device bindings, membership and provider prompts have process
-revision counters.  Callers use these helpers instead of inventing another
-``db.total_changes`` based clock.
+revision counters. SQLite writes can invalidate an idle check but never
+advance a public cursor by themselves.
 """
 
 from __future__ import annotations
@@ -11,32 +11,14 @@ from __future__ import annotations
 import json
 
 
-def identity_revision(node, address):
-    """Return the revision tuple for one identity's device event stream."""
-
+def admin_revision(node, states):
+    """Changes requiring a full phone sync, excluding ordinary message updates."""
     return (
-        node.store.device_revision(address),
-        node.requests.revision,
-        node.node_status(address.split("/", 1)[1])["agents"][address.split("/", 1)[1]][
-            "state"
-        ],
-    )
-
-
-def admin_revision(node, identity_revisions):
-    """Return the admin sync tuple without a noisy SQLite write counter."""
-
-    states = tuple(
-        (name, node.node_status(name)["agents"][name]["state"])
-        for name in node.cfg.agents
-    )
-    return (
-        tuple(sorted(identity_revisions.items())),
         node.devices.revision,
         node.management.revision,
         node.membership.online,
         node.membership.number,
-        states,
+        tuple((name, state["state"]) for name, state in states.items()),
     )
 
 

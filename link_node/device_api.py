@@ -11,7 +11,7 @@ from .attachment_store import AttachmentCapacityError
 from .catalog import Catalog
 from .config import DEFAULT_STUN
 from .model import Model
-from .revisions import admin_revision, identity_revision
+from .revisions import admin_revision, console_revision
 from .version import NODE_VERSION
 
 
@@ -31,20 +31,23 @@ class Session:
         self.binding = binding
         self.name = binding["owner"]
         # SQLite Row membership tests values, so check its column names.
-        self.admin = "admin" in tuple(binding.keys()) and bool(binding["admin"])
+        keys = tuple(binding.keys())
+        self.admin = "admin" in keys and bool(binding["admin"])
         self.address = f"{node.cfg.nodeId}/{self.name}"
         self.subscribed = False
         self.previous = None
-        self.notified = {}
+        self.last_check = None
         self.catalog = None
+        if self.admin and binding["writable"] and "id" in keys:
+            development.ensure_admin_sources(node, binding["id"])
 
-    def identity(self, name):
-        view = self.node.management.identity(name)
+    def identity(self, name, states=None, source=None):
+        view = self.node.management.identity(name, states=states)
         cfg = self.node.cfg
         if self.admin and (kind := development.provider(cfg.agents[name])):
             view["provider"] = kind
         store = self.node.store
-        source = store.db.execute("SELECT id FROM sync_source").fetchone()[0]
+        source = source or store.db.execute("SELECT id FROM sync_source").fetchone()[0]
         # Discard stale device cursors after database replacement or ACL changes.
         scope = [
             source,
@@ -63,20 +66,22 @@ class Session:
             if old is not None:
                 if "workSummary" in old:
                     view["workSummary"] = old["workSummary"]
-            elif items := store.work_items(view["self"]):
-                focus = items[0]
-                focus.pop("title")
-                view["workSummary"] = {"item": focus, "total": len(items)}
+            else:
+                items, total = store.work_items(view["self"])
+                if items:
+                    items[0].pop("title")
+                    view["workSummary"] = {"item": items[0], "total": total}
         return view
 
     def version(self):
         if self.admin:
-            if self.binding["writable"]:
-                development.ensure_admin_sources(self.node, self.binding["id"])
             management = self.node.management
-            view = self.identity(self.name)
+            states = self.node.node_status()["agents"]
+            source = self.node.store.db.execute("SELECT id FROM sync_source").fetchone()[0]
+            identities = [self.identity(name, states, source) for name in states]
+            view = next(i for i in identities if i["name"] == self.name).copy()
             view["admin"] = {
-                "identities": [self.identity(name) for name in self.node.cfg.agents],
+                "identities": identities,
                 "membership": self.node.membership.state,
                 "pairing": {k: v for k, v in management.pairing.state.items() if k != "code"},
                 "devices": self.node.devices.state()["bindings"],
@@ -93,17 +98,26 @@ class Session:
                 )
                 if granted:
                     view["admin"]["development"] = granted
-            identity_revisions = self._identity_revisions(view)
-            return (
-                (
-                    admin_revision(self.node, identity_revisions),
-                    self.node.requests.revision,
-                ),
-            ), view
-        return (
-            identity_revision(self.node, self.address),
-            self.identity(self.name),
+            return (admin_revision(self.node, states), self.node.requests.revision), view
+        return (None, self.node.requests.revision), self.identity(self.name)
+
+    def changed(self):
+        """Skip idle rebuilds. Only a changed public view produces a wire hint."""
+        node = self.node
+        check = (
+            node.store.db.total_changes,
+            console_revision(node),
+            frozenset(node.online),
+            tuple(node.workers),
         )
+        if check == self.last_check:
+            return None
+        self.last_check = check
+        version = self.version()
+        if version == self.previous:
+            return None
+        previous, self.previous = self.previous, version
+        return self._change_params(version, previous)
 
     def _identity_revisions(self, view):
         if not self.admin:
@@ -119,9 +133,10 @@ class Session:
         """Build a metadata-only hint for the device incremental synchronizer."""
         view = current[1]
         revisions = self._identity_revisions(view)
+        old = self._identity_revisions(previous[1]) if previous else {}
         changes = {}
         for owner, revision in revisions.items():
-            before = self.notified.get(owner, 0)
+            before = old.get(owner, 0)
             if revision == before:
                 continue
             changes[owner] = {
@@ -131,30 +146,9 @@ class Session:
                     before if revision >= before else 0,
                 ),
             }
-        self.notified = revisions
-        # The database write counter is useful for the legacy version tuple,
-        # but it changes for ordinary messages too. Only device, management,
-        # or Hub membership revisions require a complete admin snapshot.
-        admin_changed = False
-        if self.admin:
-            # ``version`` is ``((admin_meta, request_revision), view)``.
-            # Compare the admin metadata inside the nested tuple. Slicing the
-            # outer tuple compares only ``request_revision`` and misses device,
-            # management, membership and Agent state changes.
-            prior_meta = (
-                previous[0][0][1:]
-                if previous and isinstance(previous[0], tuple) and isinstance(previous[0][0], tuple)
-                else None
-            )
-            current_meta = (
-                current[0][0][1:]
-                if isinstance(current[0], tuple) and isinstance(current[0][0], tuple)
-                else None
-            )
-            admin_changed = prior_meta is None or current_meta != prior_meta
         return {
             "changes": changes,
-            "admin": admin_changed,
+            "admin": self.admin and (not previous or current[0][0] != previous[0][0]),
         }
 
     def actor(self, name):
@@ -227,7 +221,6 @@ class Session:
             if method == rpc.EVENTS_SUBSCRIBE:
                 self.subscribed = True
                 self.previous = version
-                self.notified = self._identity_revisions(version[1])
             snapshot = version[1] | {
                 "writable": bool(self.binding["writable"]),
                 "threads": True,
@@ -254,9 +247,10 @@ class Session:
             agent = self.actor(query.agent)
             if self.node.cfg.agents[agent].human:
                 raise PermissionError()
-            items = self.node.store.work_items(f"{self.node.cfg.nodeId}/{agent}")
-            end = query.offset + query.limit
-            return {"items": items[query.offset:end], "more": end < len(items)}
+            items, total = self.node.store.work_items(
+                f"{self.node.cfg.nodeId}/{agent}", query.limit, query.offset
+            )
+            return {"items": items, "more": query.offset + len(items) < total}
         if method == rpc.THREAD_LIST:
             query = rpc.ThreadList.model_validate(args)
             return management.threads(
@@ -341,16 +335,8 @@ class Session:
                         routes.replies[asyncio.create_task(self.reply(packet))] = channel
                 else:
                     await routes.send(channel, await self.reply(packet))
-            if self.subscribed:
-                version = self.version()
-                if version != self.previous:
-                    previous = self.previous
-                    self.previous = version
-                    await routes.send(
-                        routes.active,
-                        {
-                            "jsonrpc": rpc.RPC_VERSION,
-                            "method": rpc.SYNC_CHANGED,
-                            "params": self._change_params(version, previous),
-                        },
-                    )
+            if self.subscribed and (hint := self.changed()):
+                await routes.send(
+                    routes.active,
+                    {"jsonrpc": rpc.RPC_VERSION, "method": rpc.SYNC_CHANGED, "params": hint},
+                )

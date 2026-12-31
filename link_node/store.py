@@ -23,9 +23,6 @@ CHAT_KINDS = {"message", "question", "proposal", "evidence"}
 
 # The request, peer, thread and case must all match. Progress must never hide a result.
 DIRECT_REQUESTS = """
-    e.id,e.state,e.peer,e.thread,json_extract(e.body,'$.caseId') AS case_id,
-    json_extract(e.body,'$.responsePolicy') AS policy,json_extract(e.body,'$.kind') AS kind,
-    r.id AS reply_id,json_extract(r.body,'$.kind') AS reply_kind
     FROM events e LEFT JOIN events r ON e.state!='received' AND r.seq=(
         SELECT a.seq FROM events a WHERE a.owner=e.owner AND a.peer=e.peer AND a.thread=e.thread
         AND a.state='received' AND json_extract(a.body,'$.room') IS NULL
@@ -37,17 +34,31 @@ DIRECT_REQUESTS = """
         ORDER BY json_extract(a.body,'$.kind') IN ('result','canceled') DESC, a.seq DESC LIMIT 1)
 """
 
-WORK_PRIORITY = {
-    "input_required": 0,
-    "waiting_input": 0,
-    "waiting_approval": 0,
-    "blocked": 0,
-    "unknown": 0,
-    "running": 1,
-    "ready": 2,
-    "queued": 2,
-    "delivered": 2,
-}
+# This expression serves both wait_reply and the paginated phone work list.
+REPLY_STATE = """
+    CASE
+      WHEN json_extract(e.body,'$.responsePolicy')='none'
+          THEN CASE e.state WHEN 'delivered' THEN 'notified' ELSE e.state END
+      WHEN r.id IS NULL THEN e.state
+      ELSE CASE json_extract(r.body,'$.kind')
+        WHEN 'started' THEN 'running'
+        WHEN 'message' THEN 'replied'
+        WHEN 'result' THEN 'completed'
+        WHEN 'blocked' THEN CASE json_extract(e.body,'$.kind')
+            WHEN 'request_task' THEN 'blocked' ELSE 'failed' END
+        WHEN 'question' THEN CASE WHEN EXISTS (
+            SELECT 1 FROM events m WHERE m.owner=e.owner AND m.peer=e.peer AND m.thread=e.thread
+              AND m.state IN ('queued','delivered') AND json_extract(m.body,'$.kind')='message'
+              AND json_extract(m.body,'$.caseId') IS json_extract(e.body,'$.caseId')
+              AND json_extract(m.body,'$.replyTo')=r.id
+        ) THEN 'running' ELSE 'input_required' END
+        ELSE json_extract(r.body,'$.kind')
+      END
+    END
+"""
+
+# Local pickup and manual recovery are distinct actions in the work picker.
+PICKER_STATES = json.dumps(WORK_STATE_MAP | {"ready": "ready", "blocked": "blocked"})
 
 
 class Store:
@@ -648,85 +659,73 @@ class Store:
             "more": page["more"],
         }
 
-    def _reply_state(self, row, owner):
-        """One answer predicate for the MCP handle, phone list and phone summary."""
-        if row["policy"] == "none":
-            return "notified" if row["state"] == "delivered" else row["state"]
-        kind = row["reply_kind"]
-        if not kind:
-            return row["state"]
-        if kind == "question":
-            answered = self.db.execute(
-                """SELECT 1 FROM events WHERE owner=? AND peer=? AND thread=?
-                   AND state IN ('queued','delivered') AND json_extract(body,'$.kind')='message'
-                   AND json_extract(body,'$.caseId') IS ? AND json_extract(body,'$.replyTo')=?""",
-                (owner, row["peer"], row["thread"], row["case_id"], row["reply_id"]),
-            ).fetchone()
-            return "running" if answered else "input_required"
-        return {
-            "started": "running",
-            "message": "replied",
-            "result": "completed",
-            "blocked": "blocked" if row["kind"] == "request_task" else "failed",
-        }.get(kind, kind)
-
-    def work_items(self, owner):
-        """All visible direct requests, in the same order for the card and picker."""
+    def work_items(self, owner, limit=1, offset=0):
+        """Rank visible work in SQLite and load text only for the requested page."""
         contacts = self.cfg.agents[owner.split("/")[1]].contacts
         rows = self.db.execute(
-            """SELECT t.status, coalesce(rd.changed,d.changed) AS updated,
-                      substr(json_extract(e.body,'$.text'),1,80) AS title, """
-            + DIRECT_REQUESTS
-            + """
-               JOIN device_changes d ON d.event_seq=e.seq
-               LEFT JOIN device_changes rd ON rd.event_seq=r.seq
-               LEFT JOIN tasks t ON t.owner=e.owner AND t.id=e.id AND t.request=e.body
-               WHERE e.owner=? AND json_extract(e.body,'$.kind')='request_task'
-               ORDER BY coalesce(rd.revision,d.revision) DESC""",
-            (owner,),
-        )
-        items = []
-        for row in rows:
-            if row["peer"] not in contacts:
-                continue
-            incoming = row["state"] == "received"
-            if incoming:
-                status = row["status"]
-                state = (
-                    status
-                    if status in {"ready", "blocked"}
-                    else WORK_STATE_MAP.get(status, "unknown")
-                )
-            else:
-                state = self._reply_state(row, owner)
-            items.append(
-                {
-                    "eventId": row["id"],
-                    "caseId": row["case_id"],
-                    "peer": row["peer"],
-                    "state": state,
-                    "incoming": incoming,
-                    "updatedAt": row["updated"],
-                    "title": " ".join(row["title"].split()),
-                }
-            )
-        # Stable sort retains local event order within a priority.
-        items.sort(key=lambda item: WORK_PRIORITY.get(item["state"], 3))
-        return items
+            f"""WITH visible AS (
+                   SELECT e.seq, coalesce(rd.revision,d.revision) AS revision,
+                          coalesce(rd.changed,d.changed) AS updated,
+                          CASE WHEN e.state='received'
+                               THEN coalesce(json_extract(:states, '$.' || t.status),'unknown')
+                               ELSE {REPLY_STATE} END AS state
+                   {DIRECT_REQUESTS}
+                   JOIN device_changes d ON d.event_seq=e.seq
+                   LEFT JOIN device_changes rd ON rd.event_seq=r.seq
+                   LEFT JOIN tasks t ON t.owner=e.owner AND t.id=e.id AND t.request=e.body
+                   WHERE e.owner=:owner AND json_extract(e.body,'$.kind')='request_task'
+                     AND e.peer IN (SELECT value FROM json_each(:contacts))
+               ), page AS (
+                   SELECT *, count(*) OVER () AS total,
+                       CASE
+                       WHEN state IN ('input_required','waiting_input','waiting_approval',
+                                      'blocked','unknown') THEN 0
+                       WHEN state='running' THEN 1
+                       WHEN state IN ('ready','queued','delivered') THEN 2
+                       ELSE 3 END AS priority
+                   FROM visible ORDER BY priority, revision DESC
+                   LIMIT :limit OFFSET :offset
+               )
+               SELECT e.id,e.peer,e.state='received' AS incoming,p.state,p.updated,p.total,
+                      json_extract(e.body,'$.caseId') AS case_id,
+                      substr(json_extract(e.body,'$.text'),1,80) AS title
+               FROM page p JOIN events e ON e.seq=p.seq
+               ORDER BY p.priority, p.revision DESC""",
+            {
+                "owner": owner,
+                "states": PICKER_STATES,
+                "contacts": json.dumps(list(contacts)),
+                "limit": limit,
+                "offset": offset,
+            },
+        ).fetchall()
+        items = [
+            {
+                "eventId": row["id"],
+                "caseId": row["case_id"],
+                "peer": row["peer"],
+                "state": row["state"],
+                "incoming": bool(row["incoming"]),
+                "updatedAt": row["updated"],
+                "title": " ".join(row["title"].split()),
+            }
+            for row in rows
+        ]
+        return items, rows[0]["total"] if rows else 0
 
     def reply_status(self, owner, eventId):
         """A snapshot of one outgoing direct request. No read/consume side effects."""
         row = self.db.execute(
-            "SELECT r.body AS reply, "
-            + DIRECT_REQUESTS
-            + """
+            f"""SELECT e.id,e.peer,e.thread,e.state,json_extract(e.body,'$.caseId') AS case_id,
+                       r.id AS reply_id,r.body AS reply,{REPLY_STATE} AS response_state
+               {DIRECT_REQUESTS}
                WHERE e.owner=? AND e.id=? AND e.state!='received'
                  AND json_extract(e.body,'$.room') IS NULL""",
             (owner, eventId),
         ).fetchone()
         if not row or row["peer"] not in self.cfg.agents[owner.split("/")[1]].contacts:
             raise ValueError("unknown direct send for this identity")
-        state = self._reply_state(row, owner)
+        state = row["response_state"]
         result = {
             "eventId": eventId,
             "threadId": row["thread"],

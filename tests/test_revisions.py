@@ -21,16 +21,12 @@ class _Node:
     paths: ClassVar[dict] = {"west": "direct"}
     cfg = SimpleNamespace(agents={"one": object(), "two": object()})
 
-    @staticmethod
-    def node_status(name):
-        return {"agents": {name: {"state": "ready"}}}
 
-
-def test_admin_revision_uses_identity_and_runtime_sources():
+def test_admin_revision_uses_existing_agent_snapshot():
     node = _Node()
-    value = admin_revision(node, {"lab/one": 7, "lab/two": 3})
-    assert value[0] == (("lab/one", 7), ("lab/two", 3))
-    assert value[1:] == (2, 4, True, 2, (("one", "ready"), ("two", "ready")))
+    states = {"one": {"state": "ready"}, "two": {"state": "ready"}}
+    value = admin_revision(node, states)
+    assert value == (2, 4, True, 2, (("one", "ready"), ("two", "ready")))
 
 
 def test_console_revision_is_stable_and_excludes_sqlite_write_noise():

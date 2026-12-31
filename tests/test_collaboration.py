@@ -300,3 +300,45 @@ async def test_worker_crash_is_local_and_does_not_replay_or_interrupt_manual_wor
         maintenance.cancel()
         other.cancel()
         await asyncio.gather(maintenance, other, return_exceptions=True)
+
+
+def test_idle_device_skips_sql_and_keeps_live_and_durable_changes(local):
+    phone = Session(local, {"id": "phone", "owner": "owner", "admin": True, "writable": True})
+    phone.previous = phone.version()
+    assert phone.changed() is None
+    traced = []
+    local.store.db.set_trace_callback(traced.append)
+    try:
+        assert phone.changed() is None
+        assert not traced
+        phone.version()  # Explicit snapshots bypass the idle check.
+        assert traced and all(sql.lstrip().startswith("SELECT") for sql in traced)
+    finally:
+        local.store.db.set_trace_callback(None)
+    local.requests.revision += 1
+    assert phone.changed() == {"admin": False, "changes": {}}
+    send(local, "codex", "opencode")
+    hint = phone.changed()
+    assert hint["changes"]["dev/codex"]["peers"] == ["dev/opencode"]
+    assert phone.changed() is None
+    local.store.audit("dev/codex", "test")
+    assert phone.changed() is None
+    local.devices.revision += 1
+    assert phone.changed()["admin"] is True
+
+
+def test_work_pages_preserve_priority_scope_and_stable_order(local):
+    ids = [send(local, "codex", "opencode") for _ in range(12)]
+    for key in ids[:4]:
+        claimed = local.store.claim("dev/opencode", key, 1)
+        local.store.finish("dev/opencode", key, claimed["claim"], "done")
+    urgent = send(local)
+    rows = []
+    for start in range(0, 13, 3):
+        page, total = local.store.work_items("dev/codex", 3, start)
+        assert total == 13 and len(page) <= 3
+        rows.extend(item["eventId"] for item in page)
+    assert rows == [urgent, *reversed(ids[4:]), *reversed(ids[:4])]
+    del local.cfg.agents["codex"].contacts["dev/bot"]
+    page, total = local.store.work_items("dev/codex")
+    assert total == 12 and page[0]["eventId"] == ids[-1]
