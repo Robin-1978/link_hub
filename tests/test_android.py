@@ -11,12 +11,12 @@ from pathlib import Path
 from xml.etree import ElementTree
 
 import pytest
+import test_devices as devices
 from websockets.asyncio.server import serve
 
-import test_devices as devices
 from examples.demo import call, client
 from link_hub.__main__ import Relay
-from link_node.config import Hub, initialize
+from link_node.config import Config, Direct, Hub, initialize
 
 SERIAL = os.getenv("LINK_ANDROID_SERIAL")
 CAMERA = os.getenv("LINK_ANDROID_CAMERA_IMAGE")
@@ -39,7 +39,12 @@ async def adb(*args, stdin=None):
 async def visible(label="", *, pin=None, field=False, button=False):
     # Do not persist UI dumps or output the enrollment text, even on failure.
     for _ in range(6):
-        xml = await adb("shell", "-tt", "uiautomator dump /dev/tty")
+        try:
+            xml = await adb("shell", "-tt", "uiautomator dump /dev/tty")
+        except subprocess.CalledProcessError:
+            # Android can tear down the accessibility root during activity transitions.
+            await asyncio.sleep(0.3)
+            continue
         if "<hierarchy" not in xml or "</hierarchy>" not in xml:
             continue
         tree = ElementTree.fromstring(xml[xml.index("<hierarchy") : xml.index("</hierarchy>") + 12])
@@ -131,6 +136,11 @@ async def test_agent_to_android_and_back(tmp_path, monkeypatch):
         port = server.sockets[0].getsockname()[1]
         hub = Hub(url=f"ws://127.0.0.1:{port}/link", token=token)
         initialize(tmp_path / "east", "east", ["bot"], human="owner", hub=hub)
+        # Loopback enables host ICE. Set the intended path before starting this test Node.
+        config = tmp_path / "east" / "node.json"
+        cfg = Config.model_validate_json(config.read_bytes())
+        cfg.direct = Direct(devices=p2p)
+        config.write_text(cfg.model_dump_json())
         if chat:
             devices.enable_chat_runner(tmp_path / "east")
         await adb("reverse", "--no-rebind", f"tcp:{port}", f"tcp:{port}")
@@ -145,7 +155,7 @@ async def test_agent_to_android_and_back(tmp_path, monkeypatch):
                 try:
                     await tap("扫描二维码")
                     await visible(pin=json.loads(invite["invitation"])["fingerprint"])
-                    await visible("节点管理员")
+                    await visible("完整 Node 管理")
                 finally:
                     camera_image([[False]])
                 await tap("指纹一致，申请绑定")
@@ -153,7 +163,7 @@ async def test_agent_to_android_and_back(tmp_path, monkeypatch):
                 await visible(pin=node.devices.pending["fingerprint"])
                 await devices.post(owner, "device-decision", id=invite["id"], action="approve")
                 await devices.wait(lambda: node.devices.online, 20)
-                await visible("聊天")
+                await visible("Link 收件箱")
                 if p2p:
                     await devices.wait(lambda: node.devices.direct, 25)
                     await connections[-1].close()
@@ -179,6 +189,7 @@ async def test_agent_to_android_and_back(tmp_path, monkeypatch):
                     question = await call(
                         agent, "send", to="east/owner", text="Check logs?"
                     )
+                    await tap("Link 收件箱")
                     await tap("Check logs?")
                     await type_text("read-only")
                     await tap("发送", button=True)
@@ -187,6 +198,9 @@ async def test_agent_to_android_and_back(tmp_path, monkeypatch):
                     assert reply["text"] == "read-only" and reply["sender"] == "east/owner"
                     assert reply["replyTo"] == question["eventId"]
                     assert reply["threadId"] == question["threadId"]
+                    answer = await call(agent, "wait_reply", eventId=question["eventId"], timeout=0)
+                    assert answer["state"] == "replied"
+                    assert answer["reply"]["eventId"] == reply["eventId"]
                     await tap("切换会话")
                     await tap("新建会话")
                     await type_text("Second")
@@ -201,23 +215,24 @@ async def test_agent_to_android_and_back(tmp_path, monkeypatch):
                     await visible("read-only")
                     assert "mInputShown=true" not in await adb("shell", "dumpsys", "input_method")
                     if chat:
-                        await adb("shell", "input", "keyevent", "BACK")
-                        await tap("会话", button=True)
                         await tap("新会话", button=True)
-                        await tap("east/bot")
                         await type_text("Third")
                         await tap("发送", button=True)
 
                         def turns():
-                            return node.store.recent("east/owner", "east/bot")
+                            # Progress events such as "started" are not conversation turns.
+                            return [
+                                event
+                                for event in node.store.recent("east/owner", "east/bot")
+                                if event["kind"] == "message"
+                            ]
 
                         await devices.wait(lambda: len(turns()) == 6, 10)
                         fresh, result = turns()[-2:]
                         assert fresh["threadId"] not in (first["threadId"], second["threadId"])
                         assert result["replyTo"] == fresh["eventId"] and result["text"] == "1"
                         await visible("Third")
-                        await adb("shell", "input", "keyevent", "BACK")
-                        await tap("3 个会话")
+                        await tap("切换会话")
                         await tap("Second")
                         await type_text("Continue")
                         await tap("发送", button=True)
@@ -227,6 +242,8 @@ async def test_agent_to_android_and_back(tmp_path, monkeypatch):
                         assert not node.store.db.execute("SELECT 1 FROM tasks").fetchone()
                     if p2p:
                         assert node.devices.direct and not relay.devices
+                    else:
+                        assert not node.devices.direct and relay.devices
                     await adb("shell", "am", "force-stop", PACKAGE)
                     await devices.wait(lambda: not node.devices.online, 50 if p2p else 10)
                     await call(
@@ -239,12 +256,15 @@ async def test_agent_to_android_and_back(tmp_path, monkeypatch):
                 if upgrade := os.getenv("LINK_ANDROID_UPGRADE_APK"):
                     await adb("install", "-r", upgrade)
                 await launch()
+                await tap("Link 收件箱")
                 await visible("While stopped")
+                await adb("shell", "input", "keyevent", "BACK")
                 (binding,) = node.devices.online
                 await devices.post(owner, "device-revoke", id=binding)
                 await devices.wait(lambda: not node.devices.online, 10)
                 await tap("节点\n")
                 await visible("离线")
+                await tap("节点详情与证书")
                 await tap("移除本机绑定")
                 await tap("移除绑定")
                 await visible("绑定第一个节点")

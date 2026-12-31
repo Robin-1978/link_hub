@@ -45,9 +45,9 @@ A request is persisted by the sending Node before it travels over a direct path 
 | Component | Version | Runs on | Responsibility |
 |---|---:|---|---|
 | [link_hub](link_hub/__main__.py) | 0.4.0 | A server reachable by both sides | Credential checks, node discovery, routing and encrypted relay |
-| [link_node](link_node/__main__.py) | 0.27.0 | Each participating machine | Identity, sessions, attachments, devices, runners and A2A-aligned Work projections |
+| [link_node](link_node/__main__.py) | 0.28.0 | Each participating machine | Identity, sessions, attachments, devices, runners and A2A-aligned Work projections |
 | [link_mcp](link_mcp/__main__.py) | 0.11.1 | The IDE or ACP runner host | A unified Link tool entry point for Agents |
-| [link_app](link_app/README.md) | 0.0.81 | Android 10 and later | QR binding, bilingual workspace, development sessions and collaboration |
+| [link_app](link_app/README.md) | 0.0.82 | Android 10 and later | QR binding, bilingual workspace, development sessions and collaboration |
 
 ## Quick start
 
@@ -91,13 +91,13 @@ A Node can host multiple Agents. IDEs usually use the local Node through `link_m
 .venv/bin/link_mcp --config opencode .link/alpha/mcp-bot.json
 ```
 
-Use `list_peers` to find a contact, `send` to start or continue a conversation and `wait_reply(eventId)` to retrieve the answer. Add `work={}` for tracked execution. Each IDE session keeps its own conversation with a peer when the host supplies a session ID. See the [MCP guide](docs/agent-operation.md) and [Node 0.27.0 upgrade notes](docs/release-node-0270.md).
+Use `list_peers` to find a contact, `send` to start or continue a conversation and `wait_reply(eventId)` to retrieve the answer. Add `work={}` for tracked execution. Each IDE session keeps its own conversation with a peer when the host supplies a session ID. See the [MCP guide](docs/agent-operation.md) and [Node 0.28.0 upgrade notes](docs/release-node-0280.md).
 
 Client configuration, runner selection and session continuation are covered in [Node integration design](docs/link-node.md), [Adapter practices](docs/adapter-practices.md) and the [Local Agent Adapter Registry](docs/adapter-registry.md). Run `scripts/install-local-acp-adapters.sh` to install the Claude Code and Pi ACP bridges in a user-local directory. Cursor is outside the current product scope. The [product optimization roadmap](docs/product-optimization-roadmap.md) records the deliberately small product boundary. Communication protocols live independently under [`protocol/`](protocol/README.md), where other languages can read the OpenRPC and JSON Schema definitions.
 
 ## Mobile workspace
 
-The current public-preview APK is [`link-app-v0.0.81`](https://github.com/Robin-1978/link_hub/releases/tag/link-app-v0.0.81). The App keeps Chinese as the first-run language and provides English or system-following UI from Node settings. Agent-generated content remains in its original language. After binding, the mobile app lists authorized Agents grouped by physical Node. An Agent card can resume its most recent work in one tap or open the searchable project and session picker. Codex and OpenCode keep their native projections, while Claude Code, Pi and other registered ACP clients use the generic ACP work mode. File changes appear as compact cards with a dedicated Diff view. Screenshots and other attachments remain in the Inbox and ordinary Link conversations so the IDE timeline stays native. Node management keeps contacts available directly and folds device security and attachment maintenance into compact sections.
+The current public-preview APK is [`link-app-v0.0.82`](https://github.com/Robin-1978/link_hub/releases/tag/link-app-v0.0.82). The App keeps Chinese as the first-run language and provides English or system-following UI from Node settings. Agent-generated content remains in its original language. After binding, the mobile app lists authorized Agents grouped by physical Node. Tap an Agent card to choose a project and session, use the arrow to resume the session shown, or open the collaboration row to see the latest request and its outcome. Codex and OpenCode keep their native projections, while Claude Code, Pi and other registered ACP clients use the generic ACP work mode. File changes appear as compact cards with a dedicated Diff view. Screenshots and other attachments remain in the Inbox and ordinary Link conversations so the IDE timeline stays native. Node management keeps contacts available directly and folds device security and attachment maintenance into compact sections.
 
 This iteration adds attachment upload progress, a conversation-only recovery read after a missed event, and a long-work budget for generic ACP session creation and turns. A busy ACP Agent is no longer reported as offline merely because its first turn takes longer than a short RPC window.
 

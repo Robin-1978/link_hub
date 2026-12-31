@@ -305,14 +305,19 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             children: [
               const BrandMark(size: 30),
               const SizedBox(width: 10),
-              Text(
-                empty
-                    ? 'Link App'
-                    : tr(
-                        context,
-                        tab == 0 ? '工作台' : '节点',
-                        tab == 0 ? 'Workbench' : 'Nodes',
-                      ),
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    empty
+                        ? 'Link App'
+                        : tr(
+                            context,
+                            tab == 0 ? '工作台' : '节点',
+                            tab == 0 ? 'Workbench' : 'Nodes',
+                          ),
+                  ),
+                ),
               ),
             ],
           ),
@@ -369,7 +374,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                           ),
                         ),
                       ] else if (tab == 0)
-                        ..._desk(groups, inbox)
+                        ..._desk(groups, inbox!)
                       else ...[
                         for (final group in groups)
                           _NodeCard(group, (s) => forget(s)),
@@ -469,32 +474,20 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     },
   );
 
-  List<Widget> _desk(List<NodeGroup> groups, [Inbox? current]) {
-    final scheme = Theme.of(context).colorScheme;
-    final sessions = workspace.sessions;
-    final inbox = current ?? Inbox(sessions);
-    final orderedGroups = _orderedGroups(groups, inbox);
-    final groupCards = <(NodeGroup, List<Widget>)>[];
-    for (final group in orderedGroups) {
-      final cards = agentCardsForGroup(group);
-      if (cards.isNotEmpty) groupCards.add((group, cards));
-    }
-    // `agentCardsForGroup` may also return an informational ACP hint. Count
-    // identities from the Node groups so that the summary never calls that
-    // hint an Agent.
-    final agentCount = groups.fold<int>(
-      0,
-      (total, group) => total + group.agentCount,
+  List<Widget> _desk(List<NodeGroup> groups, Inbox inbox) {
+    final groupCards = [
+      for (final group in _orderedGroups(groups, inbox))
+        if (group.agentCount > 0) (group, agentCardsForGroup(group)),
+    ];
+    final online = groups.where((g) => g.online).length;
+    final total = groups.length;
+    final agents = groups.fold<int>(0, (sum, g) => sum + g.agentCount);
+    final overview = tr(
+      context,
+      '$online/$total 节点在线 · $agents Agent',
+      '$online/$total online · $agents Agents',
     );
-    final needsAction = inbox.pending > 0 || inbox.newCount > 0;
     return [
-      _DeskSummary(
-        nodes: groups.length,
-        online: groups.where((g) => g.online).length,
-        agents: agentCount,
-        attention: inbox.pending,
-      ),
-      if (needsAction) const Section('需要处理', english: 'Needs attention'),
       for (final (s, route) in inbox.collaborations)
         CollaborationCard(s, route),
       for (final (s, share) in inbox.requests) _ProjectRequestCard(s, share),
@@ -519,7 +512,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       // Keep one stable entry point even after all events have been read. The
       // inbox still provides the empty state and remains the place to find
       // newly arrived messages.
-      LinkInboxCard(sessions, inbox),
+      LinkInboxCard(workspace.sessions, inbox, overview),
       if (groupCards.isNotEmpty)
         for (final entry in groupCards)
           NodeSection(
@@ -530,7 +523,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           )
       else if (groups.any((g) => g.online))
         ListTile(
-          title: const LocalizedText('查看会话', english: 'Open sessions'),
+          title: const LocalizedText('管理节点', english: 'Manage Nodes'),
           trailing: const Icon(Icons.chevron_right_rounded),
           onTap: () => setState(() => tab = 1),
         ),
@@ -542,22 +535,6 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             'A Node is offline. Showing the latest synchronized content.',
           ),
           icon: Icons.cloud_off_outlined,
-        ),
-      if (inbox.pending == 0 && inbox.newCount == 0)
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              Icons.done_all_rounded,
-              size: 18,
-              color: scheme.onSurfaceVariant,
-            ),
-            SizedBox(width: 6),
-            Text(
-              tr(context, '已全部处理', 'All caught up'),
-              style: TextStyle(color: scheme.onSurfaceVariant),
-            ),
-          ],
         ),
     ];
   }
@@ -584,22 +561,22 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       group.sessions.contains(session);
 
   int _groupPriority(NodeGroup group, Inbox inbox) {
+    if (!group.online) return -1;
     if (inbox.approvals.any(group.sessions.contains) ||
         inbox.requests.any((item) => _belongs(group, item.$1)) ||
         inbox.collaborations.any((item) => _belongs(group, item.$1)) ||
         inbox.attention.any((item) => _belongs(group, item.$1))) {
-      return 4;
+      return 3;
     }
-    if (inbox.unread.any((item) => _belongs(group, item.$1))) return 3;
     if (group.sessions.any(
-      (session) => session.projects.any(
-        (project) =>
-            project['state'] == 'running' || project['state'] == 'waiting',
-      ),
+      (s) =>
+          s.online &&
+          (s.projects.any((p) => p['state'] == 'running') ||
+              s.visibleIdentities.any((agent) => agent['state'] == 'running')),
     )) {
       return 2;
     }
-    if (inbox.recent.any((item) => _belongs(group, item.$1))) return 1;
+    if (inbox.unread.any((item) => _belongs(group, item.$1))) return 1;
     return 0;
   }
 
@@ -612,68 +589,16 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       }
     }
     for (final session in group.sessions) {
-      final synced = session.synced?.millisecondsSinceEpoch ?? 0;
-      if (synced ~/ 1000 > latest) latest = synced ~/ 1000;
+      for (final agent in session.identities) {
+        final updated = agent['latestWork']?['updatedAt'];
+        if (updated is int && updated > latest) latest = updated;
+      }
       for (final project in session.projects) {
         final updated = project['updatedAt'];
         if (updated is int && updated > latest) latest = updated;
       }
     }
     return latest;
-  }
-}
-
-class _DeskSummary extends StatelessWidget {
-  const _DeskSummary({
-    required this.nodes,
-    required this.online,
-    required this.agents,
-    required this.attention,
-  });
-  final int nodes, online, agents, attention;
-
-  @override
-  Widget build(BuildContext context) {
-    final ready = online > 0;
-    final scheme = Theme.of(context).colorScheme;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-        child: Row(
-          children: [
-            Icon(
-              ready ? Icons.bolt_rounded : Icons.cloud_off_outlined,
-              size: 22,
-              color: ready ? scheme.primary : scheme.tertiary,
-            ),
-            const SizedBox(width: 9),
-            Expanded(
-              child: Text(
-                '${ready ? tr(context, "在线", "Online") : tr(context, "离线", "Offline")} · $online/$nodes ${tr(context, "节点", "Nodes")} · $agents Agent',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-            if (attention > 0)
-              StatusPill(
-                '$attention ${tr(context, "待处理", "pending")}',
-                color: amber,
-                icon: Icons.notifications_active_outlined,
-              )
-            else
-              Icon(
-                Icons.done_all_rounded,
-                size: 19,
-                color: scheme.onSurfaceVariant,
-              ),
-          ],
-        ),
-      ),
-    );
   }
 }
 
@@ -835,17 +760,13 @@ class _NodeCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final primary = group.primary;
-    final statusSession =
-        group.sessions.where((session) => session.online).firstOrNull ??
-        primary;
-    final manager = group.sessions
-        .where((session) => session.admin != null)
-        .firstOrNull;
+    final statusSession = group.statusSession;
+    final manager = group.sessions.where((s) => s.admin != null).firstOrNull;
     final d = primary.device;
     final scheme = Theme.of(context).colorScheme;
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -853,12 +774,16 @@ class _NodeCard extends StatelessWidget {
               children: [
                 Icon(
                   Icons.dns_rounded,
-                  color: group.online ? teal : scheme.onSurfaceVariant,
+                  color: group.online
+                      ? scheme.primary
+                      : scheme.onSurfaceVariant,
                 ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
                     group.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       fontWeight: FontWeight.bold,
                       fontSize: 17,
@@ -875,27 +800,10 @@ class _NodeCard extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 10),
             Text(
-              d.endpoint.hub,
+              'Node ${group.nodeVersion ?? tr(context, '版本未知', 'version unknown')} · ${group.agentCount} Agent',
               style: TextStyle(color: scheme.onSurfaceVariant),
             ),
-            Text(
-              [
-                '${tr(context, 'Node', 'Node')} ${group.nodeVersion ?? tr(context, '版本未知', 'version unknown')}',
-                manager == null
-                    ? tr(context, '个人设备', 'Personal device')
-                    : tr(context, '完整 Node 管理', 'Full Node management'),
-                '${group.sessions.length} ${tr(context, '个本机绑定', 'local binding(s)')}',
-                stamp(statusSession.synced),
-              ].join(' · '),
-              style: TextStyle(color: scheme.onSurfaceVariant),
-            ),
-            if (group.bindingLabels.length > 1)
-              Text(
-                '${tr(context, '访问凭据', 'Access bindings')} · ${group.bindingLabels.join(' · ')}',
-                style: TextStyle(color: scheme.onSurfaceVariant),
-              ),
             if (!group.online)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
@@ -907,55 +815,47 @@ class _NodeCard extends StatelessWidget {
                           'Review Node authorization. If you approved the binding, reconnect.',
                         )
                       : localizedStatus(context, statusSession.status),
-                  style: const TextStyle(color: amber),
+                  style: TextStyle(color: scheme.onSurfaceVariant),
                 ),
               ),
-            if (manager != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 12),
-                child: FilledButton.icon(
-                  onPressed: () => openAdmin(context, manager),
-                  icon: const Icon(Icons.settings_outlined),
-                  label: Text(
-                    tr(
-                      context,
+            Wrap(
+              spacing: 8,
+              children: [
+                if (manager != null)
+                  TextButton.icon(
+                    onPressed: () => openAdmin(context, manager),
+                    icon: const Icon(Icons.settings_outlined),
+                    label: Text(
                       manager.pairing['status'] == 'confirm'
-                          ? '处理联系人申请'
-                          : '管理节点',
-                      manager.pairing['status'] == 'confirm'
-                          ? 'Review contact request'
-                          : 'Manage Node',
+                          ? tr(context, '处理联系人申请', 'Review contact request')
+                          : tr(context, '管理节点', 'Manage Node'),
                     ),
                   ),
-                ),
-              ),
-            if (group.hasLegacyIdentityBinding)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(
-                  tr(
-                    context,
-                    '同一个 Node 的旧身份绑定已归并显示，Agent 在节点内切换。',
-                    'Legacy bindings for this Node are grouped here. Switch Agents inside the Node.',
+                if (!group.online)
+                  IconButton(
+                    onPressed: group.connecting ? null : primary.refresh,
+                    icon: const Icon(Icons.refresh),
+                    tooltip: tr(context, '重新连接', 'Reconnect'),
                   ),
-                  style: TextStyle(
-                    color: scheme.onSurfaceVariant,
-                    fontSize: 12,
-                  ),
-                ),
-              ),
+              ],
+            ),
             ExpansionTile(
-              title: Text(
-                tr(
-                  context,
-                  group.sessions.length > 1 ? '访问凭据与证书' : '核对证书',
-                  group.sessions.length > 1
-                      ? 'Access bindings and certificate'
-                      : 'Verify certificate',
-                ),
-              ),
+              title: Text(tr(context, '节点详情与证书', 'Details and certificates')),
               tilePadding: EdgeInsets.zero,
+              dense: true,
+              expandedCrossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                SelectableText(d.endpoint.hub),
+                Text(
+                  [
+                    tr(
+                      context,
+                      '${group.sessions.length} 个本机绑定',
+                      '${group.sessions.length} local binding(s)',
+                    ),
+                    stamp(statusSession.synced),
+                  ].join(' · '),
+                ),
                 Fingerprint(
                   tr(context, '节点指纹', 'Node fingerprint'),
                   d.endpoint.pin,
@@ -1001,22 +901,6 @@ class _NodeCard extends StatelessWidget {
                     session.device.pin,
                   ),
                 ],
-              ],
-            ),
-            Wrap(
-              spacing: 12,
-              children: [
-                TextButton.icon(
-                  onPressed: group.connecting ? null : primary.refresh,
-                  icon: const Icon(Icons.refresh),
-                  label: Text(
-                    tr(
-                      context,
-                      group.online ? '同步' : '重新连接',
-                      group.online ? 'Sync' : 'Reconnect',
-                    ),
-                  ),
-                ),
                 if (group.sessions.length == 1)
                   TextButton(
                     onPressed: () => remove(primary),

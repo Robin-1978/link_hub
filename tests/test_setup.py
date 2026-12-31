@@ -3,13 +3,13 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import pytest
+from test_console import client, wait
 
 from link_node import development, owner_cli
 from link_node.__main__ import Node, bootstrap_node
 from link_node.config import Config
 from link_node.local import console_ready, node_lock
 from link_node.version import NODE_VERSION
-from test_console import client, wait
 
 
 async def test_setup_connects_the_selected_client_and_reports_runtime(monkeypatch):

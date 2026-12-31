@@ -119,7 +119,7 @@ class Console:
             await site.start()
             self.host = f"127.0.0.1:{runner.addresses[0][1]}"
             save(self.url_file, f"http://{self.host}/#{self.key}\n".encode())
-            logging.info("Local owner console ready. Open the private URL in %s", self.url_file)
+            logging.getLogger(__name__).info("Local owner console ready. Open the private URL in %s", self.url_file)
             await asyncio.Future()
         finally:
             self.url_file.unlink(missing_ok=True)

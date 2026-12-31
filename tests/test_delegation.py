@@ -1,6 +1,6 @@
-import json
 import base64
 import hashlib
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -74,7 +74,7 @@ def test_grant_scope_and_revocation(turn):
 def test_background_evidence_is_opt_in_and_scoped(turn):
     node, runner, job = turn
     r = job["request"]
-    scope = dict(threadId=r["threadId"], caseId=r["caseId"])
+    scope = {"threadId": r["threadId"], "caseId": r["caseId"]}
     node.store.send("lab/a", "lab/b", "ok", "evidence", **scope)
     node.store.send("lab/a", "lab/b", "chat", "message", **scope)
     node.store.send("lab/b", "lab/a", "outgoing", "evidence", **scope)

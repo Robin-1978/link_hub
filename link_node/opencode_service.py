@@ -105,7 +105,7 @@ class OpenCodeService:
     def __init__(self, endpoint: OpenCodeServiceEndpoint):
         self.endpoint = endpoint
         credentials = base64.b64encode(
-            f"opencode:{endpoint.password}".encode("utf-8")
+            f"opencode:{endpoint.password}".encode()
         ).decode("ascii")
         self.session = aiohttp.ClientSession(
             timeout=aiohttp.ClientTimeout(total=4),

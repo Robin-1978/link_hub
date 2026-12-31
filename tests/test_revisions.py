@@ -1,4 +1,5 @@
 from types import SimpleNamespace
+from typing import ClassVar
 
 from link_node.revisions import admin_revision, console_revision
 
@@ -17,7 +18,7 @@ class _Node:
     )
     membership = SimpleNamespace(online=True, number=2, state={"online": True, "number": 2})
     requests = SimpleNamespace(revision=5)
-    paths = {"west": "direct"}
+    paths: ClassVar[dict] = {"west": "direct"}
     cfg = SimpleNamespace(agents={"one": object(), "two": object()})
 
     @staticmethod

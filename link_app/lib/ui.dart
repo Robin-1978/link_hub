@@ -197,16 +197,18 @@ String workTypeLabel(BuildContext context, Object? value) {
 String workStateLabel(BuildContext context, Object? value) {
   final key = value is String ? value : '';
   const labels = {
-    'queued': ('排队中', 'Queued'),
-    'received': ('已收到', 'Received'),
+    'input_required': ('等待回复', 'Needs reply'),
     'running': ('进行中', 'Running'),
     'waiting_input': ('等待输入', 'Waiting for input'),
-    'waiting_approval': ('等待确认', 'Waiting for approval'),
+    'waiting_approval': ('等待确认', 'Awaiting approval'),
     'completed': ('已完成', 'Completed'),
     'failed': ('失败', 'Failed'),
     'cancelled': ('已取消', 'Canceled'),
-    'unknown': ('待核对', 'Needs review'),
   };
+  if (deliveries.containsKey(key)) return deliveryLabel(context, key);
+  if (!labels.containsKey(key) && kinds.containsKey(key)) {
+    return kindLabel(context, key);
+  }
   final pair = labels[key];
   return tr(context, pair?.$1 ?? key, pair?.$2 ?? key);
 }

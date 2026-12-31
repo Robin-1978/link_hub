@@ -24,7 +24,7 @@ def label(text):
 
 
 def page(items, offset):
-    return dict(items=items[offset : offset + PAGE], more=len(items) > offset + PAGE)
+    return {"items": items[offset : offset + PAGE], "more": len(items) > offset + PAGE}
 
 
 @dataclass
@@ -60,12 +60,12 @@ def project_list(projects):
         path = project.path
         title = path.name if names.count(path.name) == 1 else f"{path.parent.name}/{path.name}"
         result.append(
-            dict(
-                id=key,
-                title=label(title) or "项目",
-                updatedAt=project.updated,
-                count=len(project.sessions),
-            )
+            {
+                "id": key,
+                "title": label(title) or "项目",
+                "updatedAt": project.updated,
+                "count": len(project.sessions),
+            }
         )
     return sorted(result, key=lambda i: -i["updatedAt"])
 
@@ -161,7 +161,7 @@ class Catalog:
             return ident
 
         result = page(
-            [dict(id=remember(p), title=label(p.name), updatedAt=0) for p in paths], query.offset
+            [{"id": remember(p), "title": label(p.name), "updatedAt": 0} for p in paths], query.offset
         )
         return dict(result, parent=remember(parent), title=label(parent.name))
 
@@ -176,7 +176,7 @@ class Catalog:
             if not query.project:
                 return page(project_list(projects), query.offset)
             items = [
-                dict(id=k, title=label(e.title) or "未命名会话", updatedAt=e.updated)
+                {"id": k, "title": label(e.title) or "未命名会话", "updatedAt": e.updated}
                 for k, e in projects[query.project].sessions.items()
             ]
             return page(sorted(items, key=lambda i: -i["updatedAt"]), query.offset)
@@ -229,8 +229,8 @@ class Catalog:
                             "UPDATE development_sessions SET touched=? WHERE id=?",
                             (time.time_ns(), found["session"]),
                         )
-                    return dict(state="opened", share=found["session"])
-                return dict(state="unknown")
+                    return {"state": "opened", "share": found["session"]}
+                return {"state": "unknown"}
         folder = self.folders.get(key, {}).get(query.project) if create else None
         if folder:
             path = directory(folder, self.home, Path(source["workspace"]))
@@ -269,7 +269,7 @@ class Catalog:
                            VALUES(?,?,?,'unknown',NULL)""",
                         (key, request, digest),
                     ).rowcount:
-                        return dict(state="unknown")
+                        return {"state": "unknown"}
                 if query.folder is not None:
                     path.mkdir(mode=0o700)
             check()
@@ -292,7 +292,7 @@ class Catalog:
                     self.indexes.pop(key, None)
             if create and hasattr(adapter, "persist_initial"):
                 await adapter.persist_initial(share)
-            return dict(state="opened", share=share)
+            return {"state": "opened", "share": share}
 
         try:
             # Do not impose a short RPC deadline on ACP session creation.
@@ -304,4 +304,4 @@ class Catalog:
         except PermissionError:
             raise
         except UNAVAILABLE:
-            return dict(state="unknown" if attempted else "offline")
+            return {"state": "unknown" if attempted else "offline"}

@@ -4,13 +4,13 @@ import json
 import time
 
 import pytest
+from test_devices import attach, bind, call, enable_chat_runner, running, site  # noqa: F401
 
 from link_node import contacts
 from link_node.__main__ import Node
 from link_node.config import initialize
 from link_node.device_api import Session
 from link_node.events import Event
-from test_devices import attach, bind, call, enable_chat_runner, running, site  # noqa: F401
 
 
 @pytest.fixture
@@ -32,14 +32,44 @@ def local(tmp_path):
 
 
 def send(node, source="codex", target="bot", **kw):
-    result = node.operate(source, "send", dict(to=f"dev/{target}", text="run tests", work=kw))
+    result = node.operate(source, "send", {"to": f"dev/{target}", "text": "run tests", "work": kw})
     return result["eventId"]
 
 
 def decide(node, item, action):
     node.management.owner_action(
-        "collaboration", json.dumps(dict(id=item["id"], action=action)).encode()
+        "collaboration", json.dumps({"id": item["id"], "action": action}).encode()
     )
+
+
+def test_recent_work_is_scoped_to_admin_and_agrees_with_the_sender(local):
+    phone = Session(local, {"owner": "owner", "admin": True, "writable": True})
+    assert "latestWork" not in phone.identity("codex")
+    first = send(local)
+
+    def check(sender, receiver):
+        outgoing = phone.identity("codex")["latestWork"]
+        incoming = phone.identity("bot")["latestWork"]
+        assert outgoing["state"] == local.store.reply_status("dev/codex", first)["state"] == sender
+        assert incoming["state"] == receiver
+        assert incoming["incoming"] and not outgoing["incoming"]
+        assert outgoing["eventId"] == incoming["eventId"] == first
+        assert outgoing["caseId"] == incoming["caseId"]
+        assert incoming["peer"] == "dev/codex"
+        assert "run tests" not in json.dumps([incoming, outgoing])
+
+    check("waiting_approval", "waiting_approval")
+    decide(local, local.store.collaborations.list()[0], "approve")
+    check("ready", "ready")
+    job = local.store.next_auto("dev/bot")
+    check("running", "running")
+    local.store.finish("dev/bot", first, job["claim"], "done")
+    check("completed", "completed")
+    for admin, writable in [(False, True), (True, False)]:
+        device = Session(local, {"owner": "codex", "admin": admin, "writable": writable})
+        assert "latestWork" not in device.identity("codex")
+    del local.cfg.agents["codex"].contacts["dev/bot"]
+    assert "latestWork" not in phone.identity("codex")
 
 
 def test_approval_scope_and_revocation(local):
@@ -53,7 +83,7 @@ def test_approval_scope_and_revocation(local):
     assert waiting["source"] == "dev/@app" and waiting["target"] == "dev/@operations"
     assert waiting["preview"] == "run tests"
     with pytest.raises(ValueError):
-        local.operate("bot", "collaboration", dict(id=waiting["id"], action="approve"))
+        local.operate("bot", "collaboration", {"id": waiting["id"], "action": "approve"})
     decide(local, waiting, "approve")
     with pytest.raises(ValueError):
         decide(local, waiting, "approve")
@@ -79,7 +109,7 @@ def test_approval_scope_and_revocation(local):
 def test_same_project_and_chat_do_not_create_approvals(local):
     ident = send(local, "codex", "opencode")
     assert local.store.claim("dev/opencode", ident, 1)["request"]["text"] == "run tests"
-    local.operate("codex", "send", dict(to="dev/bot", text="hello"))
+    local.operate("codex", "send", {"to": "dev/bot", "text": "hello"})
     assert local.store.next_chat("dev/bot")[1].text == "hello"
     assert not local.store.collaborations.list()
     with pytest.raises(ValueError):
@@ -129,16 +159,16 @@ async def test_remote_named_like_local_project_needs_admin(site):  # noqa: F811
         async with attach(site, ticket, token, "phone") as phone:
             snap = (await call(phone, "sync.snapshot"))["result"]
             assert snap["admin"]["collaborations"] == [request]
-            payload = dict(id=request["id"], action="approve")
-            readonly = Session(node, dict(owner="robin", admin=1, writable=0, id="other"))
+            payload = {"id": request["id"], "action": "approve"}
+            readonly = Session(node, {"owner": "robin", "admin": 1, "writable": 0, "id": "other"})
             assert "collaborations" not in readonly.version()[1]["admin"]
             result = await readonly.reply(
-                dict(
-                    jsonrpc="2.0",
-                    method="admin.action",
-                    id="c",
-                    params=dict(operation="collaboration", data=payload),
-                )
+                {
+                    "jsonrpc": "2.0",
+                    "method": "admin.action",
+                    "id": "c",
+                    "params": {"operation": "collaboration", "data": payload},
+                }
             )
             assert "error" in result
             reply = await call(phone, "admin.action", operation="collaboration", data=payload)

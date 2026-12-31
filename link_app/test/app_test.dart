@@ -232,6 +232,7 @@ class FakeNode implements Channel {
         if (dropReceipt) throw const LinkError('lost', retry: true);
         return {'eventId': 'r1'};
       case Wire.caseGet:
+        reads.add(params);
         await pause?.future;
         return {
           'events': [if (params['cursor'] == 0) question],

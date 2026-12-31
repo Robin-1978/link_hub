@@ -6,8 +6,8 @@ session listings, queues and diffs. This module stays provider-neutral and
 only knows how to launch and speak ACP.
 """
 
-from dataclasses import dataclass
 import json
+from dataclasses import dataclass
 
 
 @dataclass(frozen=True)

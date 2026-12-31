@@ -9,8 +9,8 @@ import json
 import logging
 import os
 import secrets
-import signal
 import shutil
+import signal
 import tempfile
 from contextlib import ExitStack, suppress
 from pathlib import Path
@@ -20,15 +20,15 @@ from pydantic import ValidationError
 from . import _protocol as rpc
 from . import owner_cli
 from .adapters import ADAPTER_REGISTRY, adapter_command
+from .capabilities import system_snapshot
 from .config import Config, Hub, Runner, initialize
 from .contacts import ensure_owner_contacts
-from .capabilities import system_snapshot
 from .devices import Devices
 from .events import work_options
 from .local import console_ready, local_server, node_lock, require_private, save
 from .management import Management
-from .membership import Membership
 from .mcp_config import install as install_mcp
+from .membership import Membership
 from .project_requests import Requests
 from .runners import invoke, worker
 from .store import Store
@@ -148,7 +148,7 @@ class Node:
         return self.node_status(params.get("agent"))
 
     async def peer_status(self, name, params):
-        if not isinstance(params, dict) or not isinstance(params.get("peer"), str):
+        if not isinstance(params, dict) or not params.get("peer") or not isinstance(params["peer"], str):
             raise ValueError("peer is required")
         address = params["peer"]
         if address not in self.cfg.agents[name].contacts:

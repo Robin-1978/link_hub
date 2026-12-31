@@ -3,6 +3,7 @@ import json
 from contextlib import asynccontextmanager
 
 import pytest
+from test_console import TOKENS, client, lab, phase, post, state, wait
 from websockets.asyncio.client import connect
 from websockets.asyncio.server import serve
 
@@ -11,7 +12,6 @@ from link_node.__main__ import Node, bootstrap_node
 from link_node.config import Hub, initialize
 from link_node.owner_cli import call
 from link_node.transport import connect_hub
-from test_console import TOKENS, client, lab, phase, post, state, wait
 
 
 async def test_live_request_number_and_exact_address(tmp_path):

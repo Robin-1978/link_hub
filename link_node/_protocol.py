@@ -80,7 +80,7 @@ class Request(Model):
     jsonrpc: Literal['2.0']
     id: ID
     method: str
-    params: dict = {}
+    params: dict = Field(default_factory=dict)
 
 
 class PairingProof(Model):

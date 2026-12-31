@@ -33,9 +33,10 @@ class LinkMcp(Model):
     def allowed(self, request):
         if request.get("replyTo"):
             return {}
-        if self.sources is not None:
-            if request["capability"] not in self.sources.get(request["sender"], []):
-                return {}
+        if self.sources is not None and request["capability"] not in self.sources.get(
+            request["sender"], []
+        ):
+            return {}
         return self.contacts
 
 
@@ -48,9 +49,9 @@ class Runner(Model):
     # Restricted mode gives the child a private HOME and an explicit
     # environment allowlist. It is a process profile, not an OS sandbox.
     executionMode: Literal["trusted", "restricted"] = "trusted"
-    auto: list[Skill] = []
+    auto: list[Skill] = Field(default_factory=list)
     onRequest: bool = True
-    passEnv: list[str] = []
+    passEnv: list[str] = Field(default_factory=list)
     linkMcp: LinkMcp | None = None
 
     @model_validator(mode="before")
@@ -90,9 +91,9 @@ class Agent(Model):
     human: bool = False
     project: Project | None = None
     # Presence allows messages. Values grant incoming task types to this sender.
-    contacts: dict[Address, list[Skill]] = {}
+    contacts: dict[Address, list[Skill]] = Field(default_factory=dict)
     # Inbound conversation only. No task or delegation capability is implied.
-    chatFrom: list[Address] = []
+    chatFrom: list[Address] = Field(default_factory=list)
     # If configured, require a permitted origin for forwarded tasks.
     origins: dict[Address, list[Skill]] | None = None
     runner: Runner | None = None
@@ -138,8 +139,8 @@ class Config(Model):
     direct: Direct | None = None
     agents: dict[Name, Agent] = Field(min_length=1)
     # The receiving owner assigns group membership. Never use sender-supplied names.
-    peerProjects: dict[Address, Project] = {}
-    rooms: dict[Name, list[Address]] = {}
+    peerProjects: dict[Address, Project] = Field(default_factory=dict)
+    rooms: dict[Name, list[Address]] = Field(default_factory=dict)
 
     @property
     def peers(self):

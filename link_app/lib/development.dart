@@ -26,6 +26,11 @@ String agentName(String name) => switch (name) {
   _ => name,
 };
 
+String sessionTitle(Json share) => [
+  share['project'],
+  share['title'],
+].whereType<String>().where((s) => s.isNotEmpty).toSet().join(' / ');
+
 class DevelopmentPage extends StatefulWidget {
   const DevelopmentPage(this.node, this.share, {super.key});
   final NodeSession node;
@@ -802,10 +807,13 @@ class _DevelopmentState extends State<DevelopmentPage>
       canPop: !sending && !interrupting,
       child: Scaffold(
         appBar: AppBar(
-          title: Text(
-            widget.share['title'],
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+          title: Tooltip(
+            message: sessionTitle(widget.share),
+            child: Text(
+              sessionTitle(widget.share),
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+            ),
           ),
           actions: [
             IconButton(

@@ -11,9 +11,9 @@ from websockets.exceptions import WebSocketException
 from . import development
 from ._protocol import ID, Address, Name, Skill, Text
 from .contacts import add_identity, connect_local, fingerprint, update
-from .version import NODE_VERSION
 from .model import Model
 from .pairing import Pairing
+from .version import NODE_VERSION
 
 
 class Actor(Model):

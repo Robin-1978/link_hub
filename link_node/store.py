@@ -7,15 +7,15 @@ import time
 from contextlib import nullcontext
 from pathlib import Path
 
+from .a2a import work_projection
+from .attachment_store import AttachmentStore
 from .collaboration import Collaborations
 from .config import Config
 from .database import open_database
-from .attachment_store import AttachmentStore
-from .a2a import work_projection
 from .events import Event, new_id
 from .sessions import prune_sessions
 from .store_services import AuditStore, EventStore, SyncStore, TaskStore
-from .task_states import validate_transition
+from .task_states import WORK_STATE_MAP, validate_transition
 
 ON_REQUEST = 1
 HANDOFF = 2
@@ -82,9 +82,11 @@ class Store:
                 raise ValueError("capability not allowed")
             if not arriving:
                 self.collaborations.check(e)
-        if incoming and e.capability and e.replyTo and agent.origins is not None:
-            if e.capability not in agent.origins.get(e.origin, []):
-                raise ValueError("delegation origin not allowed")
+        if (
+            incoming and e.capability and e.replyTo and agent.origins is not None
+            and e.capability not in agent.origins.get(e.origin, [])
+        ):
+            raise ValueError("delegation origin not allowed")
         if e.expiresAt and (e.expiresAt <= time.time() or e.createdAt > time.time() + 300):
             raise ValueError("request expired or clock out of sync")
         return agent
@@ -106,7 +108,7 @@ class Store:
         if detail is None:
             detail = {}
         if not isinstance(detail, dict):
-            raise ValueError("audit detail must be an object")
+            raise TypeError("audit detail must be an object")
         encoded = json.dumps(detail, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
         if len(encoded.encode()) > 4096:
             raise ValueError("audit detail is too large")
@@ -623,6 +625,36 @@ class Store:
             "autoCursor": auto,
             "nextCursor": max(cursor, page["cursor"]),
             "more": page["more"],
+        }
+
+    def latest_work(self, owner):
+        """One contact-scoped pointer for the administrator. Never include the prompt."""
+        contacts = self.cfg.agents[owner.split("/")[1]].contacts
+        row = self.db.execute(
+            """SELECT e.id,e.state,e.peer,t.status,d.changed,json_extract(e.body,'$.caseId') AS case_id
+               FROM events e JOIN device_changes d ON d.event_seq=e.seq
+               LEFT JOIN tasks t ON t.owner=e.owner AND t.id=e.id AND t.request=e.body
+               WHERE e.owner=? AND json_extract(e.body,'$.kind')='request_task'
+                 AND e.peer IN (SELECT value FROM json_each(?))
+               ORDER BY e.seq DESC LIMIT 1""",
+            (owner, json.dumps(list(contacts))),
+        ).fetchone()
+        if not row:
+            return None
+        incoming = row["state"] == "received"
+        if incoming:
+            state = WORK_STATE_MAP.get(row["status"], "unknown")
+            if row["status"] in {"ready", "blocked"}:
+                state = row["status"]
+        else:
+            state = self.reply_status(owner, row["id"])["state"]
+        return {
+            "caseId": row["case_id"],
+            "eventId": row["id"],
+            "peer": row["peer"],
+            "incoming": incoming,
+            "state": state,
+            "updatedAt": row["changed"],
         }
 
     def reply_status(self, owner, eventId):

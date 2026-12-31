@@ -25,8 +25,8 @@ from .project_common import (
 # existing test and catalog surface while their implementation lives in the
 # dependency-free common module.
 __all__ = [
-    "Entry",
     "ACPProject",
+    "Entry",
     "_queued_entries",
     "_short",
     "check_project",

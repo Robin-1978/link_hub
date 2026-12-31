@@ -51,7 +51,7 @@ async def lab(root, enabled=True):
                 await asyncio.gather(task, return_exceptions=True)
 
             stack.push_async_callback(stop)
-            await wait(lambda: (node.home / "console.url").exists())
+            await wait(lambda node=node: (node.home / "console.url").exists())
         yield relay, *nodes
 
 

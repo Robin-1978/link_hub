@@ -187,7 +187,7 @@ def _object_members(text, start):
 
 def _put_member(text, start, key, value):
     """Change a single JSONC member, leaving sibling text and comments intact."""
-    close, members = _object_members(text, start)
+    _, members = _object_members(text, start)
     for name, a, b in members:
         if name == key:
             return text[:a] + json.dumps(value) + text[b:]

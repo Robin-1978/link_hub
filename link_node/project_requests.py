@@ -132,12 +132,12 @@ def codex_prompt(client, message):
             "请选择或填写答案",
             submit,
             [
-                dict(
-                    key=q["id"],
-                    title=q["question"],
-                    options=q.get("options"),
-                    custom=q.get("isOther"),
-                )
+                {
+                    "key": q["id"],
+                    "title": q["question"],
+                    "options": q.get("options"),
+                    "custom": q.get("isOther"),
+                }
                 for q in params["questions"]
             ],
         )
@@ -195,6 +195,12 @@ class Requests:
         self.revision = 0
         self._pending_ids = ()
 
+    def active(self, share):
+        ready = self.ready.get(share)
+        if ready and ready.is_set():
+            return getattr(self.clients.get(share), "live_active", None)
+        return None
+
     def update_revision(self):
         pending = tuple(
             sorted(
@@ -205,7 +211,7 @@ class Requests:
         )
         live = tuple(
             sorted(
-                (share, getattr(client, "live_revision", 0))
+                (share, getattr(client, "live_revision", 0), self.active(share))
                 for share, client in self.clients.items()
             )
         )

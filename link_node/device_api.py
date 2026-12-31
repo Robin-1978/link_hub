@@ -30,7 +30,8 @@ class Session:
         self.node = node
         self.binding = binding
         self.name = binding["owner"]
-        self.admin = "admin" in binding.keys() and bool(binding["admin"])
+        # SQLite Row membership tests values, so check its column names.
+        self.admin = "admin" in tuple(binding.keys()) and bool(binding["admin"])
         self.address = f"{node.cfg.nodeId}/{self.name}"
         self.subscribed = False
         self.previous = None
@@ -43,6 +44,13 @@ class Session:
         if self.admin and (kind := development.provider(cfg.agents[name])):
             view["provider"] = kind
         store = self.node.store
+        if (
+            self.admin
+            and self.binding["writable"]
+            and not cfg.agents[name].human
+            and (latest := store.latest_work(view["self"]))
+        ):
+            view["latestWork"] = latest
         source = store.db.execute("SELECT id FROM sync_source").fetchone()[0]
         # Discard stale device cursors after database replacement or ACL changes.
         scope = [
@@ -80,8 +88,12 @@ class Session:
                     self.node.store.db, self.binding["id"]
                 )
                 for share in granted:
-                    if prompt := self.node.requests.get(share["id"]):
+                    key = share["id"]
+                    if prompt := self.node.requests.get(key):
                         share["pending"] = prompt.data["id"]
+                        share["state"] = "waiting"
+                    elif (active := self.node.requests.active(key)) is not None:
+                        share["state"] = "running" if active else "idle"
                 if granted:
                     view["admin"]["development"] = granted
             identity_revisions = self._identity_revisions(view)

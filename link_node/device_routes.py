@@ -57,7 +57,7 @@ class DeviceRoutes:
             direct = await asyncio.wait_for(self.authenticate(pipe), 10)
             accepted = True
             return pipe, direct
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - Keep relay available on any ICE implementation error.
             # Never log SDP, addresses, or credentials. Keep servicing relay RPCs.
             log.info("device direct negotiation unavailable (%s)", type(exc).__name__)
             if not answered:

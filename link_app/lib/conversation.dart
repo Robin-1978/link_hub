@@ -103,8 +103,14 @@ class _ConversationState extends State<Conversation> {
     }
     restoreDraft();
     node.watchConversation(peer);
+    // A direct inbox reply must complete the sender's wait_reply(eventId).
+    // Replies to prior turns and one-way notifications remain ordinary chat.
     if (event != null &&
-        workTypeOf(event) == 'input_required' &&
+        event['sender'] == peer &&
+        (workTypeOf(event) == 'input_required' ||
+            (workTypeOf(event) == 'message' &&
+                event['replyTo'] == null &&
+                event['responsePolicy'] != 'none')) &&
         node.canDraft &&
         message.text.isEmpty) {
       reply = event;

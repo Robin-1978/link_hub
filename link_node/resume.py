@@ -205,7 +205,7 @@ async def reconnect(store, home, peer, authenticate):
         result = pipe, channel
         pipe = None  # Ownership passes to the active exchange.
         return result
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - A cached path failure must fall back to relay.
         log.info("cached path to %s unavailable (%s)", peer, type(exc).__name__)
         return None
     finally:

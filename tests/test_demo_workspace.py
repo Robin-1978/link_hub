@@ -18,10 +18,9 @@ def test_windows_sharing_violation_releases_after_demo(monkeypatch):
         cleanup(root)
 
     monkeypatch.setattr(_workspace, "rmtree", locked_once)
-    with pytest.raises(RuntimeError, match="demo failed"):
-        with _workspace.demo_workspace() as root:
-            (root / "node.sqlite-shm").touch()
-            raise RuntimeError("demo failed")
+    with pytest.raises(RuntimeError, match="demo failed"), _workspace.demo_workspace() as root:
+        (root / "node.sqlite-shm").touch()
+        raise RuntimeError("demo failed")
     assert attempts == [root, root]
     assert not root.exists()
 
@@ -34,7 +33,6 @@ def test_cleanup_still_reports_permanent_errors(tmp_path, monkeypatch, code, att
     monkeypatch.setattr(_workspace, "mkdtemp", lambda **kwargs: tmp_path)
     monkeypatch.setattr(_workspace, "sleep", lambda delay: None)
     monkeypatch.setattr(_workspace, "rmtree", remove)
-    with pytest.raises(PermissionError, match="cannot remove demo workspace"):
-        with _workspace.demo_workspace():
-            pass
+    with pytest.raises(PermissionError, match="cannot remove demo workspace"), _workspace.demo_workspace():
+        pass
     assert remove.call_count == attempts

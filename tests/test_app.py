@@ -6,10 +6,9 @@ import shutil
 from pathlib import Path
 
 import pytest
+import test_devices as client
 from cryptography import x509
 from cryptography.hazmat.primitives.asymmetric import ec
-
-import test_devices as client
 
 site = client.site
 APP = Path(__file__).resolve().parents[1] / "link_app"

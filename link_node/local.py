@@ -15,11 +15,7 @@ USE_LOOPBACK = os.name == "nt"
 if os.name == "nt":
     import msvcrt
 
-    from .windows import (
-        create_home as create_home,
-        private_directory as private_directory,
-        require_private as require_private,
-    )
+    from .windows import create_home, private_directory, require_private
 else:
     import fcntl
 
@@ -38,15 +34,16 @@ else:
 
 def save(path: Path, data: bytes):
     """Publish a complete file. Windows requires the source handle to be closed."""
-    tmp = tempfile.NamedTemporaryFile(dir=path.parent, delete=False)
+    tmp = None
     try:
-        with tmp:
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
             tmp.write(data)
             tmp.flush()
             os.fsync(tmp.fileno())
         os.replace(tmp.name, path)
     finally:
-        Path(tmp.name).unlink(missing_ok=True)
+        if tmp is not None:
+            Path(tmp.name).unlink(missing_ok=True)
 
 
 @contextmanager

@@ -1,5 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:link_app/appearance.dart';
+import 'package:link_app/home.dart';
+import 'package:link_app/localization.dart';
+import 'package:link_app/workspace.dart';
 import 'package:link_app/identity.dart';
 import 'package:link_app/agents.dart';
 import 'package:link_app/conversation.dart';
@@ -10,7 +15,7 @@ import 'package:link_app/session.dart';
 import 'package:link_app/wire.dart';
 import 'package:link_app/work_controller.dart';
 import 'package:link_app/timeline.dart';
-import 'app_test.dart' show FakeNode, createSession, question, peer;
+import 'app_test.dart' show FakeNode, createSession, question, peer, ticket;
 
 class TaskNode extends FakeNode {
   @override
@@ -46,6 +51,180 @@ class TaskNode extends FakeNode {
 }
 
 void main() {
+  for (final policy in ['required', 'optional', 'none', 'alreadyAnswered']) {
+    testWidgets('Direct inbox focus links only the first answer for $policy', (
+      t,
+    ) async {
+      final fake = FakeNode()..threads = true;
+      final node = createSession(fake);
+      await node.start();
+      final event = <String, dynamic>{
+        ...question,
+        'eventId': 'direct',
+        'kind': 'message',
+        'caseId': null,
+        if (policy == 'alreadyAnswered') 'replyTo': 'another',
+        if (policy == 'none' || policy == 'optional') 'responsePolicy': policy,
+        'work': <String, dynamic>{
+          'id': 'direct',
+          'type': 'message',
+          'state': 'received',
+          'threadId': 'th1',
+        },
+      };
+      await t.pumpWidget(
+        MaterialApp(
+          theme: linkTheme(),
+          home: Conversation(session: node, peer: peer, focus: event),
+        ),
+      );
+      await t.pumpAndSettle();
+      for (final text in ['yes', 'one more']) {
+        await t.enterText(find.byType(TextField), text);
+        await t.tap(find.widgetWithText(FilledButton, '发送'));
+        await t.pumpAndSettle();
+        final answer =
+            text == 'yes' && (policy == 'required' || policy == 'optional');
+        expect(fake.writes.last['replyTo'], answer ? 'direct' : null);
+        expect(fake.writes.last['threadId'], 'th1');
+      }
+      await t.pumpWidget(const SizedBox());
+    });
+  }
+
+  testWidgets('Physical Nodes sort by work, not by reconnect or sync time', (
+    t,
+  ) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    t.view.physicalSize = const Size(320, 740);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(
+      MaterialApp(
+        theme: linkTheme(),
+        home: Home(
+          appearance: AppearanceController(),
+          language: LanguageController(),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    final dynamic home = t.state(find.byType(Home));
+    final Workspace workspace = home.workspace;
+    NodeSession machine(String name, int updated, {bool online = true}) {
+      final session = NodeSession(
+        Device(
+          Endpoint({...ticket(), 'node': name, 'admin': true}),
+          'cert',
+          'key',
+          'route',
+          pending: false,
+        ),
+        connect: (_) async => FakeNode(),
+      );
+      session.online = online;
+      session.writable = true;
+      session.admin = {
+        'identities': <Json>[
+          {
+            'name': 'codex',
+            'self': '$name/codex',
+            'human': false,
+            'runner': 'acp',
+            'state': 'idle',
+            'provider': 'codex',
+          },
+        ],
+        'developmentSources': <Json>[
+          {'agent': 'codex', 'id': 'src', 'provider': 'codex'},
+        ],
+        'development': <Json>[
+          {
+            'agent': 'codex',
+            'provider': 'codex',
+            'id': 'id',
+            'project': name,
+            'title': '同名会话非常长的标题以确保屏幕狭窄时仍能看到项目名',
+            'updatedAt': updated,
+          },
+        ],
+      };
+      return session;
+    }
+
+    final old = machine('alpha', 1), recent = machine('beta', 3);
+    final offline = machine('gamma', 4, online: false);
+    workspace.sessions.addAll([offline, old, recent]);
+    Future<void> expectFirst(String name) async {
+      t.element(find.byType(Home)).markNeedsBuild();
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      expect(
+        t.widget<NodeSection>(find.byType(NodeSection).first).group.label,
+        name,
+      );
+    }
+
+    await expectFirst('beta');
+    expect(find.textContaining('beta / 同名会话'), findsOneWidget);
+    expect(find.text('已全部处理'), findsNothing);
+    old.synced = DateTime.now();
+    await expectFirst('beta');
+    old.projects.first['state'] = 'running';
+    await expectFirst('alpha');
+    expect(find.text('进行中'), findsOneWidget);
+    await workspace.togglePinned(offline.nodeKey);
+    await expectFirst('gamma');
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
+    'Recent collaboration uses the card Agent without changing the sender',
+    (t) async {
+      final fake = FakeNode()
+        ..admin = {
+          'identities': <Json>[
+            {
+              'name': 'codex',
+              'self': 'east/codex',
+              'human': false,
+              'peers': <Json>[],
+              'rooms': <String>[],
+              'latestWork': <String, dynamic>{
+                'caseId': 'case1',
+                'eventId': 'request',
+                'peer': peer,
+                'incoming': false,
+                'state': 'waiting_approval',
+                'updatedAt': 10,
+              },
+            },
+          ],
+        };
+      final node = createSession(fake, admin: true);
+      await node.start();
+      await t.pumpWidget(
+        MaterialApp(
+          theme: linkTheme(),
+          home: Scaffold(body: ListView(children: agentCards(node))),
+        ),
+      );
+      expect(find.text('等待确认'), findsOneWidget);
+      await t.tap(find.text('协作 · $peer'));
+      await t.pumpAndSettle();
+      expect(fake.reads.last, {
+        'caseId': 'case1',
+        'cursor': 0,
+        'asIdentity': 'codex',
+      });
+      expect(find.text('协作记录'), findsOneWidget);
+      expect(find.text('回到会话发消息'), findsNothing);
+      expect(fake.writes, isEmpty);
+      expect(node.address, 'east/robin');
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
   testWidgets('Non-resumable ACP asks before starting a new context', (
     t,
   ) async {

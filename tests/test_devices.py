@@ -10,6 +10,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import pytest
+from test_console import client, post, state, wait
 from websockets.asyncio.client import connect
 from websockets.asyncio.server import serve
 from websockets.exceptions import ConnectionClosed
@@ -18,7 +19,6 @@ from link_hub.__main__ import Relay
 from link_node.__main__ import Node
 from link_node.config import Direct, Hub, initialize
 from link_node.transport import TLSStream
-from test_console import client, post, state, wait
 
 
 @pytest.fixture
@@ -268,7 +268,7 @@ async def test_messaging_scoped_refresh_and_idempotent_replay(site):
             await post(owner, "local", name=name, other="bot")
         await post(owner, "contact", name="bot", address="east/robin", allowed=["review"])
         ticket, token, _ = await bind(site, node, owner, write=True)
-        msg = dict(to="east/bot", text="hello", clientRequestId="mobile-1")
+        msg = {"to": "east/bot", "text": "hello", "clientRequestId": "mobile-1"}
         async with attach(site, ticket, token, "phone") as channel:
             assert (await call(channel, "events.subscribe"))["result"]["writable"]
             await post(owner, "send", name="other", to="east/bot", text="private")
@@ -318,15 +318,15 @@ async def test_phone_chat_grant_and_replay_without_task_access(site):
         await post(owner, "local", name="robin", other="bot")
         ticket, token, _ = await bind(site, node, owner, admin=True)
         async with attach(site, ticket, token, "phone") as phone:
-            policy = dict(name="bot", address="east/robin", allowed=[])
-            msg = dict(to="east/bot", text="hello", threadId="t-one", clientRequestId="chat-1")
+            policy = {"name": "bot", "address": "east/robin", "allowed": []}
+            msg = {"to": "east/bot", "text": "hello", "threadId": "t-one", "clientRequestId": "chat-1"}
             before = (await call(phone, "sync.snapshot"))["result"]
             assert before["peers"][0]["chatActive"] is True
             await post(owner, "contact", **policy, autoReply=False)
             await post(owner, "local", name="robin", other="bot")
             assert not (await call(phone, "sync.snapshot"))["result"]["peers"][0]["chatActive"]
             await call(phone, "message.send", **(msg | {"clientRequestId": "old"}))
-            grant = dict(operation="contact", data=policy | {"autoReply": True})
+            grant = {"operation": "contact", "data": policy | {"autoReply": True}}
             assert "result" in await call(phone, "admin.action", **grant)
             # An earlier client editing the task list must not reset chat.
             await post(owner, "contact", **policy)
@@ -465,10 +465,9 @@ async def test_device_receives_receipt_only_changes(site):
             assert delta["cursor"] > initial["cursor"] and not delta["more"]
             page = (await call(channel, "message.list", peer=peer))["result"]
             assert page["events"][0]["delivery"] == "delivered"
-    async with running(site) as (_, _owner):
-        async with attach(site, ticket, token, "phone") as channel:
-            page = (await call(channel, "message.sync", peer=peer, after=delta["cursor"]))["result"]
-            assert page["entries"] == [] and page["cursor"] == delta["cursor"]
+    async with running(site) as (_, _owner), attach(site, ticket, token, "phone") as channel:
+        page = (await call(channel, "message.sync", peer=peer, after=delta["cursor"]))["result"]
+        assert page["entries"] == [] and page["cursor"] == delta["cursor"]
 
 
 async def test_device_sync_pagination_task_updates_and_revoked_contact(site):
@@ -687,11 +686,10 @@ async def test_app_admin_authority_is_bound_to_device_not_qr_fields(site):
                 )
                 await call(mobile, "admin.action", operation="device-revoke", data={"id": old_id})
                 await wait(lambda: old_id not in node.devices.online)
-    async with running(site) as (node, owner):
-        async with attach(site, ticket, token, "phone") as mobile:
-            info = (await call(mobile, "sync.snapshot"))["result"]["admin"]
-            assert len(info["devices"]) == 1
-            assert node.cfg.agents["coder"].contacts == {"east/robin": ["review"]}
+    async with running(site) as (node, owner), attach(site, ticket, token, "phone") as mobile:
+        info = (await call(mobile, "sync.snapshot"))["result"]["admin"]
+        assert len(info["devices"]) == 1
+        assert node.cfg.agents["coder"].contacts == {"east/robin": ["review"]}
 
 
 async def test_headless_cli_approval_reconnect_and_revoke(site, monkeypatch):

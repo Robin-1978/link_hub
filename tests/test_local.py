@@ -80,10 +80,10 @@ def test_cli_lock_and_stale_console(tmp_path):
     node = subprocess.Popen(start)
     try:
         wait_console(node)
-        check = subprocess.run([*command, "console", home], capture_output=True, timeout=10)
+        check = subprocess.run([*command, "console", home], capture_output=True, timeout=10, check=False)
         assert check.returncode == 0
         assert check.stdout.strip() == (home / "console.url").read_bytes().strip()
-        other = subprocess.run(start, capture_output=True, timeout=10)
+        other = subprocess.run(start, capture_output=True, timeout=10, check=False)
         assert other.returncode != 0 and b"already running" in other.stderr
     finally:
         if node.poll() is None:
@@ -93,7 +93,7 @@ def test_cli_lock_and_stale_console(tmp_path):
         pass
     (home / "console.url").write_text("stale")
     (home / "node.sock").touch()
-    stale = subprocess.run([*command, "console", home], capture_output=True, timeout=10)
+    stale = subprocess.run([*command, "console", home], capture_output=True, timeout=10, check=False)
     assert stale.returncode != 0 and not stale.stdout
     if os.name == "nt":
         # Forced termination leaves a marker that must be replaced on restart.

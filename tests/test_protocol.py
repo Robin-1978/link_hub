@@ -6,11 +6,11 @@ import sys
 from pathlib import Path
 
 import pytest
+import test_devices as client
 from jsonschema import Draft7Validator, ValidationError
 from referencing import Registry
 from referencing.jsonschema import DRAFT7
 
-import test_devices as client
 from link_node import _protocol as rpc
 from link_node.config import Agent, Config, Hub
 from link_node.device_api import Session
@@ -291,7 +291,7 @@ async def test_device_wire_contract(site, monkeypatch):
             await client.call(
                 channel, "development.reply", share="s1", prompt="p1", decision="deny"
             )
-            msg = dict(to="east/bot", text="hello", clientRequestId="m1")
+            msg = {"to": "east/bot", "text": "hello", "clientRequestId": "m1"}
             await client.call(channel, "message.send", **msg)
             task = msg | {"capability": "review", "clientRequestId": "t1"}
             reply = await client.call(channel, "task.create", **task)
@@ -301,6 +301,12 @@ async def test_device_wire_contract(site, monkeypatch):
             await client.call(channel, "message.list", peer="east/bot", threadId=thread["threadId"])
             await client.call(channel, "message.sync", peer="east/bot")
             await client.call(channel, "case.get", caseId=reply["result"]["caseId"])
+            snapshot = (await client.call(channel, "sync.snapshot"))["result"]
+            bot = next(x for x in snapshot["admin"]["identities"] if x["name"] == "bot")
+            work = bot["latestWork"]
+            assert work["incoming"] and work["eventId"] == reply["result"]["eventId"]
+            record = await client.call(channel, "case.get", caseId=work["caseId"], asIdentity="bot")
+            assert record["result"]["events"][0]["eventId"] == work["eventId"]
             async with client.direct_device(site, ticket, channel) as direct:
                 await client.call(direct, "events.subscribe")
                 assert node.devices.direct

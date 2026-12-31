@@ -157,7 +157,7 @@ async def probe(relay, signals, config, initiator, peer, authenticate):
         try:
             pipe = Pipe(config.stun)
 
-            async def establish():
+            async def establish(pipe=pipe, offer=offer):
                 await pipe.negotiate(relay, signals, offer)
                 return await authenticate(pipe)
 
@@ -167,7 +167,7 @@ async def probe(relay, signals, config, initiator, peer, authenticate):
             if pipe:
                 await pipe.close()
             raise
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - An optional ICE probe cannot own the relay task.
             # Optional ICE/SDP errors must not take down a healthy authenticated relay.
             log.info("direct path to %s unavailable (%s)", peer, type(exc).__name__)
             if pipe:

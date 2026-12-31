@@ -146,9 +146,9 @@ class Pairing:
             self.end("invalid")
         except (OSError, WebSocketException):
             self.end("failed")
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - Redact vendor exceptions at the pairing task boundary.
             # A transport or certificate failure must not leak keys, frames or tokens to logs.
-            logging.warning("Unexpected pairing failure (%s)", type(exc).__name__)
+            logging.getLogger(__name__).warning("Unexpected pairing failure (%s)", type(exc).__name__)
             self.end("failed")
 
     async def approval_failure(self, ws):
@@ -202,7 +202,7 @@ class Pairing:
             frame = await ws.recv()
             if frame == "rejected":
                 return "rejected"
-            if not isinstance(frame, bytes):
+            if not isinstance(frame, bytes) or not frame:
                 raise ValueError("missing introduction")
             sender, payload = frame.split(b" ", 1)
             other = Introduction.model_validate_json(payload)
@@ -261,7 +261,7 @@ class Pairing:
             return cipher.encrypt(me.model_dump_json().encode())
 
         def verify(frame):
-            if not isinstance(frame, bytes):
+            if not isinstance(frame, bytes) or not frame:
                 raise ValueError("missing proof")
             sender, proof = frame.split(b" ", 1)
             other = PairingProof.model_validate_json(cipher.decrypt(proof, ttl=LIFETIME))

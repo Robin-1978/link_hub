@@ -56,6 +56,8 @@ def model(name, params):
     for param in params:
         schema = param["schema"]
         default = "" if param["required"] else f" = {schema.get('default')!r}"
+        if default == " = {}":
+            default = " = Field(default_factory=dict)"
         yield f"    {param['name']}: {annotation(schema)}{default}"
 
 

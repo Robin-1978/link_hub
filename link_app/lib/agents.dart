@@ -1,10 +1,11 @@
-import 'dart:async';
+import 'dart:math' show max;
 
 import 'package:flutter/material.dart';
 
 import 'development.dart';
 import 'identity.dart';
 import 'localization.dart';
+import 'messages.dart';
 import 'project_picker.dart';
 import 'session.dart';
 import 'ui.dart';
@@ -35,7 +36,9 @@ class NodeSection extends StatelessWidget {
         : group.online
         ? scheme.primary
         : scheme.outline;
-    final transport = group.online
+    final transport = group.connecting
+        ? tr(context, '连接中', 'Connecting')
+        : group.online
         ? pathLabel(context, group.connectionPath)
         : tr(context, '离线', 'Offline');
     return Column(
@@ -58,14 +61,12 @@ class NodeSection extends StatelessWidget {
               ),
               if (pinned)
                 Icon(Icons.push_pin_rounded, size: 16, color: scheme.primary),
+              const SizedBox(width: 6),
+              Text(
+                transport,
+                style: TextStyle(fontSize: 12, color: statusColor),
+              ),
             ],
-          ),
-          subtitle: Text(
-            tr(
-              context,
-              '$transport · ${group.agentCount} Agent',
-              '$transport · ${group.agentCount} Agent',
-            ),
           ),
           trailing: PopupMenuButton<String>(
             tooltip: tr(context, '节点排序', 'Node order'),
@@ -84,7 +85,7 @@ class NodeSection extends StatelessWidget {
         ),
         for (var i = 0; i < children.length; i++) ...[
           if (i > 0) const SizedBox(height: 8),
-          Padding(padding: const EdgeInsets.only(left: 12), child: children[i]),
+          children[i],
         ],
       ],
     );
@@ -100,83 +101,33 @@ List<Widget> agentCards(NodeSession node) {
 /// to the same physical Node under one Node group. An administrator binding is
 /// preferred because it can open every shared development source.
 List<Widget> agentCardsForGroup(NodeGroup group) {
-  final identities = <String, (NodeSession, Json)>{};
+  // NodeGroup already ranks online administrator bindings first.
+  final cards = <String, _AgentCard>{};
   for (final session in group.sessions) {
     for (final identity in session.visibleIdentities) {
-      if (identity['human'] == true) continue;
-      final address = identity['self'];
-      if (address is! String) continue;
-      final current = identities[address];
-      if (current == null || _sessionRank(session) > _sessionRank(current.$1)) {
-        identities[address] = (session, identity);
+      if (identity['human'] == true || identity['self'] is! String) continue;
+      final name = identity['name'] as String;
+      final source = session.sources
+          .where((s) => s['agent'] == name)
+          .firstOrNull;
+      if (!cards.containsKey(name) ||
+          (session.online && source != null && cards[name]!.source == null)) {
+        cards[name] = _AgentCard(
+          session,
+          name,
+          identity,
+          source,
+          key: ValueKey((group.key, name)),
+        );
       }
     }
   }
-
-  final entries = <(String, NodeSession, Json, Json?)>[];
-  for (final entry in identities.entries) {
-    final name = entry.value.$2['name'] as String;
-    final sourceSession = group.sessions
-        .where(
-          (s) => s.online && s.sources.any((source) => source['agent'] == name),
-        )
-        .firstOrNull;
-    final session =
-        sourceSession ??
-        group.sessions.where((s) => s.online).firstOrNull ??
-        entry.value.$1;
-    entries.add((
-      name,
-      session,
-      entry.value.$2,
-      session.sources.where((source) => source['agent'] == name).firstOrNull,
-    ));
-  }
-
-  return [
-    if (group.primary.canSend &&
-        group.primary.admin != null &&
-        !group.primary.admin!.containsKey('developmentSources') &&
-        identities.values.any(
-          (entry) =>
-              entry.$2['runner'] == 'acp' || entry.$2['runner'] == 'codex',
-        ))
-      Padding(
-        padding: const EdgeInsets.only(bottom: 8),
-        child: _AgentUpgradeHint(group.label),
-      ),
-    for (final (name, session, identity, source) in entries)
-      _AgentCard(
-        session,
-        name,
-        identity,
-        source,
-        key: ValueKey((group.key, name)),
-      ),
-  ];
-}
-
-int _sessionRank(NodeSession session) {
-  var rank = 0;
-  if (session.online) rank += 1000;
-  if (session.device.endpoint.admin) rank += 100;
-  if (session.writable) rank += 10;
-  return rank;
-}
-
-class _AgentUpgradeHint extends StatelessWidget {
-  const _AgentUpgradeHint(this.label);
-  final String label;
-
-  @override
-  Widget build(BuildContext context) => Text(
-    tr(
-      context,
-      '$label 尚未发现可用的本机 Agent 客户端',
-      'No usable native Agent client was found on $label',
-    ),
-    style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
-  );
+  return cards.values.toList()..sort((a, b) {
+    final byState = b.priority.compareTo(a.priority);
+    if (byState != 0) return byState;
+    final byTime = b.activity.compareTo(a.activity);
+    return byTime != 0 ? byTime : a.name.compareTo(b.name);
+  });
 }
 
 class _AgentCard extends StatefulWidget {
@@ -185,6 +136,17 @@ class _AgentCard extends StatefulWidget {
   final String name;
   final Json agent;
   final Json? source;
+  Json? get recent =>
+      node.projects.where((item) => item['agent'] == name).firstOrNull;
+  Json? get work => agent['latestWork'] as Json?;
+  int get activity =>
+      max(recent?['updatedAt'] as int? ?? 0, work?['updatedAt'] as int? ?? 0);
+  int get priority {
+    if (!node.online) return 0;
+    if (recent?['pending'] != null) return 2;
+    return recent?['state'] == 'running' || agent['state'] == 'running' ? 1 : 0;
+  }
+
   @override
   State<_AgentCard> createState() => _AgentCardState();
 }
@@ -192,8 +154,6 @@ class _AgentCard extends StatefulWidget {
 class _AgentCardState extends State<_AgentCard> {
   bool opening = false;
   NodeSession get node => widget.node;
-  Json? get recentSession =>
-      node.projects.where((item) => item['agent'] == widget.name).firstOrNull;
 
   Future<void> develop() async {
     if (opening) return;
@@ -245,7 +205,7 @@ class _AgentCardState extends State<_AgentCard> {
   }
 
   Future<void> resumeRecent() async {
-    final recent = recentSession;
+    final recent = widget.recent;
     if (opening || recent == null || !node.canSend) return;
     setState(() => opening = true);
     try {
@@ -259,137 +219,150 @@ class _AgentCardState extends State<_AgentCard> {
     }
   }
 
-  Future<void> chooseSession() async {
-    if (opening || !node.canSend || widget.source == null) return;
-    await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => ProjectPicker(node, widget.source!)),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final name = agentName(widget.name);
     final source = widget.source;
     final String? provider = source?['provider'] ?? widget.agent['provider'];
-    final isOpenCode = (provider ?? widget.name) == 'opencode';
-    final canDevelop = !opening && node.canSend && source != null;
-    final running = widget.agent['state'] == 'running';
-    final agentState = running
-        ? tr(context, '运行中', 'Working')
-        : tr(context, '空闲', 'Idle');
-    final linkLabel = node.connecting
+    final recent = widget.recent;
+    final work = widget.work;
+    final status = node.connecting
         ? tr(context, '连接中', 'Connecting')
         : !node.online
         ? tr(context, '离线', 'Offline')
-        : '${pathLabel(context, node.connectionPath)}${node.writable ? '' : tr(context, ' · 只读', ' · Read-only')}';
-    final linkColor = node.connecting
-        ? amber
-        : !node.online
-        ? scheme.outline
-        : node.connectionPath == 'P2P 直连'
-        ? teal
-        : scheme.primary;
+        : pathLabel(context, node.connectionPath);
+    final subtitle = node.online && source == null
+        ? widget.agent['runner'] == null
+              ? tr(context, '待接入客户端', 'Connect client')
+              : tr(context, '工作区不可用', 'Workspace unavailable')
+        : recent != null
+        ? sessionTitle(recent)
+        : provider != null && provider != widget.name
+        ? agentName(provider)
+        : tr(context, '选择工作区', 'Choose workspace');
     return Card(
       clipBehavior: Clip.antiAlias,
       child: Column(
         children: [
           ListTile(
-            contentPadding: const EdgeInsets.symmetric(
-              vertical: 6,
-              horizontal: 16,
-            ),
-            leading: Container(
-              height: 44,
-              width: 44,
-              decoration: BoxDecoration(
-                color: isOpenCode
-                    ? (Theme.of(context).brightness == Brightness.dark
-                          ? const Color(0xff39345d)
-                          : const Color(0xffebeafa))
-                    : scheme.primaryContainer,
-                borderRadius: BorderRadius.circular(14),
+            contentPadding: const EdgeInsets.only(left: 14, right: 6),
+            horizontalTitleGap: 12,
+            leading: Tooltip(
+              message: status,
+              child: Container(
+                height: 38,
+                width: 38,
+                decoration: BoxDecoration(
+                  color: scheme.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(
+                  provider == 'opencode'
+                      ? Icons.code_rounded
+                      : Icons.terminal_rounded,
+                  color: node.online ? scheme.primary : scheme.outline,
+                  size: 22,
+                ),
               ),
-              child: Icon(
-                isOpenCode ? Icons.code_rounded : Icons.terminal_rounded,
-                color: isOpenCode ? const Color(0xff887fe0) : scheme.primary,
-              ),
             ),
-            title: Text(
-              name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
-            ),
-            subtitle: Text(
-              [
-                if (node.online && source == null)
-                  widget.agent['runner'] == null
-                      ? tr(context, '待接入客户端', 'Connect client')
-                      : tr(context, '工作区不可用', 'Workspace unavailable')
-                else
-                  node.label,
-                if (provider != null && provider != widget.name)
-                  agentName(provider),
-              ].join(' · '),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-            onTap: opening ? null : develop,
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
+            title: Row(
               children: [
-                Tooltip(
-                  message: linkLabel,
-                  child: Semantics(
-                    label: '$agentState · $linkLabel',
-                    child: node.online && source == null
-                        ? Icon(
-                            Icons.info_outline,
-                            size: 19,
-                            color: scheme.onSurfaceVariant,
-                          )
-                        : Icon(Icons.circle, size: 11, color: linkColor),
+                Expanded(
+                  child: Text(
+                    agentName(widget.name),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
-                if (recentSession != null)
-                  IconButton(
-                    onPressed: canDevelop ? resumeRecent : null,
-                    icon: const Icon(Icons.play_arrow_rounded, size: 20),
-                    tooltip: tr(context, '继续最近会话', 'Resume recent session'),
-                    visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.all(4),
-                  ),
-                if (canDevelop)
-                  PopupMenuButton<String>(
-                    padding: EdgeInsets.zero,
-                    tooltip: tr(context, '工作会话', 'Work sessions'),
-                    onSelected: (value) {
-                      if (value == 'recent') {
-                        unawaited(resumeRecent());
-                      } else {
-                        unawaited(chooseSession());
-                      }
-                    },
-                    itemBuilder: (context) => [
-                      if (recentSession != null)
-                        PopupMenuItem(
-                          value: 'recent',
-                          child: Text(
-                            tr(context, '继续最近会话', 'Resume recent session'),
-                          ),
-                        ),
-                      PopupMenuItem(
-                        value: 'choose',
-                        child: Text(
-                          tr(context, '选择其他会话', 'Choose another session'),
-                        ),
-                      ),
-                    ],
+                if (widget.priority > 0)
+                  BadgeText(
+                    widget.priority == 2
+                        ? tr(context, '待确认', 'Review')
+                        : tr(context, '进行中', 'Running'),
                   ),
               ],
             ),
+            subtitle: Tooltip(
+              message: subtitle,
+              child: Text(
+                subtitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            onTap: opening ? null : develop,
+            trailing: recent != null && node.canSend && source != null
+                ? IconButton(
+                    onPressed: opening ? null : resumeRecent,
+                    icon: Icon(Icons.play_arrow_rounded, color: scheme.primary),
+                    tooltip: tr(context, '继续最近会话', 'Resume recent session'),
+                  )
+                : Padding(
+                    padding: const EdgeInsets.only(right: 12),
+                    child: Icon(
+                      source == null || !node.canSend
+                          ? Icons.info_outline
+                          : Icons.chevron_right_rounded,
+                      size: 20,
+                    ),
+                  ),
           ),
+          if (work != null && node.canSend)
+            InkWell(
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => CasePage(
+                    node,
+                    work['caseId'],
+                    work['peer'],
+                    agent: widget.name,
+                  ),
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 8, 16, 12),
+                child: Row(
+                  children: [
+                    Icon(
+                      work['incoming'] == true
+                          ? Icons.south_west
+                          : Icons.north_east,
+                      size: 15,
+                      color: scheme.primary,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        tr(
+                          context,
+                          '协作 · ${peerLabel(work['peer'])}',
+                          peerLabel(work['peer']),
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 125),
+                      child: Text(
+                        workStateLabel(context, work['state']),
+                        textAlign: TextAlign.end,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
+                    const Icon(Icons.chevron_right_rounded, size: 17),
+                  ],
+                ),
+              ),
+            ),
         ],
       ),
     );

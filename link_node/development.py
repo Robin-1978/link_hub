@@ -46,9 +46,12 @@ def native_client(kind, runner):
             return resolved
         if kind != "opencode":
             return shutil.which(str(Path.home() / ".local/bin" / path.name))
-    if Path(command).stem.lower() in (kind, kind + "-cli"):
-        if Path(command).is_absolute() and Path(command).is_file():
-            return command
+    if (
+        Path(command).stem.lower() in (kind, kind + "-cli")
+        and Path(command).is_absolute()
+        and Path(command).is_file()
+    ):
+        return command
     names = (
         ["opencode-cli.exe", "opencode.exe"] if os.name == "nt" and kind == "opencode" else [kind]
     )

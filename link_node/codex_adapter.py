@@ -11,8 +11,8 @@ from pathlib import Path
 from websockets.asyncio.client import unix_connect
 from websockets.exceptions import WebSocketException
 
-from .project_common import Entry, _queued_entries, cli, check_project, codex_display
 from .processes import hidden_process_kwargs
+from .project_common import Entry, _queued_entries, check_project, cli, codex_display
 from .project_requests import codex_prompt
 from .version import NODE_VERSION
 
@@ -167,7 +167,7 @@ class Codex:
             raise
         except (ConnectionError, OSError, WebSocketException):
             pass
-        except Exception as error:
+        except (ValueError, TypeError, KeyError, AttributeError, IndexError) as error:
             log.warning(
                 "Codex App Server reader failed error=%s detail=%s",
                 type(error).__name__,
@@ -624,9 +624,9 @@ class Codex:
             raise ValueError("invalid reasoning effort")
         if state in ("running", "waiting") and (model is not None or effort is not None):
             raise ValueError("wait for the current turn before changing model")
-        params = dict(
-            threadId=self.ident, input=[{"type": "text", "text": text}], clientUserMessageId=key
-        )
+        params = {
+            "threadId": self.ident, "input": [{"type": "text", "text": text}], "clientUserMessageId": key
+        }
         if state in ("running", "waiting"):
             check()
             turn_id = await self._active_turn_id()

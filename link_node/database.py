@@ -15,6 +15,11 @@ def open_database(path):
             UNIQUE(owner, id, peer));
         CREATE INDEX IF NOT EXISTS thread ON events(owner,thread,seq);
         CREATE INDEX IF NOT EXISTS conversation ON events(owner,peer,seq);
+        CREATE INDEX IF NOT EXISTS work_requests ON events(owner,seq)
+            WHERE json_extract(body,'$.kind')='request_task';
+        CREATE INDEX IF NOT EXISTS direct_replies
+            ON events(owner,peer,json_extract(body,'$.replyTo'))
+            WHERE state='received' AND json_extract(body,'$.replyTo') IS NOT NULL;
         CREATE INDEX IF NOT EXISTS pending ON events(state,peer,seq);
         CREATE TABLE IF NOT EXISTS mcp_cursors(
             owner TEXT NOT NULL, session TEXT NOT NULL, revision INTEGER NOT NULL,

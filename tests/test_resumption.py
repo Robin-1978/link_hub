@@ -218,7 +218,7 @@ def test_each_question_keeps_its_own_answer(lab):
     job = start(lab)
     req = job["request"]
     task = job["taskId"]
-    scope = dict(threadId=req["threadId"], caseId=req["caseId"])
+    scope = {"threadId": req["threadId"], "caseId": req["caseId"]}
 
     def question(job):
         lab.store.finish(B, task, job["claim"], "which?", status="waiting", background=True)
@@ -332,8 +332,10 @@ def test_sigterm_stops_runner(tmp_path):
         argv=[
             sys.executable,
             "-c",
-            "from pathlib import Path\nimport time,sys\nsys.stdin.read()\n"
-            "Path('began').touch()\ntime.sleep(1)\nPath('finished').touch()",
+            (
+                "from pathlib import Path\nimport time,sys\nsys.stdin.read()\n"
+                "Path('began').touch()\ntime.sleep(1)\nPath('finished').touch()"
+            ),
         ],
     )
     (home / "node.json").write_text(cfg.model_dump_json())

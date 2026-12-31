@@ -185,9 +185,11 @@ def mcp_servers(node, job, runner, timeout, on_request=None):
     token = secrets.token_urlsafe(32)
     profile = {"socket": str(node.home.resolve() / "node.sock"), "token": token, "scope": "task"}
     # Close the writer before MCP opens the profile, including on Windows.
-    f = tempfile.NamedTemporaryFile(mode="w", dir=node.home, prefix=".turn-", delete=False)
+    f = None
     try:
-        with f:
+        with tempfile.NamedTemporaryFile(
+            mode="w", dir=node.home, prefix=".turn-", delete=False
+        ) as f:
             json.dump(profile, f)
         node.turns[token] = Turn(node, job, contacts, timeout, on_request)
         try:
@@ -203,4 +205,5 @@ def mcp_servers(node, job, runner, timeout, on_request=None):
             del node.turns[token]
             node.store.changed.set()
     finally:
-        Path(f.name).unlink(missing_ok=True)
+        if f is not None:
+            Path(f.name).unlink(missing_ok=True)

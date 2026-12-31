@@ -18,6 +18,7 @@ from pydantic import Field, model_validator
 from .events import Event
 from .model import Model
 from .task_states import WORK_STATE_MAP
+
 _ID = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}$")
 ID_HASH_LENGTH = 40
 WORK_TYPES = {

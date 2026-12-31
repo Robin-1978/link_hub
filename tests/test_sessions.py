@@ -342,7 +342,7 @@ def test_chat_interrupted_replied_once_without_reexecution(pair):
     east, west = pair
     configure(west, "resume")
     west.cfg.agents["agent"].chatFrom = [A]
-    message = east.operate("agent", "send", dict(to=B, text="hello"))
+    message = east.operate("agent", "send", {"to": B, "text": "hello"})
     transfer(east, west)
     restart(west)
     assert west.store.next_chat(B)

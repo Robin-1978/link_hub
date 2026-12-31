@@ -6,8 +6,8 @@ import shutil
 import time
 from pathlib import Path
 
-from .local import private_directory
 from .events import Attachment
+from .local import private_directory
 
 MAX_SIZE = 32 * 1024 * 1024
 MAX_CHUNK = 64 * 1024

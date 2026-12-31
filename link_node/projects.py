@@ -19,9 +19,9 @@ from ._protocol import (
     DevelopmentReply,
     DevelopmentSend,
 )
-from .project_common import queued_details
 from .project_adapters import ACPProject
-from .project_registry import PROVIDERS  # noqa: F401  # re-exported for local test adapters
+from .project_common import queued_details
+from .project_registry import PROVIDERS  # re-exported for local test adapters
 
 log = logging.getLogger(__name__)
 
@@ -359,12 +359,9 @@ async def dispatch(node, device, query):
         if not send:
             state, entries = await adapter.read(state)
             queued = await adapter.queued() if hasattr(adapter, "queued") else []
-            if queued:
-                # Keep the provider queue separate from the native transcript.
-                # The client renders these inputs in its waiting area until a
-                # later read places them in the authoritative session history.
-                if state == "idle":
-                    state = "waiting"
+            # Provider queue entries stay separate from the authoritative transcript.
+            if queued and state == "idle":
+                state = "waiting"
             result = progress(state, entries)
             if queued:
                 result["queued"] = len(queued)

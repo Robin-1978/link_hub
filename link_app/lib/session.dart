@@ -850,8 +850,10 @@ class NodeSession extends ChangeNotifier {
     _scheduleConversationFallback();
   }
 
-  Future<Json> readCase(String caseId, int cursor) =>
-      _read(Wire.caseGet, {'caseId': caseId, 'cursor': cursor});
+  Future<Json> readCase(String caseId, int cursor, {String? agent}) => _read(
+    Wire.caseGet,
+    {'caseId': caseId, 'cursor': cursor, 'asIdentity': ?agent},
+  );
 
   Future<Json> _attachmentCall(String method, Json params) async {
     final channel = _channel;

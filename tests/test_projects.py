@@ -6,11 +6,12 @@ from contextlib import asynccontextmanager
 from types import SimpleNamespace
 
 import pytest
+from test_devices import enable_chat_runner
 
 from link_node import _protocol as rpc
 from link_node import contacts, development, projects
-from link_node.codex_adapter import Codex
 from link_node.__main__ import Node
+from link_node.codex_adapter import Codex
 from link_node.config import Hub, Runner, initialize
 from link_node.device_api import Session
 from link_node.opencode_adapter import OpenCode
@@ -20,7 +21,6 @@ from link_node.project_adapters import (
 )
 from link_node.project_common import Entry, queued_details, queued_summaries
 from link_node.project_requests import Prompt, codex_prompt, opencode_prompt
-from test_devices import enable_chat_runner
 
 
 @pytest.fixture
@@ -287,7 +287,7 @@ def test_codex_model_projection_includes_reasoning_efforts():
 
 @pytest.mark.asyncio
 async def test_opencode_models_include_all_variants_and_do_not_truncate():
-    client = OpenCode(dict(native="ses_123"))
+    client = OpenCode({"native": "ses_123"})
 
     async def get(path):
         assert path == "/api/model"
@@ -317,7 +317,7 @@ async def test_opencode_models_include_all_variants_and_do_not_truncate():
         }
     ]
 
-    client = OpenCode(dict(native="ses_123"))
+    client = OpenCode({"native": "ses_123"})
 
     async def get_many(path):
         return [
@@ -338,7 +338,7 @@ async def test_opencode_models_include_all_variants_and_do_not_truncate():
 
 @pytest.mark.asyncio
 async def test_opencode_effort_only_updates_the_current_model(tmp_path):
-    client = OpenCode(dict(native="ses_123"))
+    client = OpenCode({"native": "ses_123"})
     posted = []
     project = tmp_path / "project"
     project.mkdir()
@@ -432,7 +432,7 @@ def client(machine, monkeypatch, tmp_path):
             return f"ses_new{len(calls)}"
 
     monkeypatch.setitem(projects.PROVIDERS, "opencode", Fake)
-    data = dict(device="phone", workspace=str(workspace))
+    data = {"device": "phone", "workspace": str(workspace)}
     for _ in range(2):
         assert machine.management.owner_action("enable-development", json.dumps(data).encode()) == {
             "providers": ["opencode"]
@@ -505,6 +505,31 @@ def device(node, ident):
     )
 
 
+async def test_share_state_only_reports_verified_activity_or_open_prompts(machine, shared):
+    share, _ = shared
+    phone = device(machine, "phone")
+    requests = machine.requests
+
+    def summary():
+        requests.update_revision()
+        return phone.version()[1]["admin"]["development"][0]
+
+    client = requests.clients[share] = SimpleNamespace(live_active=True)
+    ready = requests.ready[share] = asyncio.Event()
+    assert "state" not in summary()
+    before = requests.revision
+    ready.set()
+    assert summary()["state"] == "running"
+    assert requests.revision > before
+    before = requests.revision
+    assert summary()["state"] == "running" and requests.revision == before
+    client.live_active = False
+    assert summary()["state"] == "idle" and requests.revision > before
+    requests.pending[share] = {"test": SimpleNamespace(data={"id": "confirm"})}
+    assert summary()["state"] == "waiting" and summary()["pending"] == "confirm"
+    assert "development" not in device(machine, "other").version()[1]["admin"]
+
+
 @pytest.mark.parametrize("remove_binding", [False, True])
 async def test_scope_receipts_and_revocation(machine, shared, remove_binding):
     share, calls = shared
@@ -519,19 +544,19 @@ async def test_scope_receipts_and_revocation(machine, shared, remove_binding):
         jsonrpc="2.0",
         id="a",
         method="development.send",
-        params=dict(share=share, text="work", clientRequestId="r"),
+        params={"share": share, "text": "work", "clientRequestId": "r"},
     )
     with pytest.raises(PermissionError):
         await other.dispatch(req)
     for _ in range(2):
-        assert await phone.dispatch(req) == dict(state="queued")
+        assert await phone.dispatch(req) == {"state": "queued"}
     assert machine.last_native_key == "r"
     req.params["text"] = "uncertain"
     with pytest.raises(ValueError):
         await phone.dispatch(req)
     req.params["clientRequestId"] = "r2"
     for _ in range(2):
-        assert await phone.dispatch(req) == dict(state="unknown")
+        assert await phone.dispatch(req) == {"state": "unknown"}
     assert calls == ["work", "uncertain"]
     with machine.store.db as db:
         if remove_binding:
@@ -586,7 +611,7 @@ async def test_native_read_timeout_is_not_reported_as_offline(machine, shared, m
 
 
 async def test_codex_command_and_question_events():
-    client = Codex(dict(native="native"))
+    client = Codex({"native": "native"})
     client.pending = {}
     out = []
 
@@ -594,30 +619,30 @@ async def test_codex_command_and_question_events():
         out.append(json.loads(data))
 
     client.ws = SimpleNamespace(send=send)
-    event = dict(
-        method="item/commandExecution/requestApproval",
-        id=9,
-        params=dict(threadId="native", turnId="turn", command="pytest", cwd="/project"),
-    )
+    event = {
+        "method": "item/commandExecution/requestApproval",
+        "id": 9,
+        "params": {"threadId": "native", "turnId": "turn", "command": "pytest", "cwd": "/project"},
+    }
     client.event(event)
     first = client.pending[9]
     assert "pytest" in first.data["detail"] and "/project" in first.data["detail"]
     await first.submit(False, lambda: None)
     assert out.pop() == {"id": 9, "result": {"decision": "decline"}}
-    client.event(dict(method="serverRequest/resolved", params=dict(threadId="native", requestId=9)))
+    client.event({"method": "serverRequest/resolved", "params": {"threadId": "native", "requestId": 9}})
     assert not client.pending
     event["params"]["additionalPermissions"] = {"network": True}
     assert not codex_prompt(client, event)
-    question = dict(
-        id="platform",
-        question="Choose a platform",
-        options=[dict(label="Linux", description="x86")],
-    )
-    ask = dict(
-        id=10,
-        method="item/tool/requestUserInput",
-        params=dict(threadId="other", turnId="turn", questions=[question]),
-    )
+    question = {
+        "id": "platform",
+        "question": "Choose a platform",
+        "options": [{"label": "Linux", "description": "x86"}],
+    }
+    ask = {
+        "id": 10,
+        "method": "item/tool/requestUserInput",
+        "params": {"threadId": "other", "turnId": "turn", "questions": [question]},
+    }
     client.event(ask)
     assert not client.pending
     ask["params"]["threadId"] = "native"
@@ -632,35 +657,35 @@ async def test_codex_command_and_question_events():
         reply.answers = {"0": bad}
         with pytest.raises(ValueError):
             prompt.validate(reply)
-    client.event(dict(method="turn/completed", params=dict(threadId="native", turn={"id": "turn"})))
+    client.event({"method": "turn/completed", "params": {"threadId": "native", "turn": {"id": "turn"}}})
     assert not client.pending
     question["isSecret"] = True
     assert not codex_prompt(client, ask)
 
 
 async def test_codex_live_events_are_readable_and_versioned():
-    client = Codex(dict(native="native"))
+    client = Codex({"native": "native"})
     client.event(
-        dict(
-            method="turn/started",
-            params={"threadId": "native", "turn": {"id": "turn"}},
-        )
+        {
+            "method": "turn/started",
+            "params": {"threadId": "native", "turn": {"id": "turn"}},
+        }
     )
     client.event(
-        dict(
-            method="item/started",
-            params={
+        {
+            "method": "item/started",
+            "params": {
                 "threadId": "native",
                 "item": {"id": "item", "type": "agentMessage", "text": None},
             },
-        )
+        }
     )
     before = client.live_revision
     client.event(
-        dict(
-            method="item/agentMessage/delta",
-            params={"threadId": "native", "itemId": "item", "delta": "实时输出"},
-        )
+        {
+            "method": "item/agentMessage/delta",
+            "params": {"threadId": "native", "itemId": "item", "delta": "实时输出"},
+        }
     )
     assert client.live_revision > before
     assert client.live_active
@@ -668,26 +693,26 @@ async def test_codex_live_events_are_readable_and_versioned():
     assert live[0][0:2] == ("assistant", "实时输出")
     assert live[0][2]["entryId"].startswith("codex:")
     client.event(
-        dict(
-            method="turn/completed",
-            params={"threadId": "native", "turn": {"id": "turn"}},
-        )
+        {
+            "method": "turn/completed",
+            "params": {"threadId": "native", "turn": {"id": "turn"}},
+        }
     )
     assert not client.live_active
 
 
 async def test_codex_new_user_item_starts_a_new_live_slice():
-    client = Codex(dict(native="native"))
+    client = Codex({"native": "native"})
     client.event(
-        dict(
-            method="turn/started",
-            params={"threadId": "native", "turn": {"id": "turn"}},
-        )
+        {
+            "method": "turn/started",
+            "params": {"threadId": "native", "turn": {"id": "turn"}},
+        }
     )
     client.event(
-        dict(
-            method="item/started",
-            params={
+        {
+            "method": "item/started",
+            "params": {
                 "threadId": "native",
                 "item": {
                     "id": "old-tool",
@@ -695,12 +720,12 @@ async def test_codex_new_user_item_starts_a_new_live_slice():
                     "command": "old command",
                 },
             },
-        )
+        }
     )
     client.event(
-        dict(
-            method="item/started",
-            params={
+        {
+            "method": "item/started",
+            "params": {
                 "threadId": "native",
                 "item": {
                     "id": "new-user",
@@ -708,12 +733,12 @@ async def test_codex_new_user_item_starts_a_new_live_slice():
                     "content": [{"type": "text", "text": "巡检合入也要保留"}],
                 },
             },
-        )
+        }
     )
     client.event(
-        dict(
-            method="item/started",
-            params={
+        {
+            "method": "item/started",
+            "params": {
                 "threadId": "native",
                 "item": {
                     "id": "new-tool",
@@ -721,7 +746,7 @@ async def test_codex_new_user_item_starts_a_new_live_slice():
                     "command": "new command",
                 },
             },
-        )
+        }
     )
     live = client.live_entries()
     assert [item[0] for item in live] == ["user", "tool"]
@@ -730,21 +755,21 @@ async def test_codex_new_user_item_starts_a_new_live_slice():
 
 
 async def test_codex_late_watcher_keeps_an_active_item_live():
-    client = Codex(dict(native="native"))
+    client = Codex({"native": "native"})
     client.event(
-        dict(
-            method="item/started",
-            params={
+        {
+            "method": "item/started",
+            "params": {
                 "threadId": "native",
                 "item": {"id": "item", "type": "commandExecution", "command": "pwd"},
             },
-        )
+        }
     )
     assert client.live_active
 
 
 async def test_native_model_selection_is_forwarded(tmp_path):
-    codex = Codex(dict(native="native"))
+    codex = Codex({"native": "native"})
     calls = []
 
     async def codex_rpc(method, **params):
@@ -767,7 +792,7 @@ async def test_native_model_selection_is_forwarded(tmp_path):
     assert calls[-1][0] == "turn/start"
     assert calls[-1][1]["model"] == "gpt-test"
 
-    opencode = OpenCode(dict(native="ses_123"))
+    opencode = OpenCode({"native": "ses_123"})
     posted = []
 
     async def get(path):
@@ -797,7 +822,7 @@ async def test_native_model_selection_is_forwarded(tmp_path):
 
 
 async def test_opencode_stale_decision_and_choice_mapping():
-    client = OpenCode(dict(native="ses_123"))
+    client = OpenCode({"native": "ses_123"})
     current = []
     out = []
 
@@ -809,23 +834,23 @@ async def test_opencode_stale_decision_and_choice_mapping():
 
     client.get = get
     client.post = post
-    permission = dict(id="per_1", sessionID=client.ident, action="shell", resources=["test"])
+    permission = {"id": "per_1", "sessionID": client.ident, "action": "shell", "resources": ["test"]}
     prompt = opencode_prompt(client, "permission", permission)
     with pytest.raises(ValueError):
         await prompt.submit(True, lambda: None)
     current.append(permission)
     await prompt.submit(True, lambda: None)
     assert out.pop() == (client.path + "/permission/per_1/reply", {"decision": "once"})
-    item = dict(
-        id="frm_1",
-        sessionID=client.ident,
-        title="Confirm",
-        fields=[
-            dict(type="boolean", key="ok"),
-            dict(type="multiselect", key="targets", options=[dict(label="Phone", value="arm")]),
-            dict(type="string", key="name"),
+    item = {
+        "id": "frm_1",
+        "sessionID": client.ident,
+        "title": "Confirm",
+        "fields": [
+            {"type": "boolean", "key": "ok"},
+            {"type": "multiselect", "key": "targets", "options": [{"label": "Phone", "value": "arm"}]},
+            {"type": "string", "key": "name"},
         ],
-    )
+    }
     current.append(item)
     prompt = opencode_prompt(client, "form", item)
     reply = rpc.DevelopmentReply(
@@ -845,7 +870,7 @@ async def test_opencode_stale_decision_and_choice_mapping():
 
 
 async def test_opencode_active_send_steers_at_the_next_step_boundary():
-    client = OpenCode(dict(native="ses_123"))
+    client = OpenCode({"native": "ses_123"})
     posted = []
 
     async def post(path, data):
@@ -863,7 +888,7 @@ async def test_opencode_active_send_steers_at_the_next_step_boundary():
 
 
 async def test_opencode_read_keeps_native_content_order():
-    client = OpenCode(dict(native="ses_123"))
+    client = OpenCode({"native": "ses_123"})
 
     async def get(path):
         if path.endswith("/message?limit=24&order=desc"):
@@ -890,7 +915,7 @@ async def test_opencode_read_keeps_native_content_order():
 
 
 async def test_opencode_read_keeps_terminal_assistant_text_as_final_result():
-    client = OpenCode(dict(native="ses_123"))
+    client = OpenCode({"native": "ses_123"})
 
     async def get(path):
         if path.endswith("/message?limit=24&order=desc"):
@@ -931,7 +956,7 @@ async def test_opencode_read_keeps_terminal_assistant_text_as_final_result():
 
 
 async def test_codex_active_send_steers_and_only_returns_visible_text():
-    client = Codex(dict(native="native", since=2000))
+    client = Codex({"native": "native", "since": 2000})
     client.live_turn = "turn-1"
     calls = []
 
@@ -939,13 +964,13 @@ async def test_codex_active_send_steers_and_only_returns_visible_text():
         calls.append((method, params))
         return {
             "data": [
-                dict(
-                    startedAt=t,
-                    items=[
-                        dict(type="agentMessage", text=str(t)),
-                        dict(type="reasoning", text="hidden"),
+                {
+                    "startedAt": t,
+                    "items": [
+                        {"type": "agentMessage", "text": str(t)},
+                        {"type": "reasoning", "text": "hidden"},
                     ],
-                )
+                }
                 for t in (2, 1)
             ]
         }
@@ -969,7 +994,7 @@ async def test_codex_active_send_steers_and_only_returns_visible_text():
 
 
 async def test_codex_interrupt_processes_pending_steer_immediately():
-    client = Codex(dict(native="native"))
+    client = Codex({"native": "native"})
     client.live_turn = "turn-1"
     client.pending_steers["request-1"] = {"text": "立即处理", "turnId": "turn-1"}
     calls = []
@@ -986,7 +1011,7 @@ async def test_codex_interrupt_processes_pending_steer_immediately():
 
 
 async def test_codex_active_send_uses_durable_queue_without_a_turn_id():
-    client = Codex(dict(native="native"))
+    client = Codex({"native": "native"})
     calls = []
 
     async def rpc_call(method, **params):
@@ -1001,7 +1026,7 @@ async def test_codex_active_send_uses_durable_queue_without_a_turn_id():
 
 
 async def test_codex_read_expands_the_active_turn_for_live_agent_output():
-    client = Codex(dict(native="native"))
+    client = Codex({"native": "native"})
     calls = []
 
     async def rpc_call(method, **params):
@@ -1054,14 +1079,14 @@ async def test_codex_read_expands_the_active_turn_for_live_agent_output():
 
 
 async def test_codex_queue_change_wakes_the_native_projection():
-    client = Codex(dict(native="native"))
+    client = Codex({"native": "native"})
     before = client.live_revision
-    client.event(dict(method="thread/queue/changed", params={"threadId": "native"}))
+    client.event({"method": "thread/queue/changed", "params": {"threadId": "native"}})
     assert client.live_revision == before + 1
 
 
 async def test_codex_queue_native_uses_the_shared_app_server_queue():
-    client = Codex(dict(native="native"))
+    client = Codex({"native": "native"})
     calls = []
 
     async def rpc_call(method, **params):
@@ -1083,7 +1108,7 @@ async def test_codex_queue_native_uses_the_shared_app_server_queue():
 
 
 async def test_codex_steer_native_uses_the_active_turn_boundary():
-    client = Codex(dict(native="native"))
+    client = Codex({"native": "native"})
     calls = []
 
     async def rpc_call(method, **params):
@@ -1106,7 +1131,7 @@ async def test_codex_steer_native_uses_the_active_turn_boundary():
 
 
 async def test_codex_interrupt_starts_the_parked_queue():
-    client = Codex(dict(native="native"))
+    client = Codex({"native": "native"})
     client.live_turn = "turn-1"
     calls = []
 
@@ -1137,8 +1162,9 @@ async def test_codex_interrupt_starts_the_parked_queue():
 
 
 async def test_development_attachment_is_materialized_for_native_tools(machine, tmp_path):
-    from link_node.projects import materialize_attachments
     import hashlib
+
+    from link_node.projects import materialize_attachments
 
     metadata = {
         "id": "attachment-1",
@@ -1161,7 +1187,7 @@ async def test_development_attachment_is_materialized_for_native_tools(machine, 
 
 
 async def test_opencode_interrupt_promotes_the_first_queued_input():
-    client = OpenCode(dict(native="ses_123"))
+    client = OpenCode({"native": "ses_123"})
     calls = []
 
     async def post(path, data):
@@ -1170,7 +1196,6 @@ async def test_opencode_interrupt_promotes_the_first_queued_input():
 
     async def patch(path, data):
         calls.append(("patch", path, data))
-        return None
 
     async def get(path):
         calls.append(("get", path))
@@ -1233,7 +1258,7 @@ async def test_discovery_and_authority(machine, client):
                 jsonrpc="2.0",
                 id="1",
                 method="admin.action",
-                params=dict(operation="enable-development", data={}),
+                params={"operation": "enable-development", "data": {}},
             )
         )
     with pytest.raises(ValueError):

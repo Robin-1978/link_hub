@@ -33,6 +33,7 @@ class OpenCode:
         self._models = None
         self._service = None
         self._service_retry_at = 0.0
+        self.live_active = None
 
     @asynccontextmanager
     async def connect(self):
@@ -129,6 +130,15 @@ class OpenCode:
             items.clear()
             items.update(current)
             self.ready.set()
+            # Optional status must neither launch a CLI nor hide an approval.
+            if self._service:
+                try:
+                    active = await self._service.request("GET", "/api/session/active")
+                    self.live_active = self.ident in active["data"]
+                except (OSError, ValueError, KeyError, TypeError):
+                    self.live_active = None
+            else:
+                self.live_active = None
 
         while True:
             await asyncio.wait_for(poll(), 12)
@@ -137,7 +147,8 @@ class OpenCode:
     async def verify(self):
         await self.verify_project()
         active = await self.get("/api/session/active")
-        return "running" if self.ident in active else "idle"
+        self.live_active = self.ident in active
+        return "running" if self.live_active else "idle"
 
     async def queued(self):
         items = await self.get(self.path + "/inbox")
@@ -309,7 +320,7 @@ class OpenCode:
         items = await self.get(self.path + "/message?limit=24&order=desc")
         entries = []
         for item in reversed(items):
-            def metadata(suffix=None, **extra):
+            def metadata(suffix=None, *, item=item, **extra):
                 values = {"entryId": stable_entry_id(item, "opencode", suffix)}
                 values.update({key: value for key, value in extra.items() if value is not None})
                 return values

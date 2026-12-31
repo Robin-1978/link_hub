@@ -9,29 +9,28 @@ import 'ui.dart';
 import 'work.dart';
 
 class LinkInboxCard extends StatelessWidget {
-  const LinkInboxCard(this.sessions, this.inbox, {super.key});
+  const LinkInboxCard(this.sessions, this.inbox, this.overview, {super.key});
+  final String overview;
   final List<NodeSession> sessions;
   final Inbox inbox;
 
   @override
   Widget build(BuildContext context) {
     final unread = inbox.newCount;
-    final subtitle = unread > 0
-        ? tr(
-            context,
-            '$unread 条未读 · ${inbox.recent.length} 个会话',
-            '$unread unread · ${inbox.recent.length} conversations',
-          )
-        : inbox.recent.isEmpty
-        ? tr(context, '暂无动态 · 查看收件箱', 'No activity · Open inbox')
+    final questions = inbox.attention.length;
+    final subtitle = questions == 0
+        ? overview
         : tr(
             context,
-            '${inbox.recent.length} 个会话 · 查看最近动态',
-            '${inbox.recent.length} conversations · View recent activity',
+            '$overview · $questions 待处理',
+            '$overview · $questions pending',
           );
     return Card(
       child: ListTile(
-        leading: const Icon(Icons.inbox_outlined, color: teal),
+        leading: Icon(
+          Icons.inbox_outlined,
+          color: Theme.of(context).colorScheme.primary,
+        ),
         title: const LocalizedText('Link 收件箱', english: 'Link Inbox'),
         subtitle: Text(subtitle),
         trailing: Badge.count(

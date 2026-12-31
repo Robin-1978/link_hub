@@ -7,7 +7,6 @@ silently grow different state machines.
 
 from __future__ import annotations
 
-
 TASK_STATES = frozenset(
     {
         "approval",
