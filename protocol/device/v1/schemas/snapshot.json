@@ -11,7 +11,7 @@
     "runner": {"type": "null"},
     "automatic": {"const": false},
     "executionMode": {"enum": [null, "trusted", "restricted"]},
-    "state": {"type": "string", "enum": ["idle", "running"]},
+    "state": {"type": "string", "enum": ["idle", "running", "unavailable"]},
     "peers": {
       "type": "array",
       "items": {
@@ -71,7 +71,7 @@
             "provider": {"enum": ["codex", "opencode", "claude", "pi", "cursor", "grok-build"]},
             "automatic": {"type": "boolean"},
             "executionMode": {"enum": [null, "trusted", "restricted"]},
-            "state": {"type": "string", "enum": ["idle", "running"]},
+            "state": {"type": "string", "enum": ["idle", "running", "unavailable"]},
             "workSummary": {
               "type": "object", "additionalProperties": false, "required": ["item", "total"],
               "properties": {

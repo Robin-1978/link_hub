@@ -110,3 +110,31 @@ async def test_connect_with_workspace_before_or_after_binding(tmp_path, monkeypa
         )
     finally:
         node.store.db.close()
+
+
+async def test_dead_worker_keeps_other_agents_and_control_socket_available(tmp_path, monkeypatch):
+    from link_node.config import Runner
+
+    home = tmp_path / "local"
+    await bootstrap_node(home, "local", ["first", "second"], "owner")
+    node = Node(home)
+    for name in ("first", "second"):
+        node.cfg.agents[name].runner = Runner(kind="json", argv=["fixture"])
+
+    async def worker(node, name, runner):
+        if name == "first":
+            raise RuntimeError("simulated unexpected exit")
+        await asyncio.Future()
+
+    monkeypatch.setattr("link_node.__main__.worker", worker)
+    server = asyncio.create_task(node.run(0))
+    try:
+        await wait(lambda: "second" in node.workers and "first" not in node.workers)
+        status = await owner_cli.call(home, "status")
+        assert status["healthy"]
+        assert status["agents"]["first"]["state"] == "unavailable"
+        assert status["agents"]["second"]["state"] == "idle"
+        assert not server.done() and not node.workers["second"].done()
+    finally:
+        server.cancel()
+        await asyncio.gather(server, return_exceptions=True)

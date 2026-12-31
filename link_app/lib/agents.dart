@@ -324,7 +324,13 @@ class _AgentCardState extends State<_AgentCard> {
         : !node.online
         ? tr(context, '离线', 'Offline')
         : pathLabel(context, node.connectionPath);
-    final subtitle = node.online && source == null
+    final subtitle = node.online && widget.agent['state'] == 'unavailable'
+        ? tr(
+            context,
+            '后台协作已停止，请在电脑上检查',
+            'Background worker stopped. Check the computer.',
+          )
+        : node.online && source == null
         ? widget.agent['runner'] == null
               ? tr(context, '待接入客户端', 'Connect client')
               : tr(context, '工作区不可用', 'Workspace unavailable')

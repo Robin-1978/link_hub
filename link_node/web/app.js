@@ -215,6 +215,9 @@ function connectClient() {
   info("本机 Agent", agent.self);
   if (agent.runner) {
     info("本机客户端", agent.client || agent.runner.toUpperCase());
+    if (agent.state === "unavailable") {
+      info("后台协作", "已停止，请检查运行器和未完成的工作");
+    }
     if (agent.client) {
       explain(agent.installed ? "已找到客户端。请在电脑上完成登录，手机可从工作台选择项目。" :
         "当前服务账号找不到客户端。请检查安装路径和运行 Node 的用户。");

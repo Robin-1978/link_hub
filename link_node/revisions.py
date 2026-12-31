@@ -29,6 +29,8 @@ def console_revision(node):
     paths = json.dumps(dict(node.paths), sort_keys=True, default=str)
     return (
         paths,
+        frozenset(node.online),
+        tuple(node.workers),
         pairing,
         json.dumps(node.membership.state, sort_keys=True, default=str),
         node.management.revision,

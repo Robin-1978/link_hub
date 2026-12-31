@@ -18,6 +18,8 @@ class _Node:
     )
     membership = SimpleNamespace(online=True, number=2, state={"online": True, "number": 2})
     requests = SimpleNamespace(revision=5)
+    online: ClassVar[set] = {"west"}
+    workers: ClassVar[dict] = {}
     paths: ClassVar[dict] = {"west": "direct"}
     cfg = SimpleNamespace(agents={"one": object(), "two": object()})
 

@@ -70,6 +70,8 @@
       "properties": {
         "state": {"enum": ["idle", "running", "waiting", "failed", "offline", "unknown"]},
         "reason": {"type": "string"},
+        "controls": {"type": "array", "uniqueItems": true,
+          "items": {"enum": ["interrupt", "steer", "model", "effort"]}},
         "steerPending": {"type": "integer", "minimum": 0},
         "queue": {"type": "array", "maxItems": 8, "items": {
           "type": "object", "required": ["text", "delivery", "origin"], "additionalProperties": false,
@@ -124,13 +126,15 @@
     "Models": {
       "type": "object", "additionalProperties": false, "required": ["models"],
       "properties": {
+        "efforts": {"type": "array", "maxItems": 32, "items": {"$ref": "../../../common/v1/types.json#/definitions/ID"}},
+        "currentEffort": {"$ref": "../../../common/v1/types.json#/definitions/ID"},
         "current": {"$ref": "../../../common/v1/types.json#/definitions/ModelRef"},
         "models": {"type": "array", "maxItems": 200, "items": {"$ref": "#/definitions/Model"}}
       }
     },
     "Receipt": {
       "type": "object", "additionalProperties": false, "required": ["state"],
-      "properties": {"state": {"enum": ["accepted", "queued", "steered", "unknown", "offline"]},
+      "properties": {"state": {"enum": ["accepted", "queued", "steered", "busy", "rejected", "unknown", "offline"]},
         "reason": {"type": "string"}}
     },
     "InterruptReceipt": {

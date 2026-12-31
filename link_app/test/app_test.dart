@@ -71,6 +71,8 @@ class FakeNode implements Channel {
   List<Json> developmentMessages = const [];
   List<Json> developmentQueue = const [];
   int developmentSteerPending = 0;
+  List<String> controls = const ['model', 'effort', 'steer', 'interrupt'];
+  String turnState = 'running';
   @override
   Stream<Json> get changes => changed.stream;
   @override
@@ -119,10 +121,20 @@ class FakeNode implements Channel {
           },
         ];
         return {'state': 'opened', 'share': 'active'};
+      case Wire.developmentModels:
+        return {
+          'models': [
+            {'id': 'small', 'title': 'Small'},
+            {'id': 'large', 'title': 'Large'},
+          ],
+          'current': 'small',
+          'efforts': ['low', 'high'],
+        };
       case Wire.developmentRead:
         await projectPause?.future;
         return {
-          'state': prompt == null ? 'running' : 'waiting',
+          'state': prompt == null ? turnState : 'waiting',
+          'controls': controls,
           'messages': developmentMessages,
           'queued': developmentQueue.length,
           'queue': developmentQueue,
@@ -724,6 +736,71 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('已插入当前工作，将在下一个工具步骤后处理'), findsOneWidget);
     expect(find.text('已提交到原生会话'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('ACP presents only supported controls and keeps a busy draft', (
+    tester,
+  ) async {
+    final project = <String, dynamic>{
+      'id': 'active',
+      'agent': 'pi',
+      'provider': 'pi',
+      'title': 'Test Pi',
+    };
+    final fake = FakeNode()
+      ..controls = ['interrupt']
+      ..admin = {
+        'identities': <Json>[
+          {
+            'name': 'pi',
+            'self': 'east/pi',
+            'human': false,
+            'provider': 'pi',
+            'peers': <Json>[],
+            'rooms': <String>[],
+          },
+        ],
+        'development': [project],
+      };
+    final session = createSession(fake, admin: true);
+    await session.start();
+    await tester.pumpWidget(
+      MaterialApp(theme: linkTheme(), home: DevelopmentPage(session, project)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.tune_rounded), findsNothing);
+    expect(find.byTooltip('停止当前运行'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'keep this');
+    await tester.pump();
+    expect(find.byTooltip('插入当前'), findsNothing);
+    final send = find.widgetWithIcon(IconButton, Icons.arrow_upward_rounded);
+    expect(tester.widget<IconButton>(send).onPressed, isNull);
+    fake
+      ..controls = ['model', 'effort', 'interrupt']
+      ..turnState = 'idle'
+      ..developmentSendState = 'busy'
+      ..changed.add({});
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('停止当前运行'), findsNothing);
+    await tester.tap(find.byIcon(Icons.tune_rounded));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('模型 ·').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Large'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.tune_rounded));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('推理强度 ·').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('high'));
+    await tester.pumpAndSettle();
+    await tester.tap(send);
+    await tester.pumpAndSettle();
+    expect(fake.writes.single['model'], 'large');
+    expect(fake.writes.single['effort'], 'high');
+    expect(find.text('keep this'), findsOneWidget);
+    expect(find.text('当前会话仍在运行，草稿已保留'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 

@@ -68,59 +68,115 @@ def adapter_command(adapter, executable=None):
     return command
 
 
-async def acp(proc, cwd, prompt, servers, session=None, on_permission=None):
-    async def write(obj):
-        proc.stdin.write(json.dumps({"jsonrpc": "2.0", **obj}).encode() + b"\n")
-        await proc.stdin.drain()
+class ACPConnection:
+    """One stdio reader for setup, settings and one cancellable prompt."""
 
-    chunks = []
-    size = 0
+    def __init__(self, proc):
+        self.proc = proc
+        self.ident = None
+        self.options = []
+        self.seq = 0
 
-    async def rpc(i, method, params):
-        nonlocal size
-        await write({"id": i, "method": method, "params": params})
+    async def write(self, **obj):
+        self.proc.stdin.write(json.dumps({"jsonrpc": "2.0", **obj}).encode() + b"\n")
+        await self.proc.stdin.drain()
+
+    async def rpc(self, method, params, on_permission=None, on_update=None):
+        self.seq += 1
+        await self.write(id=self.seq, method=method, params=params)
         while True:
-            line = await proc.stdout.readline()
+            line = await self.proc.stdout.readline()
             if not line:
                 raise ChildProcessError("ACP process closed the stream before replying")
             packet = json.loads(line)
-            if "method" not in packet and packet.get("id") == i:
+            if "method" not in packet and packet.get("id") == self.seq:
                 if "error" in packet:
                     raise ValueError("ACP request failed")
-                return packet["result"]
+                return packet["result"] or {}
+            data = packet.get("params") or {}
             if packet.get("method") == "session/update":
-                if (
-                    method != "session/prompt"
-                    or packet["params"]["sessionId"] != params["sessionId"]
-                ):
-                    continue
-                update = packet["params"]["update"]
-                if update["sessionUpdate"] == "tool_call":
-                    # Text before a tool call is progress, not the answer to return to the requester.
-                    chunks.clear()
-                    size = 0
-                elif update["sessionUpdate"] == "agent_message_chunk":
-                    content = update["content"]
-                    if content["type"] == "text":
-                        size += len(content["text"])
-                        if size > 8192:
-                            raise ValueError("response exceeds limit")
-                        chunks.append(content["text"])
+                # Loading a session may replay its old transcript.
+                if on_update and data.get("sessionId") == self.ident:
+                    update = data["update"]
+                    if update["sessionUpdate"] == "config_option_update":
+                        self.options = update["configOptions"]
+                    on_update(update)
             elif "id" in packet:
                 if packet.get("method") == "session/request_permission":
-                    if on_permission is None:
-                        result = {"outcome": {"outcome": "cancelled"}}
-                    else:
-                        result = await on_permission(packet.get("params") or {})
-                    await write({"id": packet["id"], "result": result})
+                    result = {"outcome": {"outcome": "cancelled"}}
+                    if on_permission and data.get("sessionId", self.ident) == self.ident:
+                        result = await on_permission(data)
+                    await self.write(id=packet["id"], result=result)
                 else:
-                    await write(
-                        {"id": packet["id"], "error": {"code": -32601, "message": "Unavailable"}}
+                    await self.write(
+                        id=packet["id"], error={"code": -32601, "message": "Unavailable"}
                     )
 
-    init = await rpc(1, "initialize", {"protocolVersion": 1, "clientCapabilities": {}})
-    if init["protocolVersion"] != 1:
-        raise ValueError("unsupported ACP version")
+    async def initialize(self):
+        info = await self.rpc("initialize", {"protocolVersion": 1, "clientCapabilities": {}})
+        if info["protocolVersion"] != 1:
+            raise ValueError("unsupported ACP version")
+        capabilities = info.get("agentCapabilities") or {}
+        methods = capabilities.get("sessionCapabilities") or {}
+        self.restore = None
+        if isinstance(methods.get("resume"), dict):
+            self.restore = "session/resume"
+        elif capabilities.get("loadSession") is True:
+            self.restore = "session/load"
+        return info
+
+    async def open(self, cwd, servers, native=None):
+        params = {"cwd": str(cwd), "mcpServers": servers}
+        if native:
+            if not self.restore:
+                raise ValueError("ACP client cannot resume the bound session")
+            result = await self.rpc(self.restore, {**params, "sessionId": native})
+            self.ident = native
+        else:
+            result = await self.rpc("session/new", params)
+            self.ident = result["sessionId"]
+        if not isinstance(self.ident, str) or not self.ident.strip() or len(self.ident) > 512:
+            raise ValueError("invalid ACP session")
+        self.options = result.get("configOptions") or []
+
+    async def prompt(self, text, on_permission=None, on_update=None):
+        chunks = []
+        size = 0
+
+        def update(item):
+            nonlocal size
+            if item["sessionUpdate"] == "tool_call":
+                # Pre-tool commentary is transient, never the final answer.
+                chunks.clear()
+                size = 0
+            elif item["sessionUpdate"] == "agent_message_chunk":
+                content = item["content"]
+                if content["type"] == "text" and size <= 8192:
+                    size += len(content["text"])
+                    chunks.append(content["text"])
+                    if size > 8192:
+                        if on_update is None:
+                            raise ValueError("response exceeds limit")
+                        # A phone projection may truncate text, never abort the native turn.
+                        chunks[:] = ["".join(chunks)[:8191] + "…"]
+            if on_update:
+                on_update(item)
+
+        result = await self.rpc(
+            "session/prompt",
+            {"sessionId": self.ident, "prompt": [{"type": "text", "text": text}]},
+            on_permission,
+            update,
+        )
+        return result["stopReason"], "".join(chunks)
+
+    async def cancel(self):
+        await self.write(method="session/cancel", params={"sessionId": self.ident})
+
+
+async def acp(proc, cwd, prompt, servers, session=None, on_permission=None):
+    client = ACPConnection(proc)
+    init = await client.initialize()
     if prompt is None:
         info = init.get("agentInfo") or {}
         return {
@@ -129,33 +185,10 @@ async def acp(proc, cwd, prompt, servers, session=None, on_permission=None):
             "version": info.get("version"),
             "authMethods": [m["id"] for m in init.get("authMethods", [])],
         }
-    capabilities = init.get("agentCapabilities") or {}
-    methods = capabilities.get("sessionCapabilities") or {}
-    restore = None
-    if isinstance(methods.get("resume"), dict):
-        restore = "session/resume"
-    elif capabilities.get("loadSession") is True:
-        restore = "session/load"
-    options = {"cwd": str(cwd), "mcpServers": servers}
-    if session and session.id:
-        if not restore:
-            raise ValueError("ACP client cannot resume the bound session")
-        # session/load can replay old session/update notifications. rpc ignores
-        # them until the prompt. Never retry a failed turn as a new prompt.
-        session_id = session.id
-        await rpc(2, restore, {**options, "sessionId": session_id})
-    else:
-        session_id = (await rpc(2, "session/new", options))["sessionId"]
-        if session:
-            if restore:
-                session.remember(session_id)
-            else:
-                session.id = None
-    result = await rpc(
-        3,
-        "session/prompt",
-        {"sessionId": session_id, "prompt": [{"type": "text", "text": prompt}]},
-    )
-    if result["stopReason"] != "end_turn":
+    await client.open(cwd, servers, session.id if session else None)
+    if session and client.restore:
+        session.remember(client.ident)
+    reason, text = await client.prompt(prompt, on_permission)
+    if reason != "end_turn":
         raise ValueError("ACP turn incomplete")
-    return {"text": "".join(chunks)}
+    return {"text": text}

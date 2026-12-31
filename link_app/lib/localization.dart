@@ -112,6 +112,12 @@ String localizedError(BuildContext context, Object error) {
         'The binding code expired. Generate a new one on the Node',
     '无法读取绑定码，请检查内容是否完整':
         'Could not read the binding code. Check that it is complete',
+    '当前会话仍在运行，草稿已保留': 'Still running. Your draft has been kept.',
+    '会话配置已变化，请重新选择模型或强度':
+        'Session options changed. Choose the model or effort again.',
+    '未能确认停止，请核对运行结果':
+        'Stop was not confirmed. Check the outcome before continuing.',
+    '节点请求过多，请稍后再试': 'Too many outstanding requests. Try again shortly.',
     '开发项目未连接': 'The development project is not connected',
     '本机客户端暂时无法打开会话，请检查目录和登录状态':
         'The local client cannot open this session. Check the folder and login state',

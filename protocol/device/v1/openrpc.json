@@ -94,7 +94,7 @@
         {"name": "refresh", "required": false, "schema": {"type": "boolean", "default": false}}
       ],
       "result": {"name": "catalog", "schema": {"$ref": "schemas/development.json#/definitions/Catalog"}},
-      "errors": [{"$ref": "#/components/errors/InvalidParams"}, {"$ref": "#/components/errors/ReadOnly"}]
+      "errors": [{"$ref": "#/components/errors/Busy"}, {"$ref": "#/components/errors/InvalidParams"}, {"$ref": "#/components/errors/ReadOnly"}]
     },
     {
       "name": "development.folders",
@@ -106,7 +106,7 @@
         {"name": "offset", "required": false, "schema": {"type": "integer", "minimum": 0, "default": 0}}
       ],
       "result": {"name": "folders", "schema": {"$ref": "schemas/development.json#/definitions/Catalog"}},
-      "errors": [{"$ref": "#/components/errors/InvalidParams"}, {"$ref": "#/components/errors/ReadOnly"}]
+      "errors": [{"$ref": "#/components/errors/Busy"}, {"$ref": "#/components/errors/InvalidParams"}, {"$ref": "#/components/errors/ReadOnly"}]
     },
     {
       "name": "development.open",
@@ -118,7 +118,7 @@
         {"name": "session", "required": true, "schema": {"$ref": "../../common/v1/types.json#/definitions/ID"}}
       ],
       "result": {"name": "selection", "schema": {"$ref": "schemas/development.json#/definitions/Selection"}},
-      "errors": [{"$ref": "#/components/errors/InvalidParams"}, {"$ref": "#/components/errors/ReadOnly"}]
+      "errors": [{"$ref": "#/components/errors/Busy"}, {"$ref": "#/components/errors/InvalidParams"}, {"$ref": "#/components/errors/ReadOnly"}]
     },
     {
       "name": "development.create",
@@ -132,7 +132,7 @@
         {"name": "clientRequestId", "required": true, "schema": {"$ref": "../../common/v1/types.json#/definitions/ID"}}
       ],
       "result": {"name": "selection", "schema": {"$ref": "schemas/development.json#/definitions/Selection"}},
-      "errors": [{"$ref": "#/components/errors/InvalidParams"}, {"$ref": "#/components/errors/ReadOnly"}]
+      "errors": [{"$ref": "#/components/errors/Busy"}, {"$ref": "#/components/errors/InvalidParams"}, {"$ref": "#/components/errors/ReadOnly"}]
     },
     {
       "name": "development.read",
@@ -142,7 +142,7 @@
         {"name": "share", "required": true, "schema": {"$ref": "../../common/v1/types.json#/definitions/ID"}}
       ],
       "result": {"name": "progress", "schema": {"$ref": "schemas/development.json#/definitions/Progress"}},
-      "errors": [{"$ref": "#/components/errors/InvalidParams"}, {"$ref": "#/components/errors/ReadOnly"}]
+      "errors": [{"$ref": "#/components/errors/Busy"}, {"$ref": "#/components/errors/InvalidParams"}, {"$ref": "#/components/errors/ReadOnly"}]
     },
     {
       "name": "development.models",
@@ -152,7 +152,7 @@
         {"name": "share", "required": true, "schema": {"$ref": "../../common/v1/types.json#/definitions/ID"}}
       ],
       "result": {"name": "models", "schema": {"$ref": "schemas/development.json#/definitions/Models"}},
-      "errors": [{"$ref": "#/components/errors/InvalidParams"}, {"$ref": "#/components/errors/ReadOnly"}]
+      "errors": [{"$ref": "#/components/errors/Busy"}, {"$ref": "#/components/errors/InvalidParams"}, {"$ref": "#/components/errors/ReadOnly"}]
     },
     {
       "name": "development.send",
@@ -167,7 +167,7 @@
         {"name": "attachments", "required": false, "schema": {"type": "array", "maxItems": 8, "items": {"$ref": "../../common/v1/types.json#/definitions/Attachment"}}}
       ],
       "result": {"name": "receipt", "schema": {"$ref": "schemas/development.json#/definitions/Receipt"}},
-      "errors": [{"$ref": "#/components/errors/InvalidParams"}, {"$ref": "#/components/errors/ReadOnly"}]
+      "errors": [{"$ref": "#/components/errors/Busy"}, {"$ref": "#/components/errors/InvalidParams"}, {"$ref": "#/components/errors/ReadOnly"}]
     },
     {
       "name": "development.interrupt",
@@ -178,7 +178,7 @@
         {"name": "startQueued", "required": false, "schema": {"type": "boolean", "default": false}}
       ],
       "result": {"name": "receipt", "schema": {"$ref": "schemas/development.json#/definitions/InterruptReceipt"}},
-      "errors": [{"$ref": "#/components/errors/InvalidParams"}, {"$ref": "#/components/errors/ReadOnly"}]
+      "errors": [{"$ref": "#/components/errors/Busy"}, {"$ref": "#/components/errors/InvalidParams"}, {"$ref": "#/components/errors/ReadOnly"}]
     },
     {
       "name": "development.reply",
@@ -191,7 +191,7 @@
         {"name": "answers", "required": false, "schema": {"type": "object"}}
       ],
       "result": {"name": "receipt", "schema": {"$ref": "schemas/development.json#/definitions/Receipt"}},
-      "errors": [{"$ref": "#/components/errors/InvalidParams"}, {"$ref": "#/components/errors/ReadOnly"}]
+      "errors": [{"$ref": "#/components/errors/Busy"}, {"$ref": "#/components/errors/InvalidParams"}, {"$ref": "#/components/errors/ReadOnly"}]
     },
     {
       "name": "thread.list",
@@ -425,7 +425,7 @@
         {"name": "limit", "required": false, "schema": {"type": "integer", "minimum": 1, "maximum": 65536, "default": 49152}}
       ],
       "result": {"name": "chunk", "schema": {"type": "object", "additionalProperties": false, "required": ["attachment", "offset", "nextOffset", "complete", "data"], "properties": {"attachment": {"$ref": "../../common/v1/types.json#/definitions/Attachment"}, "offset": {"type": "integer", "minimum": 0}, "nextOffset": {"type": "integer", "minimum": 0}, "complete": {"type": "boolean"}, "data": {"type": "string", "maxLength": 90000}}}},
-      "errors": [{"$ref": "#/components/errors/InvalidParams"}, {"$ref": "#/components/errors/ReadOnly"}]
+      "errors": [{"$ref": "#/components/errors/Busy"}, {"$ref": "#/components/errors/InvalidParams"}, {"$ref": "#/components/errors/ReadOnly"}]
     },
     {
       "name": "task.create",
@@ -541,6 +541,7 @@
       "InvalidRequest": {"code": -32600, "message": "invalid request"},
       "MethodNotFound": {"code": -32601, "message": "method not found"},
       "InvalidParams": {"code": -32602, "message": "invalid parameters or policy"},
+      "Busy": {"code": -32000, "message": "too many pending requests"},
       "ReadOnly": {"code": -32003, "message": "read-only device"},
       "AttachmentUnavailable": {"code": -32004, "message": "attachment unavailable"},
       "AttachmentCapacity": {"code": -32005, "message": "attachment storage full"}

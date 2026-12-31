@@ -55,6 +55,8 @@ class _DevelopmentState extends State<DevelopmentPage>
   String? selectedModel;
   String? selectedEffort;
   String? currentModel;
+  String? currentEffort;
+  List<String> sessionEfforts = const [];
   bool loadingModels = false;
   bool voiceMode = false;
   bool voiceRecording = false;
@@ -305,7 +307,7 @@ class _DevelopmentState extends State<DevelopmentPage>
   Future<void> refresh({bool force = false}) => work.refresh(force: force);
 
   Future<void> submit() async {
-    if (work.attaching || !work.known || !node.canSend) return;
+    if (!work.canSubmit) return;
     final text = draft.text.trim();
     if (text.isEmpty) return;
     if (widget.share['historyOnly'] == true) {
@@ -334,7 +336,7 @@ class _DevelopmentState extends State<DevelopmentPage>
       );
       if (!mounted ||
           ok != true ||
-          !work.available ||
+          !work.canSubmit ||
           text != draft.text.trim()) {
         return;
       }
@@ -349,7 +351,11 @@ class _DevelopmentState extends State<DevelopmentPage>
         attachments: attachments,
       );
     } catch (error) {
-      if (mounted) notice(context, error);
+      if (!mounted) return;
+      if (work.uncertain == null) {
+        draft.text = draft.text.isEmpty ? text : '$text\n${draft.text}';
+      }
+      notice(context, error);
     }
   }
 
@@ -436,7 +442,7 @@ class _DevelopmentState extends State<DevelopmentPage>
   }
 
   String get chosenEffortLabel =>
-      selectedEffort ?? tr(context, '默认强度', 'Default effort');
+      selectedEffort ?? currentEffort ?? tr(context, '默认强度', 'Default effort');
 
   String toolPreview(String text) {
     final split = text.indexOf('\n\n');
@@ -614,6 +620,8 @@ class _DevelopmentState extends State<DevelopmentPage>
       if (!mounted) return false;
       modelChoices = (result['models'] as List? ?? const []).cast<Json>();
       currentModel = result['current'];
+      currentEffort = result['currentEffort'];
+      sessionEfforts = (result['efforts'] as List? ?? const []).cast<String>();
       return true;
     } catch (error) {
       if (mounted) notice(context, error);
@@ -708,7 +716,8 @@ class _DevelopmentState extends State<DevelopmentPage>
     final model = modelChoices
         .where((item) => item['id'] == modelId)
         .firstOrNull;
-    final efforts = (model?['efforts'] as List? ?? const []).cast<String>();
+    final efforts =
+        (model?['efforts'] as List?)?.cast<String>() ?? sessionEfforts;
     if (efforts.isEmpty) {
       notice(
         context,
@@ -800,8 +809,10 @@ class _DevelopmentState extends State<DevelopmentPage>
               );
     final canStop =
         available &&
-        prompt == null &&
+        work.controls.contains('interrupt') &&
         (state == 'running' || state == 'waiting');
+    final canModel = work.controls.contains('model');
+    final canEffort = work.controls.contains('effort');
     final timeline = work.displayTimeline();
     return PopScope(
       canPop: !sending && !interrupting,
@@ -881,51 +892,54 @@ class _DevelopmentState extends State<DevelopmentPage>
                             ],
                           ),
                         ),
-                        PopupMenuButton<String>(
-                          enabled: available && !loadingModels,
-                          tooltip: tr(
-                            context,
-                            '模型与推理设置 · $chosenModelLabel · $chosenEffortLabel',
-                            'Model and reasoning settings · $chosenModelLabel · $chosenEffortLabel',
-                          ),
-                          icon: loadingModels
-                              ? const SizedBox.square(
-                                  dimension: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
+                        if (canModel || canEffort)
+                          PopupMenuButton<String>(
+                            enabled: available && !loadingModels,
+                            tooltip: tr(
+                              context,
+                              '模型与推理设置 · $chosenModelLabel · $chosenEffortLabel',
+                              'Model and reasoning settings · $chosenModelLabel · $chosenEffortLabel',
+                            ),
+                            icon: loadingModels
+                                ? const SizedBox.square(
+                                    dimension: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Icon(Icons.tune_rounded, size: 20),
+                            onSelected: (value) {
+                              if (value == 'model') {
+                                unawaited(chooseModel());
+                              } else {
+                                unawaited(chooseEffort());
+                              }
+                            },
+                            itemBuilder: (context) => [
+                              if (canModel)
+                                PopupMenuItem(
+                                  value: 'model',
+                                  child: Text(
+                                    tr(
+                                      context,
+                                      '模型 · $chosenModelLabel',
+                                      'Model · $chosenModelLabel',
+                                    ),
                                   ),
-                                )
-                              : const Icon(Icons.tune_rounded, size: 20),
-                          onSelected: (value) {
-                            if (value == 'model') {
-                              unawaited(chooseModel());
-                            } else {
-                              unawaited(chooseEffort());
-                            }
-                          },
-                          itemBuilder: (context) => [
-                            PopupMenuItem(
-                              value: 'model',
-                              child: Text(
-                                tr(
-                                  context,
-                                  '模型 · $chosenModelLabel',
-                                  'Model · $chosenModelLabel',
                                 ),
-                              ),
-                            ),
-                            PopupMenuItem(
-                              value: 'effort',
-                              child: Text(
-                                tr(
-                                  context,
-                                  '推理强度 · $chosenEffortLabel',
-                                  'Reasoning · $chosenEffortLabel',
+                              if (canEffort)
+                                PopupMenuItem(
+                                  value: 'effort',
+                                  child: Text(
+                                    tr(
+                                      context,
+                                      '推理强度 · $chosenEffortLabel',
+                                      'Reasoning · $chosenEffortLabel',
+                                    ),
+                                  ),
                                 ),
-                              ),
-                            ),
-                          ],
-                        ),
+                            ],
+                          ),
                         if (canStop)
                           Tooltip(
                             message: queued > 0
@@ -1437,17 +1451,21 @@ class _DevelopmentState extends State<DevelopmentPage>
                                           ? tr(context, '重试', 'Retry')
                                           : sending
                                           ? tr(context, '提交中', 'Sending')
+                                          : (state == 'running' ||
+                                                    state == 'waiting') &&
+                                                !work.canSubmit
+                                          ? tr(
+                                              context,
+                                              '当前运行中，草稿已保留',
+                                              'Running. Draft kept for the next turn.',
+                                            )
                                           : state == 'running'
                                           ? tr(context, '插入当前', 'Steer current')
                                           : tr(context, '发送', 'Send'),
                                       child: IconButton(
-                                        onPressed:
-                                            !available ||
-                                                attaching ||
-                                                (state == 'loading' ||
-                                                    state == 'offline')
-                                            ? null
-                                            : submit,
+                                        onPressed: work.canSubmit
+                                            ? submit
+                                            : null,
                                         style: actionButtonStyle(scheme),
                                         icon: sending
                                             ? const SizedBox.square(

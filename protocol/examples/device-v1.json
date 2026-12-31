@@ -646,6 +646,14 @@
   "errors": [
     {
       "jsonrpc": "2.0",
+      "id": "over-limit",
+      "error": {
+        "code": -32000,
+        "message": "too many pending requests"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
       "id": null,
       "error": {
         "code": -32600,

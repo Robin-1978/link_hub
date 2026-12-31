@@ -765,3 +765,163 @@ async def test_slow_project_does_not_block_device_queries_or_outlive_revocation(
             assert not stopped.is_set()
             node.devices.revoke(ident)
             await asyncio.wait_for(stopped.wait(), 2)
+
+
+async def test_phone_controls_first_and_resumed_acp_turns_across_reconnect(site, monkeypatch):
+    from link_node import development
+    from link_node.config import Runner
+    from link_node.project_adapters import ACPProject
+
+    # An independent ACP stdio process. No provider account, network or model.
+    script = r"""
+import json
+def read():
+ return json.loads(input())
+def emit(**kw):
+ print(json.dumps(kw), flush=True)
+def update(kind, **kw):
+ emit(method="session/update",params=dict(sessionId="native",update=dict(sessionUpdate=kind,**kw)))
+def reply(q, **result):
+ emit(id=q["id"],result=result)
+options=[
+ dict(id="picker",category="model",type="select",currentValue="small",options=[
+  dict(group="test",options=[dict(value="small",name="Small"),dict(value="large",name="Large")])]),
+ dict(id="level",category="thought_level",type="select",currentValue="low",options=[
+  dict(value="low"),dict(value="high")])]
+reply(read(),protocolVersion=1,agentCapabilities=dict(loadSession=True))
+q=read()
+if q["method"]=="session/load":
+ assert q["params"]["sessionId"]=="native"
+ update("agent_message_chunk",content=dict(type="text",text="not replayed"))
+else:
+ assert q["method"]=="session/new"
+reply(q,sessionId="native",configOptions=options)
+q=read()
+while q["method"]=="session/set_config_option":
+ param=q["params"]
+ assert param["sessionId"]=="native"
+ next(opt for opt in options if opt["id"]==param["configId"])["currentValue"]=param["value"]
+ reply(q, configOptions=options)
+ q=read()
+assert q["method"]=="session/prompt"
+text=q["params"]["prompt"][0]["text"]
+update("agent_message_chunk",content=dict(type="text",text="working"))
+update("tool_call",toolCallId="x",title="Read project")
+if text in ("confirm","reject","pause"):
+ emit(method="session/request_permission",id=55,params={
+  "sessionId":"native","toolCall":{"title":"Read project"},
+  "options":[dict(kind="allow_always",optionId="never"),dict(kind="allow_once",optionId="once"),
+             dict(kind="reject_once",optionId="deny")]})
+ if text=="pause":
+  packets=[read(),read()]
+  assert any(p.get("method")=="session/cancel" for p in packets)
+  assert any(p.get("result",{}).get("outcome",{}).get("outcome")=="cancelled" for p in packets)
+  reply(q,stopReason="cancelled")
+  quit()
+ decision=read()
+ assert decision["id"]==55
+ assert decision["result"]["outcome"]["optionId"]==("once" if text=="confirm" else "deny")
+elif text=="long":
+ update("agent_message_chunk",content=dict(type="text",text="x"*8500))
+ reply(q,stopReason="end_turn")
+ quit()
+elif text=="unresponsive":
+ import time
+ time.sleep(30)
+elif text in {"stop","revoke"}:
+ cancel=read()
+ assert cancel["method"]=="session/cancel" and cancel["params"]["sessionId"]=="native"
+ reply(q,stopReason="cancelled")
+ quit()
+elif text=="crash":
+ quit()
+update("agent_message_chunk",content=dict(type="text",text="/".join(o["currentValue"] for o in options)))
+reply(q,stopReason="end_turn")
+"""
+    monkeypatch.setattr(ACPProject, "_command", lambda _: [sys.executable, "-c", script])
+    monkeypatch.setattr(development, "native_client", lambda *_: sys.executable)
+    async with running(site) as (node, owner):
+        node.cfg.agents["bot"].runner = Runner(kind="acp", adapter="pi")
+        ticket, token, ident = await bind(site, node, owner, admin=True)
+        workspace = site[1] / "work"
+        workspace.mkdir()
+        development.configure(node, ident, True, str(workspace))
+        async with attach(site, ticket, token, "phone") as channel:
+            snapshot = (await call(channel, "events.subscribe"))["result"]
+            source = snapshot["admin"]["developmentSources"][0]["id"]
+            project = (await call(channel, "development.list", source=source))["result"]["items"][0]
+            created = await call(
+                channel, "development.create", source=source, project=project["id"],
+                text="confirm", clientRequestId="create",
+            )
+            share = created["result"]["share"]
+            await wait(lambda: node.requests.get(share))
+            assert node.requests.active(share)
+        await wait(lambda: ident not in node.devices.online)
+        async with attach(site, ticket, token, "phone") as channel:
+            async def request(action, **params):
+                return (await call(channel, f"development.{action}", share=share, **params))["result"]
+
+            async def send(text, **params):
+                return await request("send", text=text, clientRequestId=text, **params)
+
+            async def settled():
+                await wait(lambda: share not in node.requests.jobs)
+                return await request("read")
+
+            snapshot = (await call(channel, "events.subscribe"))["result"]
+            page = await request("read")
+            prompt = page["prompt"]["id"]
+            assert snapshot["admin"]["development"][0]["pending"] == prompt
+            assert page["state"] == "waiting"
+            assert [row["text"] for row in page["live"]] == ["working", "Read project"]
+            assert [row["text"] for row in page["messages"]] == ["confirm"]
+            assert set(page["controls"]) == {"model", "effort", "interrupt"}
+            assert (await send("next"))["state"] == "busy"
+            assert (await request("reply", prompt=prompt, decision="allowOnce"))["state"] == "accepted"
+            assert (await settled())["messages"][-1]["text"] == "small/low"
+            assert (await request("reply", prompt=prompt, decision="allowOnce"))["state"] == "unknown"
+            assert (await send("unsupported", model="removed"))["state"] == "rejected"
+            assert (await send("next", model="large", effort="high"))["state"] == "accepted"
+            page = await settled()
+            assert [row["text"] for row in page["messages"]] == ["confirm","small/low","next","large/high"]
+            assert page["messages"][-2]["clientRequestId"] == "next"
+            assert not page["live"]
+            assert (await request("models"))["current"] == "large"
+            assert (await send("next", model="large", effort="high"))["state"] == "accepted"
+            assert not node.requests.active(share)
+            await send("reject")
+            await wait(lambda: node.requests.get(share))
+            prompt = (await request("read"))["prompt"]["id"]
+            await request("reply", prompt=prompt, decision="deny")
+            assert (await settled())["state"] == "idle"
+            for text in ("stop", "pause"):
+                await send(text)
+                if text == "pause":
+                    await wait(lambda: node.requests.get(share))
+                assert (await request("interrupt"))["state"] == "interrupted"
+                page = await settled()
+                assert page["state"] == "idle" and "prompt" not in page
+                assert page["messages"][-1]["turnStatus"] == "interrupted"
+            await send("long")
+            page = await settled()
+            assert page["state"] == "idle" and page["messages"][-1]["text"] == "x" * 8191 + "…"
+            await send("unresponsive")
+            cancel = rpc("development.interrupt", share=share)
+            await channel.send(cancel)
+            while True:
+                result = await asyncio.wait_for(channel.read(), 9)
+                if result.get("id") == cancel["id"]:
+                    assert result["result"]["state"] == "unknown"
+                    break
+            assert (await settled())["state"] == "failed"
+            await send("crash")
+            assert (await settled())["state"] == "failed"
+            assert (await send("again"))["state"] == "accepted"
+            assert (await settled())["state"] == "idle"
+            await send("revoke")
+            await wait(lambda: node.requests.active(share))
+            node.devices.revoke(ident)
+            await wait(lambda: share not in node.requests.jobs)
+            assert share not in node.requests.clients
+            assert not node.store.db.execute("SELECT 1 FROM development_sessions").fetchone()

@@ -240,6 +240,7 @@ class LinkChannel implements Channel {
         if (packet['error'] case final Json error) {
           call.completeError(
             LinkError(switch (error['code']) {
+              Wire.busy => '节点请求过多，请稍后再试',
               Wire.readOnly => '设备只有查看权限',
               Wire.attachmentUnavailable => '附件暂不可用。请检查发送节点是否在线，文件已清理时请重新发送。',
               Wire.attachmentCapacity => '节点附件空间不足。请先清理文件或等待队列完成。',
@@ -272,14 +273,11 @@ class LinkChannel implements Channel {
     final reply = _calls[id] = Completer<Json>();
     try {
       _tls!.add(bytes);
-      // Native Codex and OpenCode submissions are acknowledged quickly. A
-      // generic ACP session can spend much longer in its first turn, though.
-      // Keep the authenticated channel open for that work instead of turning
-      // a healthy, busy Agent into a false offline result on the phone.
+      // Only startup and submission wait here. Running turns have no phone deadline.
       final timeout = switch (method) {
         Wire.deviceBind => const Duration(seconds: 310),
         Wire.developmentCreate ||
-        Wire.developmentSend => const Duration(hours: 1),
+        Wire.developmentSend ||
         Wire.developmentOpen ||
         Wire.developmentRead ||
         Wire.developmentModels ||

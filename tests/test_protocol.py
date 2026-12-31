@@ -394,3 +394,24 @@ def test_event_variants_do_not_leak_local_fields():
         Contract("device").exchange(
             {"jsonrpc": "2.0", "method": "sync.changed", "params": {}, "id": "x"}
         )
+
+
+def test_acp_controls_and_choices_match_the_device_contract():
+    from link_node.project_adapters import _models
+
+    device = Contract("device")
+    models = _models([])
+    device.validate({"$ref": "schemas/development.json#/definitions/Models"}, models)
+    models = _models([
+        {"id": "m", "type": "select", "category": "model", "currentValue": "one",
+         "options": [{"value": "one", "name": "One"}, {"value": "two", "name": "Two"}]},
+        {"id": "r", "type": "select", "category": "thought_level", "currentValue": "low",
+         "options": [{"value": "low"}, {"value": "high"}]},
+    ])
+    device.validate({"$ref": "schemas/development.json#/definitions/Models"}, models)
+    device.validate(
+        {"$ref": "schemas/development.json#/definitions/Progress"},
+        projects.progress("running", [], controls=["model", "effort", "interrupt"]),
+    )
+    for state in ("busy", "rejected", "accepted"):
+        device.validate({"$ref": "schemas/development.json#/definitions/Receipt"}, {"state": state})

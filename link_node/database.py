@@ -54,7 +54,7 @@ def open_database(path):
         CREATE TABLE IF NOT EXISTS development_sessions(
             id TEXT PRIMARY KEY, source TEXT NOT NULL, title TEXT NOT NULL,
             directory TEXT NOT NULL, native TEXT NOT NULL, touched INTEGER NOT NULL,
-            messages TEXT NOT NULL DEFAULT '[]',
+            messages TEXT NOT NULL DEFAULT '[]', models TEXT NOT NULL DEFAULT '{}',
             UNIQUE(source,native));
         DROP VIEW IF EXISTS development_grants;
         CREATE VIEW development_grants AS
@@ -196,11 +196,14 @@ def open_database(path):
         if "accessed" not in {row["name"] for row in db.execute("PRAGMA table_info(attachments)")}:
             db.execute("ALTER TABLE attachments ADD COLUMN accessed INTEGER NOT NULL DEFAULT 0")
             db.execute("UPDATE attachments SET accessed=created WHERE accessed=0")
-        if "messages" not in {
-            row["name"] for row in db.execute("PRAGMA table_info(development_sessions)")
-        }:
+        columns = {row["name"] for row in db.execute("PRAGMA table_info(development_sessions)")}
+        if "messages" not in columns:
             db.execute(
                 "ALTER TABLE development_sessions ADD COLUMN messages TEXT NOT NULL DEFAULT '[]'"
+            )
+        if "models" not in columns:
+            db.execute(
+                "ALTER TABLE development_sessions ADD COLUMN models TEXT NOT NULL DEFAULT '{}'"
             )
         # Session creation and project turn submissions use different idempotency
         # scopes. Older nodes stored both in project_receipts, so move only rows

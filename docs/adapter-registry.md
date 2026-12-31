@@ -73,6 +73,12 @@ real prompt also needs the provider configured for the local CLI. A missing
 model endpoint or an unavailable upstream is reported by that provider and
 does not mean the ACP bridge failed.
 
+## Phone controls
+
+Generic ACP project turns use the same stdio transport as background runners. The phone keeps a device-scoped share and receives progress after the initial session opens. A disconnected phone can return to a pending one-time decision. The Node keeps the last 120 input and answer records for each generic share. Live activity and approval requests stay in memory.
+
+A client can advertise model and thought-level selectors through [ACP v1 session config options](https://agentclientprotocol.com/protocol/v1/session-config-options). The Node applies a model change first and checks the resulting effort choices before prompting. The [ACP prompt lifecycle](https://agentclientprotocol.com/protocol/v1/prompt-turn) distinguishes a cancellation request from the final cancellation acknowledgment. Link allows five seconds for acknowledgment after an explicit stop. Normal work has no such deadline.
+
 ## Runtime probing
 
 The registry does not publish a platform-wide capability catalog. A successful

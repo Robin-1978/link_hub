@@ -72,6 +72,26 @@ def test_node_admin_binding_gets_native_sources_without_extra_phone_permission(
     assert snapshot["admin"]["developmentSources"]
 
 
+async def settle(machine, share):
+    if job := machine.requests.jobs.get(share):
+        await asyncio.wait_for(asyncio.shield(job), 5)
+
+
+def fake_acp(monkeypatch, calls=None):
+    async def open_session(self, check, model=None, effort=None):
+        check()
+
+        async def reply(text, permission, update):
+            if calls is not None:
+                calls.append(text)
+            return "end_turn", f"回答：{text}"
+
+        self.client = SimpleNamespace(ident="acp-session", restore=True, prompt=reply)
+        return True
+
+    monkeypatch.setattr(ACPProject, "_open", open_session)
+
+
 @pytest.mark.asyncio
 async def test_generic_acp_client_has_a_persistent_work_projection(machine, monkeypatch, tmp_path):
     workspace = tmp_path / "workspace"
@@ -79,11 +99,7 @@ async def test_generic_acp_client_has_a_persistent_work_projection(machine, monk
     machine.cfg.agents["bot"].runner = Runner(kind="acp", adapter="claude")
     monkeypatch.setattr(development, "native_client", lambda *_: str(tmp_path / "claude-agent-acp"))
 
-    async def prompt(self, text, native, check):
-        check()
-        return f"回答：{text}", native or "acp-session"
-
-    monkeypatch.setattr(ACPProject, "_prompt", prompt)
+    fake_acp(monkeypatch)
     machine.management.owner_action(
         "enable-development",
         json.dumps({"device": "phone", "workspace": str(workspace)}).encode(),
@@ -104,6 +120,7 @@ async def test_generic_acp_client_has_a_persistent_work_projection(machine, monk
 
     project = (await run("list"))["items"][0]["id"]
     opened = await run("create", project=project, text="检查服务", clientRequestId="acp-1")
+    await settle(machine, opened["share"])
     page = await projects.dispatch(machine, "phone", rpc.DevelopmentRead(share=opened["share"]))
     assert [item["text"] for item in page["messages"]] == ["检查服务", "回答：检查服务"]
     await projects.dispatch(
@@ -111,6 +128,7 @@ async def test_generic_acp_client_has_a_persistent_work_projection(machine, monk
         "phone",
         rpc.DevelopmentSend(share=opened["share"], text="继续", clientRequestId="acp-2"),
     )
+    await settle(machine, opened["share"])
     page = await projects.dispatch(machine, "phone", rpc.DevelopmentRead(share=opened["share"]))
     assert page["messages"][-1]["text"] == "回答：继续"
 
@@ -1422,6 +1440,8 @@ emit(id=msg["id"],result={"stopReason":"end_turn"})
         )
 
     shares = [(await create(n))["share"] for n in range(5)]
+    for ident in shares:
+        await settle(machine, ident)
     visible = phone.version()[1]["admin"]["development"]
     assert len(visible) == 4 and shares[0] not in [item["id"] for item in visible]
     assert visible[0].get("historyOnly", False) != restore
@@ -1440,6 +1460,7 @@ emit(id=msg["id"],result={"stopReason":"end_turn"})
         rpc.DevelopmentSend(share=shares[0], text="hello again", clientRequestId="another"),
     )
     assert sent["state"] == "accepted"
+    await settle(machine, shares[0])
     page = await projects.dispatch(machine, "phone", rpc.DevelopmentRead(share=shares[0]))
     assert [m["text"] for m in page["messages"]] == ["hello0", "ok", "hello again", "ok"]
 
@@ -1539,12 +1560,7 @@ async def test_acp_workspace_change_preserves_receipts_but_removes_out_of_scope_
     monkeypatch.setattr(development, "native_client", lambda *_: "pi-acp")
     calls = []
 
-    async def prompt(self, text, native, check):
-        check()
-        calls.append(text)
-        return "ok", native or "acp-id"
-
-    monkeypatch.setattr(ACPProject, "_prompt", prompt)
+    fake_acp(monkeypatch, calls)
     phone = device(machine, "phone")
     db = machine.store.db
 
@@ -1556,9 +1572,11 @@ async def test_acp_workspace_change_preserves_receipts_but_removes_out_of_scope_
     pid = (await phone.dispatch(browse(source)))["items"][0]["id"]
     create = browse(source, "create", project=pid, clientRequestId="first", text="one")
     share = (await phone.dispatch(create))["share"]
+    await settle(machine, share)
     send = rpc.DevelopmentSend(share=share, text="two", clientRequestId="second")
     read = rpc.DevelopmentRead(share=share)
     await projects.dispatch(machine, "phone", send)
+    await settle(machine, share)
     assert configure(root) == source
     assert (await phone.dispatch(create))["share"] == share
     assert (await projects.dispatch(machine, "phone", send))["state"] == "accepted"

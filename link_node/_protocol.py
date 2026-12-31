@@ -46,6 +46,7 @@ SYNC_CHANGED = 'sync.changed'
 INVALID_REQUEST = {'code': -32600, 'message': 'invalid request'}
 METHOD_NOT_FOUND = {'code': -32601, 'message': 'method not found'}
 INVALID_PARAMS = {'code': -32602, 'message': 'invalid parameters or policy'}
+BUSY = {'code': -32000, 'message': 'too many pending requests'}
 READ_ONLY = {'code': -32003, 'message': 'read-only device'}
 ATTACHMENT_UNAVAILABLE = {'code': -32004, 'message': 'attachment unavailable'}
 ATTACHMENT_CAPACITY = {'code': -32005, 'message': 'attachment storage full'}

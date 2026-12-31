@@ -46,3 +46,23 @@ def test_session_receipt_is_removed_with_session(tmp_path):
     db.execute("DELETE FROM development_sessions WHERE id='session-1'")
     assert not db.execute("SELECT 1 FROM session_receipts").fetchone()
     db.close()
+
+
+def test_existing_acp_history_survives_the_display_choices_upgrade(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "node.sqlite"
+    db = sqlite3.connect(path)
+    db.executescript("""
+        CREATE TABLE development_sessions(
+            id TEXT PRIMARY KEY, source TEXT NOT NULL, title TEXT NOT NULL,
+            directory TEXT NOT NULL, native TEXT NOT NULL, touched INTEGER NOT NULL,
+            messages TEXT NOT NULL DEFAULT '[]', UNIQUE(source,native));
+        INSERT INTO development_sessions VALUES(
+            's','p','test','/project','original',1,'[{"role":"user","text":"first"}]');
+    """)
+    db.close()
+    db = open_database(path)
+    row = db.execute("SELECT native,messages,models FROM development_sessions").fetchone()
+    assert tuple(row) == ("original", '[{"role":"user","text":"first"}]', "{}")
+    db.close()

@@ -104,12 +104,7 @@ class Session:
     def changed(self):
         """Skip idle rebuilds. Only a changed public view produces a wire hint."""
         node = self.node
-        check = (
-            node.store.db.total_changes,
-            console_revision(node),
-            frozenset(node.online),
-            tuple(node.workers),
-        )
+        check = node.store.db.total_changes, console_revision(node)
         if check == self.last_check:
             return None
         self.last_check = check
@@ -329,8 +324,7 @@ class Session:
                     "method"
                 ) == rpc.ATTACHMENT_READ:
                     if len(routes.replies) >= 32:
-                        busy = {"code": -32000, "message": "too many pending requests"}
-                        await routes.send(channel, error(packet.get("id"), busy))
+                        await routes.send(channel, error(packet.get("id"), rpc.BUSY))
                     else:
                         routes.replies[asyncio.create_task(self.reply(packet))] = channel
                 else:

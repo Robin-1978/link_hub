@@ -22,6 +22,17 @@ class WorkController extends ChangeNotifier {
   final String provider;
 
   String state = 'loading';
+  Set<String> controls = const {};
+  bool get canSubmit =>
+      available &&
+      !attaching &&
+      !interrupting &&
+      (state == 'idle' ||
+          state == 'failed' ||
+          (controls.contains('steer') &&
+              (state == 'running' || state == 'waiting'))) &&
+      (!sending || controls.contains('steer'));
+
   int queued = 0;
   int steerPending = 0;
   String? unavailableReason;
@@ -204,6 +215,9 @@ class WorkController extends ChangeNotifier {
       );
       final next = TimelineMerge.merge(previous, fetched);
       final nextState = reply['state'] as String? ?? 'offline';
+      final nextControls = (reply['controls'] as List? ?? const [])
+          .whereType<String>()
+          .toSet();
       final nextReason = reply['reason'] as String?;
       final rawQueue = (reply['queue'] as List? ?? const [])
           .whereType<Json>()
@@ -228,6 +242,7 @@ class WorkController extends ChangeNotifier {
       if (confirmed.contains(uncertain)) uncertain = null;
       final changed =
           state != nextState ||
+          !setEquals(controls, nextControls) ||
           unavailableReason != nextReason ||
           queued != nextQueue.length ||
           steerPending != (reply['steerPending'] as int? ?? 0) ||
@@ -241,7 +256,13 @@ class WorkController extends ChangeNotifier {
           next.last['role'] == 'assistant' &&
           (entries.isEmpty || entries.last['text'] != next.last['text']);
       final liveProgress = nextState == 'running' && fetchedLive.isNotEmpty;
-      final clearReceipt = liveProgress && receipt != null;
+      final clearReceipt =
+          receipt != null &&
+          (liveProgress ||
+              (receipt == WorkReceipt.submitted &&
+                  (nextState == 'idle' || nextState == 'failed') &&
+                  nextPending.isEmpty));
+      controls = nextControls;
       state = nextState;
       unavailableReason = nextReason;
       queued = nextQueue.length;
@@ -294,9 +315,10 @@ class WorkController extends ChangeNotifier {
     String? effort,
     List<Json>? attachments,
   }) async {
-    if (!available || text.trim().isEmpty) return;
+    if (!canSubmit || text.trim().isEmpty) return;
     final key = uncertain ?? 'dev-${randomToken()}';
-    final chooseSessionOptions = state == 'idle' && _sendCount == 0;
+    final chooseSessionOptions =
+        (state == 'idle' || state == 'failed') && !sending;
     pending = [
       ...pending.where((item) => TimelineMerge.requestId(item) != key),
       <String, dynamic>{
@@ -312,14 +334,18 @@ class WorkController extends ChangeNotifier {
     _fallback?.cancel();
     _notify();
     _cacheCurrent();
-    var removedAsOffline = false;
+    var notSubmitted = false;
     try {
       final result = await node.project(
         share,
         text: text,
         request: key,
-        model: chooseSessionOptions ? model : null,
-        effort: chooseSessionOptions ? effort : null,
+        model: chooseSessionOptions && controls.contains('model')
+            ? model
+            : null,
+        effort: chooseSessionOptions && controls.contains('effort')
+            ? effort
+            : null,
         attachments: attachments?.isEmpty == true ? null : attachments,
         allowCachedShare: true,
       );
@@ -343,12 +369,22 @@ class WorkController extends ChangeNotifier {
           ];
           if (state == 'idle' || state == 'failed') state = 'running';
           _notify();
+        case 'busy':
+        case 'rejected':
         case 'offline':
-          removedAsOffline = true;
+          notSubmitted = true;
+          uncertain = null;
+          pendingAttachments = [...?attachments, ...pendingAttachments];
           pending = pending
               .where((item) => TimelineMerge.requestId(item) != key)
               .toList();
           _notify();
+          if (result['state'] == 'busy') {
+            throw const LinkError('当前会话仍在运行，草稿已保留');
+          }
+          if (result['state'] == 'rejected') {
+            throw const LinkError('会话配置已变化，请重新选择模型或强度');
+          }
           throw LinkError(result['reason'] as String? ?? '原生 Agent 暂时无法连接');
         default:
           uncertain = key;
@@ -361,7 +397,7 @@ class WorkController extends ChangeNotifier {
           _notify();
       }
     } catch (error) {
-      if (!removedAsOffline && !_disposed) {
+      if (!notSubmitted && !_disposed) {
         uncertain = key;
         pending = [
           for (final item in pending)
@@ -380,7 +416,9 @@ class WorkController extends ChangeNotifier {
   }
 
   Future<WorkReceipt?> interrupt({bool startQueued = false}) async {
-    if (interrupting || !available) return null;
+    if (interrupting || !available || !controls.contains('interrupt')) {
+      return null;
+    }
     interrupting = true;
     _fallback?.cancel();
     _notify();
@@ -402,6 +440,7 @@ class WorkController extends ChangeNotifier {
       if (resultState == 'continued') state = 'running';
       _notify();
       await refresh(force: true);
+      if (resultState == 'unknown') throw const LinkError('未能确认停止，请核对运行结果');
       return receipt;
     } finally {
       interrupting = false;

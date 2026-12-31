@@ -310,7 +310,11 @@ async def dispatch(node, device, query):
             # Provider queue entries stay separate from the authoritative transcript.
             if queued and state == "idle":
                 state = "waiting"
-            result = {}
+            result = {
+                "controls": adapter.controls()
+                if isinstance(adapter, ACPProject)
+                else ["model", "effort", "interrupt", "steer"]
+            }
             if queued:
                 result["queued"] = len(queued)
                 result["queue"] = queued_details(queued)
@@ -321,6 +325,10 @@ async def dispatch(node, device, query):
                 state = "waiting"
                 result["prompt"] = prompt.data
             return progress(state, entries, **result)
+        if isinstance(adapter, ACPProject) and adapter.live_active:
+            # Generic ACP has no provider queue. Never drop a second prompt
+            # or claim it ran when the first turn is still active.
+            return {"state": "busy"}
         check()
         # Record uncertainty before submission. Never replay a prompt after a
         # disconnect, an ambiguous provider response, or a Node restart.
@@ -367,9 +375,6 @@ async def dispatch(node, device, query):
         return {"state": result}
 
     try:
-        # A native provider has one long-lived runtime per share. Generic ACP
-        # providers use a request-scoped connection because they expose no
-        # native watch API.
         return await node.requests.execute(grant, perform, write=send)
     except PermissionError:
         raise

@@ -195,7 +195,7 @@ Node 0.17.0 在设备连接中提供项目目录、原生会话选择、实时�
 | `development.create` | 在已发现项目或工作区目录中创建会话并提交第一条指令。需要幂等的 `clientRequestId` |
 | `development.read` | 按 `share` 读取最近的用户、助手、命令、文件变更、工具和进度摘要，最多 24 项。`queue` 直接反映 Codex 或 OpenCode 的原生等待队列，每项包含安全的 `text`，以及可用时的 `clientRequestId`、`delivery: "queued"` 和 `origin: "native"`。同时返回 `queued` 数量，可能附带一条正在等待的 `prompt` |
 | `development.models` | 读取原生会话当前可用的模型。返回模型标识、显示名称和可选推理强度。手机不选择时沿用会话当前模型 |
-| `development.send` | 提交 `share`、`text`、`clientRequestId`，可选 `model`、`effort` 和最多 8 个已上传附件。Node 将附件复制到项目内的 `.link/attachments` 并把相对路径交给原生 Agent。模型选择只影响下一条空闲指令，忙时仍排队。未确定是否提交时返回 `unknown`，不得自动重发。手动重试沿用同一编号和正文 |
+| `development.send` | 提交 `share`、`text`、`clientRequestId`，可选 `model`、`effort` 和最多 8 个已上传附件。Node 将附件复制到项目内的 `.link/attachments` 并把相对路径交给原生 Agent。模型与强度只附在空闲指令上。支持 `steer` 时可在运行中提交。通用 ACP 忙时返回 `busy`，选项已变化时返回 `rejected`，两种情况均未向模型提交指令，手机保留草稿。未确定是否提交时返回 `unknown`，不得自动重发。手动重试沿用同一编号和正文 |
 | `development.interrupt` | 停止当前原生 turn。`startQueued` 为 `true` 时显式启动第一条 parked queue 输入并保留后续顺序。Steer 输入不受此字段控制。没有 parked queue 时只停止当前 turn，不回滚已经产生的文件修改 |
 | `development.reply` | 提交 `share`、`prompt` 和 `decision`。权限请求只允许 `allowOnce` 或 `deny`。问题用 `answer`，`answers` 按从零开始的字段序号字符串索引，值为选项下标数组或允许自填时的文本 |
 | `admin.action` 的 `collaboration` | `data` 只提交申请编号 `id` 与 `action`。未批准时可 `approve` 或 `reject`，批准后可 `revoke`。方向和项目成员由接收节点决定 |
@@ -207,6 +207,14 @@ Node 0.17.0 在设备连接中提供项目目录、原生会话选择、实时�
 Codex 适配器需要本机支持 Unix 套接字的 App Server 和已保存的会话。命令确认只处理带有命令、工作目录且没有额外网络或扩展权限的请求。OpenCode v2 适配器需要本机 CLI 的会话、授权和表单接口。选择题、布尔值、多选和简单文字问题可在手机作答。敏感、条件或不支持的表单留在电脑。电脑已处理、授权被撤销或会话发生变化时，旧回复不会自动提交到新请求。在线订阅通过 `sync.changed` 更新，应用关闭时无系统推送。
 
 `admin.collaborations` 列出当前节点的项目方向。申请包含首项请求的预览，批准覆盖该方向上当前已配对的项目成员和待办。任务处于 `approval` 时不可领取。拒绝和撤销使未完成的任务取消。原生操作的单次确认与项目之间的持续授权相互独立。
+
+### 并行请求与会话控制
+
+同一设备可按 JSON-RPC 的 `id` 并行等待不同请求。跨会话的返回顺序不固定，同一会话的提交保持有序。开发操作和附件读取合计最多 32 个在途请求，超出时返回 `-32000`。撤销设备绑定会终止相应的请求和工作区授权。设备断线不会撤销已经受理的工作。
+
+`development.read.controls` 列出本次会话实际提供的 `model`、`effort`、`interrupt`、`steer`。模型和推理选项由 `development.models` 返回，通用 ACP 使用会话级 `efforts` 与 `currentEffort`，原生客户端可按模型提供 `efforts`。隐藏未声明的控件。工作台上的 Agent 状态 `unavailable` 表示其后台协作进程停止，独立的原生会话仍可访问。
+
+通用 ACP 创建会话后立即返回 `share`，随后通过 `sync.changed` 通知进度。允许一次和拒绝通过 `development.reply` 提交，审批只在本机内存保存。中断只有收到确认才返回 `interrupted`。取消结果不确定时返回 `unknown`，已产生的副作用需人工核对。
 
 ### 工作与会话回执
 

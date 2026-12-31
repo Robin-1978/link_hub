@@ -34,6 +34,7 @@ abstract final class Wire {
   static const invalidRequest = -32600;
   static const methodNotFound = -32601;
   static const invalidParams = -32602;
+  static const busy = -32000;
   static const readOnly = -32003;
   static const attachmentUnavailable = -32004;
   static const attachmentCapacity = -32005;

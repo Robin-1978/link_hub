@@ -199,7 +199,7 @@ class Requests:
 
     def active(self, share):
         ready = self.ready.get(share)
-        if ready and ready.is_set():
+        if ready is None or ready.is_set():
             return getattr(self.clients.get(share), "live_active", None)
         return None
 
@@ -246,6 +246,24 @@ class Requests:
                     del items[key]
         return {"state": "accepted"}
 
+    def start_turn(self, share, client, turn):
+        """Keep a running ACP turn reachable across phone reconnects."""
+        self.clients[share] = client
+        self.pending[share] = {}
+        job = self.jobs[share] = asyncio.create_task(turn)
+
+        def finished(task):
+            if self.clients.get(share) is client:
+                self.clients.pop(share)
+                self.pending.pop(share, None)
+                self.jobs.pop(share, None)
+                self.update_revision()
+            if not task.cancelled() and (failure := task.exception()):
+                log.error("Project turn failed (%s)", type(failure).__name__)
+
+        job.add_done_callback(finished)
+        self.update_revision()
+
     async def watch(self, grant):
         from .project_registry import PROVIDERS
 
@@ -285,18 +303,22 @@ class Requests:
     async def execute(self, grant, operation, *, write=False):
         """Run one project operation on its shared provider runtime.
 
-        Providers with a watcher use the single long-lived client. Generic ACP
-        providers have no native watch API and retain their short-lived
-        request-scoped connection.
+        Native sessions reuse the watcher. A generic ACP process belongs to
+        its running turn, including while the phone is disconnected.
         """
 
         from .project_registry import PROVIDERS
 
         provider = PROVIDERS[grant["provider"]]
         if not hasattr(provider, "watch"):
-            guard = self.lock(grant["id"]) if write else nullcontext()
-            async with guard, provider(grant).connect() as client:
-                return await operation(client)
+            share = grant["id"]
+            guard = self.lock(share) if write else nullcontext()
+            async with guard:
+                if share in self.clients:
+                    return await operation(self.clients[share])
+                grant["_requests"] = self
+                async with provider(grant).connect() as client:
+                    return await operation(client)
         async with self.lock(grant["id"]):
             client = await self.ensure(grant)
             if client is None:
@@ -354,14 +376,16 @@ class Requests:
                     for key in jobs.keys() - active:
                         if key in self.locks and self.locks[key].locked():
                             continue
-                        job = jobs.pop(key)
+                        job = jobs.pop(key, None)
+                        if not job:
+                            continue
                         job.cancel()
                         await asyncio.gather(job, return_exceptions=True)
                         self.locks.pop(key, None)
                 self.update_revision()
                 await asyncio.sleep(1)
         finally:
-            for job in jobs.values():
+            for job in list(jobs.values()):
                 job.cancel()
             await asyncio.gather(*jobs.values(), return_exceptions=True)
             self.jobs.clear()

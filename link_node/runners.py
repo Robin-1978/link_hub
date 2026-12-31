@@ -7,7 +7,6 @@ import json
 import logging
 import os
 import re
-import signal
 import time
 from pathlib import Path
 
@@ -15,7 +14,7 @@ from .adapters import acp
 from .config import Runner
 from .delegation import mcp_servers
 from .events import Event
-from .processes import hidden_process_kwargs
+from .processes import runner_process
 from .sessions import NativeSession
 
 log = logging.getLogger(__name__)
@@ -144,26 +143,7 @@ async def invoke(
                 raise ValueError("invalid Codex thread")
             argv.extend(["resume", session.id])
         argv.append("-")
-    job = None
-    if os.name == "nt":
-        from .windows import attach_job, gated_command
-
-        argv = gated_command(argv)
-    process_options = hidden_process_kwargs()
-    proc = await asyncio.create_subprocess_exec(
-        *argv,
-        env=env,
-        cwd=work,
-        start_new_session=os.name != "nt",
-        stdin=asyncio.subprocess.PIPE,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.DEVNULL,
-        limit=131072,
-        **process_options,
-    )
-    try:
-        if os.name == "nt":
-            job = attach_job(proc)
+    async with runner_process(argv, work, env) as proc:
         if payload is None and runner.kind == "acp":
             return await acp(proc, work, None, [])
         data = json.dumps(payload, ensure_ascii=False)
@@ -224,17 +204,6 @@ async def invoke(
         if await proc.wait() != 0 or result is None or (runner.kind == "codex" and not finished):
             raise ValueError("runner did not finish")
         return result
-    finally:
-        if job is not None:
-            job.Close()
-        elif os.name == "nt":
-            # Job setup failed before the launcher could start the runner.
-            with contextlib.suppress(ProcessLookupError):
-                proc.kill()
-        else:
-            with contextlib.suppress(ProcessLookupError):
-                os.killpg(proc.pid, signal.SIGKILL)
-        await proc.wait()
 
 
 async def run_turn(node, job, runner, work, data, timeout, session=None):

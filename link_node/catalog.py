@@ -251,6 +251,7 @@ class Catalog:
             directory=str(path),
             native=entry.native if entry else None,
             title=label(entry.title if entry else path.name) or "未命名会话",
+            _requests=self.node.requests,
             _db=self.db,
         )
 
@@ -282,26 +283,21 @@ class Catalog:
                     grant["native"] = await adapter.start(query.text, request, check)
                 else:
                     await adapter.verify()
-            check()
-            with db:
-                share = self.attach(grant)
-                if create:
-                    db.execute(
-                        """UPDATE session_receipts SET state='opened',session=?
-                           WHERE source=? AND request=?""",
-                        (share, key, request),
-                    )
-                    self.indexes.pop(key, None)
-            if create and hasattr(adapter, "persist_initial"):
-                await adapter.persist_initial(share)
+                check()
+                with db:
+                    share = self.attach(grant)
+                    if create:
+                        db.execute(
+                            """UPDATE session_receipts SET state='opened',session=?
+                               WHERE source=? AND request=?""",
+                            (share, key, request),
+                        )
+                        self.indexes.pop(key, None)
+                if create and hasattr(adapter, "persist_initial"):
+                    await adapter.persist_initial(share)
             return {"state": "opened", "share": share}
 
         try:
-            # Do not impose a short RPC deadline on ACP session creation.
-            # Native adapters acknowledge their first turn quickly, while a
-            # generic ACP client may be doing real work before it can return
-            # its session handle. The device channel owns the user-facing
-            # long-work budget and the adapter owns its connection timeouts.
             return await select()
         except PermissionError:
             raise
