@@ -1,11 +1,19 @@
 """SQLite schema. Keep the existing event log and upgrade nodes in place."""
 
 import sqlite3
+from pathlib import Path
 
 
 def open_database(path):
     db = sqlite3.connect(path)
     db.row_factory = sqlite3.Row
+    # Stored paths are canonical. Use platform path semantics for Windows and POSIX.
+    db.create_function(
+        "in_workspace",
+        2,
+        lambda path, root: bool(root) and Path(path).is_relative_to(root),
+        deterministic=True,
+    )
     db.executescript("""
         PRAGMA journal_mode=WAL;
         PRAGMA synchronous=FULL;
@@ -48,9 +56,11 @@ def open_database(path):
             directory TEXT NOT NULL, native TEXT NOT NULL, touched INTEGER NOT NULL,
             messages TEXT NOT NULL DEFAULT '[]',
             UNIQUE(source,native));
-        CREATE VIEW IF NOT EXISTS development_grants AS
+        DROP VIEW IF EXISTS development_grants;
+        CREATE VIEW development_grants AS
             SELECT a.*,s.device,s.agent,s.provider,s.executable
-            FROM development_sessions a JOIN development_sources s ON a.source=s.id;
+            FROM development_sessions a JOIN development_sources s ON a.source=s.id
+            WHERE s.provider IN ('codex','opencode') OR in_workspace(a.directory,s.workspace);
         CREATE TRIGGER IF NOT EXISTS forget_session AFTER DELETE ON development_sessions BEGIN
             DELETE FROM project_receipts WHERE share=OLD.id;
         END;

@@ -138,11 +138,18 @@ def configure(node, device, enabled, workspace=None):
         for row in db.execute(
             "SELECT * FROM development_sources WHERE device=?", (device,)
         ).fetchall():
-            if selected.get(row["provider"]) != (row["agent"], row["executable"], row["workspace"]):
-                db.execute("DELETE FROM development_sources WHERE id=?", (row["id"],))
+            client = selected.get(row["provider"])
+            if not client or client[0] != row["agent"]:
+                raise ValueError(
+                    f"{row['agent']} 客户端不可用或身份已更换，工作区未更改。"
+                    "请恢复客户端，或备份后显式撤销原授权。"
+                )
         for kind, (name, executable, root) in selected.items():
+            # Keep the source ID, native mapping and both receipt scopes on reconfiguration.
             db.execute(
-                "INSERT OR IGNORE INTO development_sources VALUES(?,?,?,?,?,?)",
+                """INSERT INTO development_sources VALUES(?,?,?,?,?,?)
+                   ON CONFLICT(device,provider) DO UPDATE SET
+                   workspace=excluded.workspace, executable=excluded.executable""",
                 (new_id(), device, name, kind, executable, root),
             )
     return {"providers": list(selected)}

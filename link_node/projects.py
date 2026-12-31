@@ -20,7 +20,7 @@ from ._protocol import (
     DevelopmentSend,
 )
 from .project_adapters import ACPProject
-from .project_common import queued_details
+from .project_common import _short, queued_details
 from .project_registry import PROVIDERS  # re-exported for local test adapters
 
 log = logging.getLogger(__name__)
@@ -74,8 +74,9 @@ def _device(db, device):
 
 def _display_parts(entries):
     """Normalize provider rows without exposing provider-specific frames."""
-    parts = []
-    for entry in entries:
+    # Snapshots precede watcher updates. Replacing a value keeps its native position.
+    parts = {}
+    for position, entry in enumerate(entries):
         if len(entry) == 3:
             role, text, metadata = entry
         else:
@@ -106,141 +107,81 @@ def _display_parts(entries):
                 part["live"] = True
             if isinstance(metadata.get("changes"), list):
                 part["changes"] = metadata["changes"][:8]
-        parts.append(part)
-    return parts
+        key = part.get("entryId", position)
+        previous = parts.get(key)
+        if previous:
+            if previous.get("phase") in FINAL_PHASES:
+                continue
+            if part["role"] == "user" or previous["text"].startswith(part["text"]):
+                part["text"] = previous["text"]
+            part = previous | part
+        parts[key] = part
+    return parts.values()
 
 
-def _same_part(left, right):
-    left_id = left.get("entryId")
-    right_id = right.get("entryId")
-    if left_id and right_id:
-        return left_id == right_id
-    return (
-        left.get("role") == right.get("role")
-        and left.get("text") == right.get("text")
-        and left.get("kind") == right.get("kind")
-    )
-
-
-def _semantic_projection(parts, state, limit=24):
-    """Project provider events into durable history and transient activity.
-
-    A native turn may contain hundreds of reasoning and tool frames. Durable
-    history keeps the user input and the last assistant message for each turn.
-    Live frames are returned separately so an open App can show the current
-    activity without allowing it to replace the historical result.
-    """
-    groups = []
-    current = None
-    orphan = []
-    live = []
-    seen_user_ids = set()
-
-    for part in parts:
-        role = part.get("role")
+def _turns(entries):
+    """Keep each input and final answer together. Only the current turn has live rows."""
+    turns, live = [], []
+    for part in _display_parts(entries):
+        role = part["role"]
         if role == "user":
-            # A watcher can replay the current user item with ``live=true``
-            # after the full transcript already returned it. User input is
-            # durable regardless of which stream delivered it.
-            entry_id = part.get("entryId")
-            if entry_id and entry_id in seen_user_ids:
-                continue
-            if entry_id:
-                seen_user_ids.add(entry_id)
-            if part.get("live"):
-                part = {key: value for key, value in part.items() if key != "live"}
-            if current is not None:
-                groups.append(current)
-            current = {
-                "user": part,
-                "assistant": None,
-                "final": None,
-                "stream": [],
-            }
-            continue
-        if part.get("live"):
-            live.append(part)
-            continue
-        if current is None:
-            orphan.append(part)
-            continue
-        if role == "assistant":
-            current["assistant"] = part
-            if part.get("phase") in FINAL_PHASES:
-                current["final"] = part
+            part.pop("live", None)
+            turns.append([part])
+            live.clear()
+        elif role == "assistant" and part.get("phase") in FINAL_PHASES:
+            part.pop("live", None)
+            if turns:
+                turns[-1][1:] = [part]
             else:
-                current["stream"].append(part)
-        elif role in {"tool", "progress"}:
-            current["stream"].append(part)
-    if current is not None:
-        groups.append(current)
-
-    active = state in {"running", "waiting"}
-    durable_groups = []
-    for index, group in enumerate(groups):
-        rows = [group["user"]]
-        # Commentary is a live implementation detail. Only a provider-marked
-        # final answer belongs in durable history. This keeps interrupted or
-        # long-running turns from accumulating assistant progress cards.
-        if group["final"] is not None:
-            rows.append(group["final"])
-        durable_groups.append(rows)
-
-    # Keep complete user/result pairs from the newest turns. The current input
-    # is always retained, even when the preceding turns contain many events.
-    selected = []
-    for rows in reversed(durable_groups):
-        if len(selected) + len(rows) > limit:
-            break
-        selected.extend(reversed(rows))
-    history = list(reversed(selected))
-    if not history and orphan:
-        history = orphan[-limit:]
-
-    # If the watcher has not replayed the current turn yet, expose its latest
-    # assistant/activity row as a transient fallback. It will not be cached.
-    if active and groups:
-        group = groups[-1]
-        stream = group["stream"]
-        if stream:
-            # Keep only the latest in-progress assistant text, while retaining
-            # its native position relative to commands and reasoning.
-            latest = group["assistant"] if group["final"] is None else None
-            for part in stream:
-                if part.get("role") != "assistant" or part is latest:
-                    live.append(part)
-
-    deduplicated = []
-    for part in live:
-        if not any(_same_part(part, previous) for previous in deduplicated):
-            deduplicated.append(part)
-    # A live watcher may have emitted several assistant deltas before the
-    # latest command frame. Keep only the newest assistant row without moving
-    # it across the provider's other frames.
-    assistants = [part for part in deduplicated if part.get("role") == "assistant"]
-    if len(assistants) > 1:
-        latest = assistants[-1]
-        deduplicated = [
-            part for part in deduplicated if part.get("role") != "assistant" or part is latest
-        ]
-    # Preserve provider event order. The App renders this live slice after
-    # durable history without inventing a second chronology.
-    return history, deduplicated[-24:]
+                turns.append([part])
+            live.clear()
+        else:
+            live.append(part)
+    if not turns:
+        # A bounded provider page may begin after the input.
+        turns = [[row] for row in live if row["role"] == "assistant" and not row.get("live")]
+        live = [row for row in live if row.get("live") or row["role"] != "assistant"]
+    latest = next((row for row in reversed(live) if row["role"] == "assistant"), None)
+    return turns, [row for row in live if row["role"] != "assistant" or row is latest]
 
 
-def progress(state, entries):
-    # Only displayable text. Never send provider frames or private identifiers.
-    parts = _display_parts(entries)
-    history, live = _semantic_projection(parts, state)
-    result = {"state": state, "messages": [], "live": []}
-    remaining = LIMIT - 17408
-    for key, rows in (("messages", history), ("live", live)):
-        for part in rows:
-            size = len(json.dumps(part, ensure_ascii=False).encode()) + 4
+def _wire_size(value):
+    return len(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode()) + 1
+
+
+def progress(state, entries, **extra):
+    """Allocate the wire budget once, newest turn first. Emit only in native order."""
+    turns, activity = _turns(entries)
+    result = {"state": state, "messages": [], "live": [], **extra}
+    # Include the queue and permission form in the frame budget. Leave room for RPC.
+    if _wire_size(result.get("queue", [])) > 16384:
+        for item in result["queue"]:
+            item["text"] = _short(item["text"], 240)
+    remaining = LIMIT - 512 - _wire_size(result)
+    history, live = result["messages"], result["live"]
+    if turns:
+        current = turns.pop()
+        history.extend(current)
+        remaining -= _wire_size(current)
+    if state in {"running", "waiting"}:
+        for row in reversed(activity[-24:]):
+            size = _wire_size(row)
+            if "changes" in row and size > remaining:
+                # The file title can still fit when the entire diff cannot.
+                row = {k: v for k, v in row.items() if k != "changes"}
+                row["text"] = _short(row["text"], 512) + "…"
+                size = _wire_size(row)
             if size > remaining:
-                continue
+                break
+            live.append(row)
             remaining -= size
-            result[key].append(part)
+        live.reverse()
+    for turn in reversed(turns):
+        size = _wire_size(turn)
+        if len(history) + len(turn) > 24 or size > remaining:
+            break
+        history[:0] = turn
+        remaining -= size
     return result
 
 
@@ -362,7 +303,7 @@ async def dispatch(node, device, query):
             # Provider queue entries stay separate from the authoritative transcript.
             if queued and state == "idle":
                 state = "waiting"
-            result = progress(state, entries)
+            result = {}
             if queued:
                 result["queued"] = len(queued)
                 result["queue"] = queued_details(queued)
@@ -370,8 +311,9 @@ async def dispatch(node, device, query):
                 result["steerPending"] = len(adapter.steer_pending())
             check()
             if prompt := node.requests.get(share):
-                result.update(state="waiting", prompt=prompt.data)
-            return result
+                state = "waiting"
+                result["prompt"] = prompt.data
+            return progress(state, entries, **result)
         check()
         # Record uncertainty before submission. Never replay a prompt after a
         # disconnect, an ambiguous provider response, or a Node restart.

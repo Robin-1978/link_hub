@@ -1413,3 +1413,135 @@ emit(id=msg["id"],result={"stopReason":"end_turn"})
     assert sent["state"] == "accepted"
     page = await projects.dispatch(machine, "phone", rpc.DevelopmentRead(share=shares[0]))
     assert [m["text"] for m in page["messages"]] == ["hello0", "ok", "hello again", "ok"]
+
+
+@pytest.mark.parametrize("length", [1200, 4596, 6000])
+async def test_codex_late_attach_keeps_native_order_and_current_input(length):
+    client = Codex({"native": "thread"})
+    items = [
+        {"type": "userMessage", "id": "now", "content": [{"type": "text", "text": "新" * 200}]},
+        {"type": "agentMessage", "id": "note", "phase": "commentary", "text": "说明"},
+        {"type": "commandExecution", "id": "one", "command": "first"},
+        {"type": "commandExecution", "id": "two", "command": "second"},
+    ]
+    active = {"id": "active", "status": "inProgress", "items": items}
+    history = [
+        {
+            "id": f"old-{i}",
+            "status": "completed",
+            "items": [
+                {
+                    "type": "userMessage",
+                    "id": f"u{i}",
+                    "content": [{"type": "text", "text": f"第{i}次检查"}],
+                },
+                {
+                    "type": "agentMessage",
+                    "id": f"a{i}",
+                    "phase": "final_answer",
+                    "text": "答" * length,
+                },
+            ],
+        }
+        for i in range(8)
+    ]
+
+    async def rpc_page(method, **params):
+        assert method == "thread/turns/list"
+        if params["itemsView"] == "full":
+            return {"data": [active]}
+        return {"data": [dict(active, items=items[:1]), *history[::-1]]}
+
+    client.rpc = rpc_page
+    client.event(
+        {
+            "method": "item/started",
+            "params": {"threadId": "thread", "turnId": "active", "item": items[-1]},
+        }
+    )
+    for _ in range(2):
+        page = projects.progress(*await client.read("running"))
+        assert page["messages"][-1]["text"] == "新" * 200
+        assert [r["text"].splitlines()[-1] for r in page["live"]] == ["说明", "$ first", "$ second"]
+        assert [r["role"] for r in page["messages"][:-1]] == ["user", "assistant"] * (
+            len(page["messages"]) // 2
+        )
+        assert len(json.dumps(page, ensure_ascii=False).encode()) < rpc.LIMIT
+
+
+def test_newest_final_is_kept_even_when_older_answers_fill_frame():
+    page = projects.progress(
+        "idle",
+        [
+            (role, str(i) + "字" * 6000, {"entryId": f"{role}{i}", "phase": "final"})
+            for i in range(12)
+            for role in ("user", "assistant")
+        ],
+    )
+    ids = [m["entryId"] for m in page["messages"]]
+    assert ids[-2:] == ["user11", "assistant11"] and len(ids) % 2 == 0
+    assert len(json.dumps(page, ensure_ascii=False).encode()) < rpc.LIMIT
+
+
+def test_watch_update_stays_in_place_and_does_not_replay_before_a_steer():
+    rows = [
+        ("user", "first", {"entryId": "u"}),
+        ("tool", "old", {"entryId": "before"}),
+        ("user", "second", {"entryId": "steer"}),
+        ("tool", "partial", {"entryId": "command"}),
+        ("progress", "after", {"entryId": "after"}),
+        ("tool", "old", {"entryId": "before", "live": True}),
+        ("tool", "complete", {"entryId": "command", "live": True}),
+        ("tool", "new", {"entryId": "new", "live": True}),
+    ]
+    page = projects.progress("running", rows)
+    assert [r["text"] for r in page["live"]] == ["complete", "after", "new"]
+
+
+async def test_acp_workspace_change_preserves_receipts_but_removes_out_of_scope_access(
+    machine, tmp_path, monkeypatch
+):
+    root = tmp_path / "work"
+    repo = root / "repo"
+    repo.mkdir(parents=True)
+    other = root / "other"
+    other.mkdir()
+    machine.cfg.agents["bot"].runner = Runner(kind="acp", adapter="pi")
+    monkeypatch.setattr(development, "native_client", lambda *_: "pi-acp")
+    calls = []
+
+    async def prompt(self, text, native, check):
+        check()
+        calls.append(text)
+        return "ok", native or "acp-id"
+
+    monkeypatch.setattr(ACPProject, "_prompt", prompt)
+    phone = device(machine, "phone")
+    db = machine.store.db
+
+    def configure(path):
+        development.configure(machine, "phone", True, str(path))
+        return phone.version()[1]["admin"]["developmentSources"][0]["id"]
+
+    source = configure(repo)
+    pid = (await phone.dispatch(browse(source)))["items"][0]["id"]
+    create = browse(source, "create", project=pid, clientRequestId="first", text="one")
+    share = (await phone.dispatch(create))["share"]
+    send = rpc.DevelopmentSend(share=share, text="two", clientRequestId="second")
+    read = rpc.DevelopmentRead(share=share)
+    await projects.dispatch(machine, "phone", send)
+    assert configure(root) == source
+    assert (await phone.dispatch(create))["share"] == share
+    assert (await projects.dispatch(machine, "phone", send))["state"] == "accepted"
+    assert calls == ["one", "two"]
+    assert len((await projects.dispatch(machine, "phone", read))["messages"]) == 4
+    assert configure(other) == source
+    assert "development" not in phone.version()[1]["admin"]
+    with pytest.raises(PermissionError):
+        await projects.dispatch(machine, "phone", read)
+    assert pid not in [i["id"] for i in (await phone.dispatch(browse(source)))["items"]]
+    assert (await phone.dispatch(create))["state"] == "unknown"
+    assert configure(root) == source
+    assert len((await projects.dispatch(machine, "phone", read))["messages"]) == 4
+    assert db.execute("SELECT count(*) FROM session_receipts").fetchone()[0] == 1
+    assert calls == ["one", "two"]

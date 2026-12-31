@@ -12,6 +12,7 @@ from referencing import Registry
 from referencing.jsonschema import DRAFT7
 
 from link_node import _protocol as rpc
+from link_node import projects
 from link_node.config import Agent, Config, Hub
 from link_node.device_api import Session
 from link_node.events import Event
@@ -108,6 +109,20 @@ def test_protocol_files_and_generated_bindings():
         load("common/v1/types.json")["definitions"]["TaskStatus"]["enum"]
     )
     subprocess.run([sys.executable, ROOT / "scripts/generate_protocol.py", "--check"], check=True)
+
+
+def test_device_progress_is_bounded_with_long_outputs_queue_and_diffs():
+    entries = [
+        ("user", "新" * 8192, {"entryId": "user"}),
+        ("assistant", "结果" * 4096, {"phase": "final_answer"}),
+        ("tool", "变更", {"live": True, "changes": [{"diff": "大" * 6000}] * 8}),
+    ]
+    queue = [{"text": "输入" * 3000, "origin": "native", "delivery": "queued"} for _ in range(8)]
+    page = projects.progress("running", entries, queue=queue, queued=8, steerPending=1)
+    assert len(json.dumps(page, ensure_ascii=False).encode()) < rpc.LIMIT - 256
+    assert len(page["messages"]) == 2 and len(page["live"]) == 1
+    assert len(page["queue"]) == 8
+    Contract("device").validate({"$ref": "schemas/development.json#/definitions/Progress"}, page)
 
 
 def test_snapshot_schema_accepts_internal_owner_peer():

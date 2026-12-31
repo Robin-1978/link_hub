@@ -71,7 +71,7 @@ class ACPProject:
         seen = False
         if db is not None and source:
             rows = db.execute(
-                "SELECT directory,native,title,touched FROM development_sessions "
+                "SELECT directory,native,title,touched FROM development_grants "
                 "WHERE source=? ORDER BY touched DESC",
                 (source,),
             ).fetchall()

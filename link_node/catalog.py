@@ -118,20 +118,20 @@ class Catalog:
         self.indexes = {}
         self.folders = {}
 
-    def source(self, ident):
+    def source(self, ident, expected=None):
         row = self.db.execute(
             """SELECT s.* FROM development_sources s JOIN devices d ON s.device=d.id
                WHERE s.id=? AND d.id=? AND d.admin=1 AND d.writable=1""",
             (ident, self.device),
         ).fetchone()
-        if not row:
+        if not row or (expected is not None and dict(row) != expected):
             raise PermissionError()
         return dict(row)
 
     async def projects(self, source, refresh=False):
         key = source["id"]
         cached = self.indexes.get(key)
-        if refresh or not cached or cached[0] < time.monotonic():
+        if refresh or not cached or cached[0] < time.monotonic() or cached[2] != source:
             grant = dict(
                 source,
                 directory=str(Path.home()),
@@ -141,8 +141,8 @@ class Catalog:
             async with PROVIDERS[source["provider"]](grant).connect() as adapter:
                 entries = [entry async for entry in adapter.entries()]
             projects = await asyncio.to_thread(index, key, self.home, entries)
-            self.source(key)
-            self.indexes[key] = time.monotonic() + 90, projects
+            self.source(key, source)
+            self.indexes[key] = time.monotonic() + 90, projects, source
         return self.indexes[key][1]
 
     async def browse(self, source, query):
@@ -153,7 +153,7 @@ class Catalog:
         parent = folders[query.parent] if query.parent else root
         directory(parent, self.home, root)
         paths = await asyncio.to_thread(children, parent, self.home)
-        self.source(source["id"])
+        self.source(source["id"], source)
 
         def remember(path):
             ident = handle(source["id"], "folder", str(path))
@@ -220,7 +220,7 @@ class Catalog:
                 if (
                     found["session"]
                     and db.execute(
-                        "SELECT 1 FROM development_sessions WHERE source=? AND id=?",
+                        "SELECT 1 FROM development_grants WHERE source=? AND id=?",
                         (key, found["session"]),
                     ).fetchone()
                 ):
@@ -233,6 +233,8 @@ class Catalog:
                 return {"state": "unknown"}
         folder = self.folders.get(key, {}).get(query.project) if create else None
         if folder:
+            if not source["workspace"]:
+                raise PermissionError()
             path = directory(folder, self.home, Path(source["workspace"]))
             if query.folder is not None:
                 path /= new_folder(query.folder)
@@ -253,7 +255,7 @@ class Catalog:
         )
 
         def check():
-            self.source(key)
+            self.source(key, source)
             directory(path, self.home, Path(source["workspace"]) if folder else None)
 
         attempted = False
