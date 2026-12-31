@@ -319,15 +319,26 @@ class Session:
             return error(req.id, rpc.INVALID_PARAMS)
 
     async def run(self, routes):
-        # Both paths share one serialized dispatcher and one revocable binding.
+        # Keep binding checks and writes on the listener, including after an
+        # asynchronous operation finishes. Only slow I/O can run ahead.
         while True:
             incoming = await routes.poll(0.5 if self.subscribed else None)
             if not self.node.devices.authorized(self.binding):
                 return
             if incoming:
                 channel, packet = incoming
-                if packet.get("method") == rpc.DEVICE_OFFER:
+                if isinstance(packet, asyncio.Task):
+                    await routes.send(channel, packet.result())
+                elif packet.get("method") == rpc.DEVICE_OFFER:
                     await routes.offer(channel, packet)
+                elif str(packet.get("method")).startswith("development.") or packet.get(
+                    "method"
+                ) == rpc.ATTACHMENT_READ:
+                    if len(routes.replies) >= 32:
+                        busy = {"code": -32000, "message": "too many pending requests"}
+                        await routes.send(channel, error(packet.get("id"), busy))
+                    else:
+                        routes.replies[asyncio.create_task(self.reply(packet))] = channel
                 else:
                     await routes.send(channel, await self.reply(packet))
             if self.subscribed:

@@ -270,3 +270,33 @@ def test_native_context_stays_inside_the_current_approval(local):
     assert not store.db.execute(
         "SELECT 1 FROM native_sessions WHERE native_id='approved'"
     ).fetchone()
+
+
+async def test_worker_crash_is_local_and_does_not_replay_or_interrupt_manual_work(local):
+    import asyncio
+
+    from test_console import wait
+
+    task = send(local)
+    decide(local, local.store.collaborations.list()[0], "approve")
+    local.store.next_auto("dev/bot")
+    manual = send(local)
+    local.store.claim("dev/bot", manual, 1)
+
+    async def fail():
+        raise RuntimeError("simulated provider failure")
+
+    other = asyncio.create_task(asyncio.sleep(60))
+    local.workers.update(bot=asyncio.create_task(fail()), codex=other)
+    maintenance = asyncio.create_task(local.maintain())
+    try:
+        await wait(lambda: "bot" not in local.workers)
+        assert not maintenance.done() and not other.done()
+        assert local.store.task("dev/bot", task)["status"] == "blocked"
+        assert local.store.task("dev/bot", manual)["status"] == "running"
+        assert local.store.next_auto("dev/bot") is None
+        assert local.store.reply_status("dev/codex", task)["state"] == "blocked"
+    finally:
+        maintenance.cancel()
+        other.cancel()
+        await asyncio.gather(maintenance, other, return_exceptions=True)

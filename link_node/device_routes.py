@@ -19,6 +19,7 @@ class DeviceRoutes:
         self.authenticate = authenticate
         self.relay = self.active = relay
         self.readers = {asyncio.create_task(relay.read()): relay}
+        self.replies = {}
         self.upgrade = None
         self.pipe = None
 
@@ -101,7 +102,9 @@ class DeviceRoutes:
             await self._drop(channel)
 
     async def poll(self, timeout):
-        tasks = list(self.readers)
+        # One reader and one response writer per path. A slow provider must
+        # not prevent receiving a snapshot, permission answer or interrupt.
+        tasks = [*self.readers, *self.replies]
         if self.upgrade:
             tasks.append(self.upgrade)
         done, _ = await asyncio.wait(tasks, timeout=timeout, return_when=asyncio.FIRST_COMPLETED)
@@ -114,6 +117,13 @@ class DeviceRoutes:
                 self.readers[asyncio.create_task(direct.read())] = direct
         if not done:
             return None
+        for task in done:
+            if task in self.replies:
+                source = self.replies.pop(task)
+                if source in self.readers.values():
+                    return source, task
+                task.result()  # Never move a lost response to the other path.
+                return None
         task = done.pop()
         source = self.readers.pop(task)
         try:
@@ -128,7 +138,7 @@ class DeviceRoutes:
 
     async def close(self):
         self.node.devices.direct.discard(self.ident)
-        tasks = list(self.readers)
+        tasks = [*self.readers, *self.replies]
         if self.upgrade:
             tasks.append(self.upgrade)
         for task in tasks:

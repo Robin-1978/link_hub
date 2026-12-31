@@ -11,6 +11,7 @@ import os
 import secrets
 import shutil
 import signal
+import sqlite3
 import tempfile
 from contextlib import ExitStack, suppress
 from pathlib import Path
@@ -136,7 +137,11 @@ class Node:
                     "runner": self.cfg.agents[name].runner.kind
                     if self.cfg.agents[name].runner
                     else None,
-                    "state": "running" if name in active else "idle",
+                    "state": "running"
+                    if name in active
+                    else "unavailable"
+                    if self.cfg.agents[name].runner and name not in self.workers
+                    else "idle",
                 }
                 for name in names
             },
@@ -333,10 +338,17 @@ class Node:
 
     async def maintain(self):
         while True:
-            for job in self.workers.values():
-                if job.done():
-                    job.result()
-                    raise RuntimeError("Agent worker stopped")
+            for name, job in list(self.workers.items()):
+                if not job.done():
+                    continue
+                error = None if job.cancelled() else job.exception()
+                if isinstance(error, sqlite3.Error):
+                    raise error  # The database is shared by every identity.
+                del self.workers[name]
+                logging.getLogger(__name__).error(
+                    "Agent worker %s stopped (%s)", name, type(error).__name__
+                )
+                self.store.interrupt_work(f"{self.cfg.nodeId}/{name}")
             self.sync_links()
             await asyncio.sleep(1)
             self.store.expire()

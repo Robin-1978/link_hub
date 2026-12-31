@@ -737,3 +737,31 @@ async def test_headless_cli_approval_reconnect_and_revoke(site, monkeypatch):
         job.cancel()
         await asyncio.gather(job, cli, return_exceptions=True)
     assert not (home / "owner.key").exists()
+
+
+async def test_slow_project_does_not_block_device_queries_or_outlive_revocation(site, monkeypatch):
+    from link_node import projects
+
+    started, stopped = asyncio.Event(), asyncio.Event()
+
+    async def dispatch(node, ident, query):
+        if query.share == "slow":
+            started.set()
+            try:
+                await asyncio.Future()
+            finally:
+                stopped.set()
+        return {"state": "idle"}
+
+    monkeypatch.setattr(projects, "dispatch", dispatch)
+    async with running(site) as (node, owner):
+        ticket, token, ident = await bind(site, node, owner, admin=True)
+        async with attach(site, ticket, token, "phone") as channel:
+            await call(channel, "events.subscribe")
+            await channel.send(rpc("development.send", share="slow", text="go", clientRequestId="x"))
+            await asyncio.wait_for(started.wait(), 2)
+            assert "nodeVersion" in (await call(channel, "sync.snapshot"))["result"]
+            assert (await call(channel, "development.read", share="other"))["result"]["state"] == "idle"
+            assert not stopped.is_set()
+            node.devices.revoke(ident)
+            await asyncio.wait_for(stopped.wait(), 2)

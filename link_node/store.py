@@ -65,21 +65,38 @@ class Store:
         self.collaborations.prune()
         prune_sessions(self.db, cfg, path.parent)
         self.prune_paths()
+        self.interrupt_work()
         with self.db:
-            for row in self.db.execute("SELECT seq FROM events WHERE chat='running'").fetchall():
-                self.finish_chat(row["seq"], "节点重启中断了回复，请先核对执行结果。", failed=True)
-            # A crash can leave effects outside SQLite. Do not silently run the task again.
-            interrupted = self.db.execute("SELECT status,request FROM tasks WHERE status='running'")
-            for row in interrupted.fetchall():
-                req = Event.model_validate_json(row["request"])
-                self._notify_blocked(req, "Node restarted. Local review required.")
-                validate_transition(row["status"], "blocked")
-            self.db.execute("""UPDATE tasks SET status='blocked',version=version+1,
-                            claim=NULL,automatic=0 WHERE status='running'""")
             # Recheck even peers that have been removed from the connection list.
             for row in self.db.execute("SELECT * FROM events WHERE state='queued'").fetchall():
                 self._eligible(row)
         self.expire()
+
+    def interrupt_work(self, owner=None):
+        """Recover the whole Node at startup or just one failed automatic worker."""
+        with self.db:
+            chats = self.db.execute(
+                "SELECT seq FROM events WHERE chat='running' AND (? IS NULL OR owner=?)",
+                (owner, owner),
+            )
+            for row in chats.fetchall():
+                self.finish_chat(row["seq"], "回复已中断，请先核对执行结果。", failed=True)
+            # A worker never owns manual claims. Do not replay uncertain external effects.
+            tasks = self.db.execute(
+                """SELECT id,owner,status,request FROM tasks WHERE status='running'
+                   AND (? IS NULL OR (owner=? AND automatic!=0))""",
+                (owner, owner),
+            )
+            for row in tasks.fetchall():
+                req = Event.model_validate_json(row["request"])
+                reason = "Runner stopped" if owner else "Node restarted"
+                self._notify_blocked(req, f"{reason}. Local review required.")
+                validate_transition(row["status"], "blocked")
+                self.db.execute(
+                    """UPDATE tasks SET status='blocked',version=version+1,claim=NULL,automatic=0
+                       WHERE id=? AND owner=?""",
+                    (row["id"], row["owner"]),
+                )
 
     def prune_paths(self):
         allowed = sorted(self.cfg.direct_peers)

@@ -289,6 +289,8 @@ async def dispatch(node, device, query):
 
     async def perform(adapter):
         nonlocal attempted
+        # A preceding write may have advanced the ACP transcript or native id.
+        grant.update(check())
         state = await adapter.verify()
         if reply:
             check()
@@ -368,7 +370,7 @@ async def dispatch(node, device, query):
         # A native provider has one long-lived runtime per share. Generic ACP
         # providers use a request-scoped connection because they expose no
         # native watch API.
-        return await node.requests.execute(grant, perform)
+        return await node.requests.execute(grant, perform, write=send)
     except PermissionError:
         raise
     except UNAVAILABLE as error:

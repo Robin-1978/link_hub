@@ -47,3 +47,34 @@ async def test_native_project_operations_share_one_runtime(monkeypatch):
     assert await requests.execute(grant, operation) == "ok"
     assert await requests.execute(grant, operation) == "ok"
     assert calls == ["share-1", "share-1"]
+
+
+async def test_same_session_mutations_are_ordered_across_concurrent_commands(monkeypatch):
+    from contextlib import asynccontextmanager
+
+    class Provider(_Runtime):
+        @asynccontextmanager
+        async def connect(self):
+            yield self
+
+    monkeypatch.setitem(PROVIDERS, "fixture", Provider)
+    requests = Requests(_Node())
+    gate = asyncio.Event()
+    seen = []
+
+    async def operation(client):
+        seen.append(client.grant["text"])
+        if client.grant["text"] == "one":
+            await gate.wait()
+
+    def submit(key, text):
+        grant = {"id": key, "provider": "fixture", "text": text}
+        return asyncio.create_task(requests.execute(grant, operation, write=True))
+
+    first = submit("a", "one")
+    second = submit("a", "two")
+    await asyncio.wait_for(submit("b", "other"), 1)
+    assert seen == ["one", "other"]
+    gate.set()
+    await asyncio.gather(first, second)
+    assert seen == ["one", "other", "two"]

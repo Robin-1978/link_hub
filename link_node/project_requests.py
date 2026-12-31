@@ -4,6 +4,8 @@ import asyncio
 import json
 import logging
 import re
+from contextlib import nullcontext
+from weakref import WeakValueDictionary
 
 from websockets.exceptions import WebSocketException
 
@@ -191,7 +193,7 @@ class Requests:
         # One provider runtime per opened share. The lock protects a runtime
         # operation from concurrent phone requests while the watcher keeps
         # the provider connection alive.
-        self.locks = {}
+        self.locks = WeakValueDictionary()
         self.revision = 0
         self._pending_ids = ()
 
@@ -280,7 +282,7 @@ class Requests:
     def lock(self, share):
         return self.locks.setdefault(share, asyncio.Lock())
 
-    async def execute(self, grant, operation):
+    async def execute(self, grant, operation, *, write=False):
         """Run one project operation on its shared provider runtime.
 
         Providers with a watcher use the single long-lived client. Generic ACP
@@ -292,12 +294,13 @@ class Requests:
 
         provider = PROVIDERS[grant["provider"]]
         if not hasattr(provider, "watch"):
-            async with provider(grant).connect() as client:
+            guard = self.lock(grant["id"]) if write else nullcontext()
+            async with guard, provider(grant).connect() as client:
                 return await operation(client)
-        client = await self.ensure(grant)
-        if client is None:
-            raise asyncio.TimeoutError("provider runtime is not ready")
         async with self.lock(grant["id"]):
+            client = await self.ensure(grant)
+            if client is None:
+                raise asyncio.TimeoutError("provider runtime is not ready")
             if getattr(client, "closed", False):
                 raise ConnectionError("provider runtime closed")
             return await operation(client)
