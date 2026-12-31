@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$PackageDir = $PSScriptRoot,
     [string]$NodeHome = (Join-Path $HOME '.link\node'),
     [string]$Python = 'python',
@@ -51,15 +51,15 @@ function New-NodeRelease {
     $venvPython = Join-Path $release 'Scripts\python.exe'
     $wheel = Get-ChildItem -LiteralPath $PackageDir -Filter 'link_node-*.whl' -File -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($wheel) {
-        & $venvPython -m pip install --no-index --find-links $PackageDir link-node link-mcp
+        & $venvPython -m pip install --no-index --find-links $PackageDir link-node link-mcp | Out-Host
     } elseif (Test-Path -LiteralPath (Join-Path $PackageDir 'link_node\pyproject.toml')) {
         # The new venv needs both components and their dependencies.
-        & $venvPython -m pip install (Join-Path $PackageDir 'link_node') (Join-Path $PackageDir 'link_mcp')
+        & $venvPython -m pip install (Join-Path $PackageDir 'link_node') (Join-Path $PackageDir 'link_mcp') | Out-Host
     } else {
         throw "在 $PackageDir 中找不到 link_node wheel 或源代码"
     }
     if ($LASTEXITCODE -ne 0) { throw '无法安装 Node 更新包' }
-    & $venvPython -m pip check
+    & $venvPython -m pip check | Out-Host
     if ($LASTEXITCODE -ne 0) { throw 'Node 更新包依赖检查失败' }
     return (Join-Path $release 'Scripts\link_node.exe')
 }
@@ -107,7 +107,8 @@ function Apply-Update {
             Set-ServiceCommand $newCommand
             Restart-Service -Name $ServiceName -Force
         } else {
-            Set-NodeTaskCommand $nodeTask $newExecutable ('serve "{0}" --web 8787' -f $NodeHome)
+            $background = Join-Path (Split-Path $newExecutable) 'pythonw.exe'
+            Set-NodeTaskCommand $nodeTask $background ('-I -m link_node serve "{0}" --web 8787' -f $NodeHome)
             Stop-ScheduledTask -TaskName $nodeTask.TaskName -ErrorAction SilentlyContinue
             Start-ScheduledTask -TaskName $nodeTask.TaskName
         }

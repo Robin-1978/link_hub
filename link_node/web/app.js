@@ -214,20 +214,35 @@ function connectClient() {
   openDialog("client", agent.runner ? "客户端状态" : "接入客户端");
   info("本机 Agent", agent.self);
   if (agent.runner) {
-    info("运行器", agent.runner.toUpperCase());
-    explain("已配置。若手机无法打开工作区，请检查此服务账号的客户端路径和登录状态。");
-    return action("完成", closeDialog);
+    info("本机客户端", agent.client || agent.runner.toUpperCase());
+    if (agent.client) {
+      explain(agent.installed ? "已找到客户端。请在电脑上完成登录，手机可从工作台选择项目。" :
+        "当前服务账号找不到客户端。请检查安装路径和运行 Node 的用户。");
+      action("绑定 App 与工作区", renderDevices);
+    } else {
+      explain("当前运行器可处理 Link 请求，未提供手机工作区。");
+    }
+    info("Link MCP", "独立配置");
+    explain("接入工作区不会改动 IDE 配置。在客户端调用 list_peers，确认 self 是 " +
+      agent.self + "。若工具不可见，请按部署指南配置 Link MCP。");
+    return action("完成", closeDialog, "");
   }
   const client = field("本机已安装的客户端", "", "", "select");
   for (const [id, label] of [["codex","Codex"],["opencode","OpenCode"],["claude","Claude Code"],["pi","Pi"]]) {
     client.add(new Option(label, id));
   }
   if (["codex","opencode","claude","pi"].includes(agent.name)) client.value = agent.name;
-  explain("接入后，管理员手机可打开本机工作区。获准的私信和工作会使用该客户端的登录、原生工具和模型额度。每类客户端由一个 Agent 提供工作区。");
+  const workspace = field("工作区目录（可选）", "本机已有目录的绝对路径");
+  explain("管理员手机可通过这个 Agent 打开和新建目录。首次接入 Claude Code 或 Pi 时，建议先选工作区。留空时可稍后在「绑定 App」中设置。");
+  explain("获准的工作会使用客户端的登录、工具和模型额度。每类客户端只接入一个 Agent。Link MCP 需在 IDE 单独配置。");
   action("确认接入", async () => {
-    await modify("connect-client", {name: agent.name, client: client.value});
+    await modify("connect-client", {
+      name: agent.name, client: client.value, workspace: workspace.value.trim() || null,
+    });
     closeDialog();
-    notify("已接入。请在手机上打开该 Agent 选择工作区。");
+    notify(!workspace.value.trim() && ["pi", "claude"].includes(client.value)
+      ? "已接入。请在「绑定 App」中设置手机工作区。"
+      : "已接入。请在手机工作台打开该 Agent。");
   });
 }
 function renderActors() {
@@ -700,6 +715,20 @@ function localChat() {
   });
 }
 const deviceAccess = (item) => item.admin ? "完整 Node 管理" : item.writable ? "收发消息与发起任务" : "只读";
+function setWorkspace(row) {
+  openDialog("workspace", "设置工作区");
+  info("管理员手机", row.id.slice(0, 12));
+  const path = field("工作区目录", "本机已有目录的绝对路径");
+  explain("应用到这台手机的所有本机 Agent。目录外的通用 ACP 会话将隐藏，恢复目录后可再次打开。Codex 和 OpenCode 仍可浏览原生项目。");
+  action("返回", renderDevices, "");
+  action("保存工作区", async () => {
+    const workspace = path.value.trim();
+    if (!workspace) throw new Error("请输入工作区目录");
+    await modify("enable-development", {device: row.id, workspace});
+    renderDevices();
+    notify("工作区已更新，手机可打开目录。");
+  });
+}
 function renderDevices() {
   openDialog("devices", "绑定 App");
   const { bindings, pending: p } = snapshot.devices;
@@ -733,6 +762,7 @@ function renderDevices() {
             ? "开发访问已自动开启 · " + row.development.join(" · ")
             : "开发访问随 Node 绑定",
         ),
+        button(row.workspace ? "更改工作区" : "设置工作区", () => setWorkspace(row)),
       );
     }
     card.append(title, button("撤销", () => {

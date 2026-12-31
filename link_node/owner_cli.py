@@ -113,7 +113,10 @@ async def run(args, home):
             raise ValueError(f"unexpected Node version {info['version']}")
         print(json.dumps(info, ensure_ascii=False))
     elif args.operation == "connect-client":
-        result = await call(home, "connect-client", name=args.agent, client=args.client)
+        result = await call(
+            home, "connect-client", name=args.agent, client=args.client,
+            workspace=str(args.workspace.expanduser().resolve()) if args.workspace else None,
+        )
         print(f"{args.agent} 已接入 {result['client']}")
     elif args.operation in {"enable-development", "disable-development"}:
         workspace = getattr(args, "workspace", None)

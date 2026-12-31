@@ -69,7 +69,19 @@ def native_client(kind, runner):
             return executable
 
 
-def connect_client(node, name, kind):
+def workspace_root(node, workspace):
+    if not workspace:
+        return None
+    path = Path(workspace).expanduser()
+    if not path.is_absolute() or not path.is_dir() or not path.resolve().name:
+        raise ValueError("请输入已有工作区目录的绝对路径")
+    path = path.resolve()
+    if path.is_relative_to(node.home.resolve()):
+        raise ValueError("不能使用节点数据目录")
+    return str(path)
+
+
+def connect_client(node, name, kind, workspace=None):
     """Opt in a local MCP-only identity. Never overwrite a configured runner."""
     path, config = editable(node)
     agent = config.agents.get(name)
@@ -89,18 +101,19 @@ def connect_client(node, name, kind):
         runner.argv = [executable]
     else:
         runner.executable = executable
+    agent.workspace = workspace_root(node, workspace)
     agent.runner = runner
     config = Config.model_validate(config.model_dump())
     save(path, (config.model_dump_json(indent=2) + "\n").encode())
-    node.cfg.agents[name].runner = runner
+    node.cfg.agents[name] = config.agents[name]
     prune_collaborations(node)
-    # Include the new client on phones that already have a workspace.
+    # Never copy another Agent's workspace into this grant.
     with node.store.db as db:
         db.execute(
             """INSERT OR IGNORE INTO development_sources
-               SELECT lower(hex(randomblob(16))),device,?,?,?,max(workspace)
-               FROM development_sources GROUP BY device""",
-            (name, kind, executable),
+               SELECT lower(hex(randomblob(16))),id,?,?,?,?
+               FROM devices WHERE admin=1 AND writable=1""",
+            (name, kind, executable, agent.workspace),
         )
 
 
@@ -120,18 +133,12 @@ def configure(node, device, enabled, workspace=None):
         with db:
             db.execute("DELETE FROM development_sources WHERE device=?", (device,))
         return {"providers": []}
-    if workspace:
-        path = Path(workspace).expanduser()
-        if not path.is_absolute() or not path.is_dir() or not path.resolve().name:
-            raise ValueError("请输入工作区目录的绝对路径")
-        workspace = str(path.resolve())
-        if Path(workspace).is_relative_to(node.home.resolve()):
-            raise ValueError("不能使用节点数据目录")
+    workspace = workspace_root(node, workspace)
     selected = {}
     for kind, name in agents(node.cfg).items():
         executable = native_client(kind, node.cfg.agents[name].runner)
         if executable:
-            selected[kind] = (name, executable, workspace or None)
+            selected[kind] = (name, executable, workspace or node.cfg.agents[name].workspace)
     if not selected:
         raise ValueError("未找到可用的本机 Agent 客户端。请检查 Agent 的运行器和客户端路径")
     with db:

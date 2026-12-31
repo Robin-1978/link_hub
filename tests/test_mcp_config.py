@@ -1,6 +1,12 @@
 import json
+import sys
 
 from link_node.mcp_config import install, install_codex, install_opencode
+
+if sys.version_info >= (3, 11):
+    import tomllib
+else:
+    import tomli as tomllib
 
 
 def profile(tmp_path):
@@ -41,12 +47,12 @@ def test_codex_install_migrates_legacy_python_link_server(tmp_path):
     path, status = install_codex(home, "codex", config)
     assert path == config and status == "updated"
     content = config.read_text(encoding="utf-8")
-    assert 'command = "/usr/bin/python"' not in content
-    assert 'args = ["/opt/link_mcp/__main__.py", "old.json"]' not in content
-    command_line = next(line for line in content.splitlines() if line.startswith("command = "))
-    assert command_line != 'command = "/usr/bin/python"'
-    assert str(home / "mcp-codex.json") in content
-    assert '[mcp_servers.other]\ncommand = "other"' in content
+    servers = tomllib.loads(content)["mcp_servers"]
+    assert servers["link"]["enabled"]
+    assert servers["link"]["command"] != "/usr/bin/python"
+    assert servers["link"]["args"][-1] == str((home / "mcp-codex.json").resolve())
+    assert "/opt/link_mcp/__main__.py" not in servers["link"]["args"]
+    assert servers["other"]["command"] == "other"
 
 
 def test_opencode_global_install_writes_one_local_server(tmp_path):

@@ -44,3 +44,69 @@ async def test_setup_connects_the_selected_client_and_reports_runtime(monkeypatc
                 server.cancel()
                 await asyncio.gather(server, return_exceptions=True)
             assert all(job.done() for job in node.workers.values())
+
+
+@pytest.mark.parametrize("already_bound", [False, True])
+async def test_connect_with_workspace_before_or_after_binding(tmp_path, monkeypatch, already_bound):
+    import json
+
+    from link_node.device_api import Session
+
+    home = tmp_path / "setup"
+    root = tmp_path / "work"
+    root.mkdir()
+    await bootstrap_node(home, "lab", ["first"], "owner")
+    node = Node(home)
+    monkeypatch.setattr(development, "native_client", lambda *_: "pi-acp")
+
+    def bind():
+        db = node.store.db
+        with db:
+            db.execute(
+                """INSERT INTO devices(id,owner,owner_pin,certificate,slot,writable,created,admin)
+                   VALUES('phone','owner',X'01',X'02','one',1,1,1)"""
+            )
+
+    def payload(path):
+        return json.dumps({"name": "first", "client": "pi", "workspace": str(path)}).encode()
+
+    try:
+        monkeypatch.setattr(node, "start_worker", lambda name: None)
+        if already_bound:
+            bind()
+        with pytest.raises(ValueError, match="工作区|数据目录"):
+            await node.management.local_action("connect-client", payload(home))
+        assert node.cfg.agents["first"].runner is None
+        await node.management.local_action("connect-client", payload(root))
+        if not already_bound:
+            bind()
+        node.store.db.close()
+        node = Node(home)
+        phone = Session(node, {"id": "phone", "owner": "owner", "admin": True, "writable": True})
+        snap = phone.version()[1]
+        assert str(root) not in json.dumps(snap)
+        (source,) = snap["admin"]["developmentSources"]
+        assert source["workspace"]
+        assert node.management.owner_snapshot()["devices"]["bindings"][0]["workspace"]
+        result = await phone.reply(
+            {
+                "jsonrpc": "2.0",
+                "id": "a",
+                "method": "development.list",
+                "params": {"source": source["id"]},
+            }
+        )
+        assert result["result"]["items"][0]["title"] == "work"
+        assert "error" in await phone.reply(
+            {
+                "jsonrpc": "2.0",
+                "id": "b",
+                "method": "admin.action",
+                "params": {
+                    "operation": "enable-development",
+                    "data": {"device": "phone", "workspace": str(home)},
+                },
+            }
+        )
+    finally:
+        node.store.db.close()

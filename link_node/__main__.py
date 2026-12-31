@@ -435,6 +435,7 @@ def main():
         elif name == "connect-client":
             command.add_argument("agent")
             command.add_argument("client", choices=("codex", "opencode", "claude", "pi"))
+            command.add_argument("--workspace", type=Path, help="initial mobile workspace directory")
         elif name == "revoke-app":
             command.add_argument("device_id")
         elif name in {"enable-development", "disable-development"}:

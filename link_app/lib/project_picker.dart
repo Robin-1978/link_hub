@@ -31,6 +31,8 @@ class _PickerState extends State<ProjectPicker> {
   bool get folders => widget.folders;
   bool get sessions => !folders && widget.parent != null;
   bool get available => node.hasSource(source);
+  bool get workspace =>
+      node.sources.any((s) => s['id'] == source && s['workspace'] == true);
   final search = TextEditingController();
   List<Json> rows = [];
   Json? directory;
@@ -252,7 +254,7 @@ class _PickerState extends State<ProjectPicker> {
                     icon: const Icon(Icons.add_rounded),
                     label: const LocalizedText('新建会话', english: 'New session'),
                   )
-                else if (!folders && widget.source['workspace'] == true)
+                else if (!folders && workspace)
                   Card(
                     child: ListTile(
                       onTap: opening ? null : () => enter(folders: true),
@@ -371,7 +373,17 @@ class _PickerState extends State<ProjectPicker> {
                                 '还没有会话，发条指令开始工作',
                                 'No sessions yet. Send an instruction to start working.',
                               )
-                            : tr(context, '尚未发现项目', 'No projects found'),
+                            : workspace
+                            ? tr(
+                                context,
+                                '点「打开其他目录」选择或新建项目',
+                                'Choose Open another directory to select or create a project.',
+                              )
+                            : tr(
+                                context,
+                                '请在 ${node.label} 电脑的 Node 网页打开「绑定 App」，找到这台手机，点击「设置工作区」。',
+                                'On ${node.label}, open Bind App in the Node console, find this phone and select Set workspace.',
+                              ),
                         style: TextStyle(color: scheme.onSurfaceVariant),
                       ),
                     ),

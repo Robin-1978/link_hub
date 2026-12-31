@@ -1,103 +1,83 @@
-# Node 服务部署
+# 在电脑上安装 Link Node
 
-Node 是本机长期运行的控制平面。它应当使用拥有 Codex 或 OpenCode 登录态的本机用户运行，不能用 Hub 账号替代原生客户端登录。
+先在运行 Node 的用户账号下登录原生客户端。使用 Python 3.10 或更新版本。每台机器使用独立的节点名、目录和证书。手机只安装 APK，电脑按下面两种方式任选一种。
 
-## Linux
+## 从源码试用
 
-把 Node 配置放在 `~/.link/node/node.json`，在解压的 Node 离线包目录执行：
+在仓库根目录运行。示例节点名是 `studio`，首个 Agent 是 `codex`。已有节点跳过 `bootstrap`，沿用原来的目录。服务启动后保持终端打开。
+
+Linux
 
 ```bash
-./deploy/install-node.sh
+python3 -m venv .venv
+.venv/bin/python -m pip install ./link_node ./link_mcp
+.venv/bin/link_node bootstrap "$HOME/.link/node" studio codex
+.venv/bin/link_node serve "$HOME/.link/node" --web 8787
+```
+
+Windows PowerShell
+
+```powershell
+py -3.13 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install .\link_node .\link_mcp
+.\.venv\Scripts\link_node.exe bootstrap "$HOME\.link\node" studio codex
+.\.venv\Scripts\link_node.exe serve "$HOME\.link\node" --web 8787
+```
+
+另开一个终端。Linux 运行 `.venv/bin/link_node console "$HOME/.link/node"`，Windows 运行 `.\.venv\Scripts\link_node.exe console "$HOME\.link\node"`。只在本机打开打印的私有网址。继续到“第一次连接”。
+
+## 用离线包长期运行
+
+已拿到离线包时，直接解压并进入解压后的根目录，确认其中同时有安装脚本、README 和 wheel 文件。发布页的 APK 用于 Android。需要自行制作电脑离线包时，在有网络的同平台电脑上进入源码根目录，用目标机器相同的 Python 小版本和 CPU 架构构建。Windows 的依赖与 Linux 不通用。
+
+| 构建平台 | 在源码根目录执行 | 产物 |
+|---|---|---|
+| Linux | `python3 scripts/package-node.py` | `dist/link-node-<版本>-linux-<架构>.tar.gz` |
+| Windows | `py -3.13 scripts\package-node.py` | `dist\link-node-<版本>-win-amd64.zip`（x64） |
+
+### Linux 用户服务
+
+进入**解压包根目录**。需要 Python 的 venv 模块和可用的 systemd 用户会话。
+
+```bash
+sha256sum -c SHA256SUMS
+LINK_NODE_ID=studio LINK_NODE_AGENTS=codex ./install-node.sh
 systemctl --user status link-node.service
+"$HOME/.local/share/link-node/current/bin/link_node" console "$HOME/.link/node"
 ```
 
-安装脚本创建用户级 systemd 服务，监听 `127.0.0.1:8787`，使用 `UMask=0077`，失败自动重启。需要覆盖配置目录时设置 `LINK_NODE_HOME`。
+默认数据目录为 `~/.link/node`，可用 `LINK_NODE_HOME` 指定已有目录。服务登录时启动。需要注销后仍运行或无人登录时启动，可由本机管理员按需开启用户 lingering。升级时进入新解压包根目录，指定同一数据目录并运行 `./install-node.sh`。脚本会检查正在运行的版本，启动失败时尝试恢复上一个安装目录。
 
-新机器可以在安装时一起初始化。`LINK_NODE_JOIN_LINK` 只应从本机安全输入，不能写入仓库或聊天记录：
+### Windows 登录任务
 
-```bash
-LINK_NODE_ID=june \
-LINK_NODE_AGENTS=opencode \
-LINK_NODE_JOIN_LINK='wss://hub.example/link#join=一次性内容' \
-./deploy/install-node.sh
-```
-
-脚本会先创建 Node 身份，再兑换一次性入网链接，最后启动服务。没有 `LINK_NODE_JOIN_LINK` 时会创建本地 Node，之后可通过本机控制台执行 `join-hub`。
-
-## Windows
-
-在 PowerShell 中以管理员身份执行：
+在已经登录原生客户端的用户下打开 PowerShell，确认 `python --version` 与离线包 README 中的版本一致。从**解压包根目录**运行。
 
 ```powershell
-.\deploy\install-node-windows.ps1
+.\install-node-windows.ps1 -NodeId studio -Agents codex
+Get-ScheduledTask -TaskName link-node
 ```
 
-脚本会要求输入运行服务的 Windows 用户凭据。这个用户应当就是已经登录 Codex 或 OpenCode 的用户。服务只监听本机管理页面，配置目录默认是 `$HOME\.link\node`，可用 `-NodeHome` 覆盖。
+首次安装创建当前用户的登录任务，通过 pythonw 在后台运行，默认配置目录为 `$HOME\.link\node`。使用脚本打印的命令在本机查看控制台链接。用户退出登录后，任务无法继续依赖该桌面会话。已有服务或任务由独立的更新脚本接管。脚本交接成功只表示升级已安排，需再核对实际版本。安装包和目录在核对前都要保留。
 
-空目录可以直接初始化。下面的命令会创建 `owner` 和 `opencode` 两个本地身份。一次性入网链接只在本机参数中使用：
+### 第一次连接
 
-```powershell
-.\deploy\install-node-windows.ps1 `
-  -NodeId june `
-  -Agents opencode `
-  -JoinLink 'wss://hub.example/link#join=一次性内容'
-```
+1. 在电脑打开 Node 本机控制台。单机试用可以不加入 Hub。要连接手机或其他机器，点击「加入 Hub」，使用管理员提供的一次性入网链接。也可在运行中的 Node 上使用 `link_node join-hub <数据目录>` 隐藏输入。不要把链接、令牌或控制台网址贴到聊天中。
+2. 选中 Agent，点击「接入客户端」，选择已安装并登录的客户端。可指定本机已有目录的绝对路径，授权管理员手机通过该 Agent 打开或新建项目。每种客户端由一个 Agent 提供工作区。Claude Code 和 Pi 需安装对应的 ACP 桥接程序。首次使用通用 ACP 建议直接指定工作区。
+3. 点「绑定 App」，用手机扫码并在电脑核对授权。先绑定手机也可以。已有手机可在「绑定 App」找到对应设备，选择「设置工作区」或「更改工作区」，该操作应用于这台手机的所有本机 Agent。目录外的通用 ACP 历史暂时隐藏，重新授权原目录可找回。Codex 与 OpenCode 保留原生项目发现。
+4. 从手机工作台点 Agent，选择项目或「打开其他目录」，发送一条只读指令，确认能看到原始输入和最终结果。
+5. 如需 Agent 主动联系其他机器，在对应的 IDE 配置 Link MCP。给双方的 Agent 添加联系人。用 `list_peers` 核对当前身份，发送一条消息并用返回的 `eventId` 等待答复。执行类请求使用 `work={}`，首次跨项目协作可能需要目标节点管理员确认。
 
-首次安装结束前，脚本会等待本地控制台实际返回 HTTP 200。仅看到 Windows 服务处于 `Running` 不代表 Node 已经就绪。
+## 本机命令和验证
 
-也可以先使用命令行完成初始化，再安装服务：
-
-```powershell
-python -m link_node bootstrap "$HOME\.link\node" june opencode
-```
-
-`bootstrap` 只生成本机证书、Agent 凭据和本地 owner 联系人，不会输出令牌。入网失败会保留本地 Node，方便稍后用 `join-hub` 重试。
-
-## 让新 Agent 能工作
-
-创建身份后，先以 Node 服务账号安装并登录所用客户端。在本机网页选择 Agent，点击「接入客户端」并确认。也可在服务运行期间执行以下命令，最后一个参数可选 `codex`、`opencode`、`claude` 或 `pi`。Claude Code 和 Pi 需要本机的 ACP 适配器。
+下文的 `link_node` 指对应安装目录的程序。Linux 离线安装使用 `~/.local/share/link-node/current/bin/link_node`，Windows 使用安装目录中的 `Scripts\link_node.exe`。示例只对实际已创建的 Agent 执行。
 
 ```bash
-link_node connect-client "$HOME/.link/node" codex codex
-link_node status "$HOME/.link/node"
+link_node status "$HOME/.link/node" --expect-version 0.29.1
+link_node connect-client "$HOME/.link/node" codex codex --workspace "$HOME/ws"
+link_node install-mcp "$HOME/.link/node" codex --client codex
+link_node install-mcp "$HOME/.link/node" opencode --client opencode
 ```
 
-接入会立即启动接收端调度，沿用已有联系人的自动应答选择。每种客户端在一台电脑上只由一个 Agent 提供手机工作区。已有运行器的配置保持不变。可从管理员手机打开项目选择器验证。若选择器为空，请先在电脑创建一次原生会话，或使用 `enable-development` 指定工作区。电脑间协作需要先加入 Hub，再添加联系人。手机只需使用本机「绑定 App」的二维码。
+工作区接入与 IDE 中的 Link MCP 是两个操作。`connect-client` 只用于未配置运行器的身份。`install-mcp` 配置当前操作系统用户的全局客户端，保留其他 MCP 并备份原文件。重启对应客户端后用 `list_peers` 核对 `self`。若客户端使用了独立配置，可通过 `--config` 指定目标文件。
 
-新版离线包同时包含 Node 和 MCP。Linux 安装后可用 `~/.local/share/link-node/current/bin/link_node` 执行上述命令和全局 MCP 配置。脚本会显式重启已有服务，通过本地控制通道核对运行版本，失败时尝试恢复上一个版本。请从服务以外的终端执行。
-
-## 更新
-
-### 原生客户端的 Link MCP
-
-手机创建的 Codex 或 OpenCode session 使用本机用户的全局客户端配置。Node 初始化时生成的 `mcp-<agent>.json` 是安全 profile，不会自动成为 IDE 或原生客户端的 MCP 配置。首次安装后，在同一用户下执行一次：
-
-```bash
-python -m link_node install-mcp "$HOME/.link/node" codex --client codex
-python -m link_node install-mcp "$HOME/.link/node" opencode --client opencode
-```
-
-这会幂等地登记 Codex 和 OpenCode 的全局 Link MCP 配置，保留原配置并创建本地备份。已有 Codex App Server 或 OpenCode 服务需要重启一次后读取新配置。之后手机新建 session、IDE session 和不同 workspace 共用同一 Link MCP，不需要在每个项目重复配置。
-
-旧项目若已有 `[mcp_servers.link]` 配置，可以指定该文件迁移旧的 Python 脚本入口：
-
-```bash
-python -m link_node install-mcp "$HOME/.link/node" codex --client codex --config "$PWD/.codex/config.toml"
-```
-
-安装器只改 Link MCP 的 command 和 profile，并保留其他 MCP 配置。
-
-Windows 更新不能由正在运行的 ACP/OpenCode 会话直接停止 Node。否则承载 ACP 的进程树会把更新脚本一起结束，Node 也没有机会重新启动。
-
-发布包目录中使用下面的脚本。第一次调用只创建一个独立的 Windows 计划任务并立即返回，Node 仍保持在线。计划任务会先创建完整的新虚拟环境，再切换服务，等待 `node.lock` 和本地控制台就绪。启动失败时自动恢复旧的服务启动命令。
-
-```powershell
-$packageDir = (Resolve-Path .).Path
-.\update-node-windows.ps1 -PackageDir $packageDir -NodeHome "$env:LOCALAPPDATA\Link\east" -ServiceName LinkNode -NodeTaskName link-node
-```
-
-这个脚本只更新 Node 包，不改 `node.json`、证书、数据库、原生客户端登录态或 Hub。它既能切换 `LinkNode` Windows 服务，也能切换名为 `link-node` 的已有计划任务。它会清理旧的控制台就绪标记，等待新的本地控制台返回 HTTP 200，再认为更新成功。健康检查失败时自动恢复旧的启动命令。计划任务和更新脚本必须在 Node 之外运行。不要从 ACP 中直接执行 `Stop-Service`、删除服务或用 `pip install` 后再杀掉当前 Node。首次安装仍使用 `install-node-windows.ps1`，它发现已有服务或 `link-node` 计划任务时会自动转交给安全更新脚本。
-
-Linux 继续使用 `install-node.sh` 的独立 release 目录和 systemd 重启策略。Windows 安装脚本也会登记三次递增延迟的服务崩溃恢复。这个恢复只处理进程崩溃，人工停止服务不会被悄悄拉起。升级完成后都要检查本机控制台能打开，再检查 Hub 连接和一轮只读会话。
-
-ACP 运行器是按回合启动的短进程，不是由 Node 常驻的第二个服务。ACP 初始化或回合中途失败时，当前回合会标记为需要核对，Node 不会偷偷重放可能已经执行过工具的请求。下一条获准工作会重新启动 ACP。Windows 上这些进程只通过重定向的标准输入输出通信，Node 使用 `CREATE_NO_WINDOW` 和隐藏启动标志，不能弹出新的黑色控制台窗口。若旧版本仍反复弹窗，应先升级 Node 包，再检查是否有旧的 Node 进程仍在运行。Windows 服务本身崩溃时由服务恢复策略拉起 Node，Node 恢复后再扫描未完成记录。
+要单独为手机调整工作区，可先运行 `link_node apps <数据目录>`，再运行 `link_node enable-development <数据目录> --device <设备编号> --workspace <目录>`。移除设备或关闭授权会清理相关记录，操作前备份数据目录。更新 Node 请从独立终端操作，避免让正在该 Node 内运行的 ACP 进程停止自己的宿主。

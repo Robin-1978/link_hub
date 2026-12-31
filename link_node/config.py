@@ -90,6 +90,8 @@ class Agent(Model):
     token: Secret
     human: bool = False
     project: Project | None = None
+    # Initial directory for mobile bindings created before or after client setup.
+    workspace: str | None = None
     # Presence allows messages. Values grant incoming task types to this sender.
     contacts: dict[Address, list[Skill]] = Field(default_factory=dict)
     # Inbound conversation only. No task or delegation capability is implied.

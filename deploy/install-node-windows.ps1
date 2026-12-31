@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$NodeHome = (Join-Path $HOME '.link\node'),
     [string]$Python = 'python',
     [string]$ServiceName = 'LinkNode',
@@ -42,6 +42,7 @@ $root = Join-Path $env:LOCALAPPDATA 'LinkNode'
 $release = Join-Path $root ('releases\node-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 New-Item -ItemType Directory -Force -Path $release | Out-Null
 & $Python -m venv $release
+if ($LASTEXITCODE -ne 0) { throw '无法创建 Node 安装环境' }
 $venvPython = Join-Path $release 'Scripts\python.exe'
 & $venvPython -m pip install --no-index --find-links $PSScriptRoot link-node link-mcp
 if ($LASTEXITCODE -ne 0) { throw 'Node 和 MCP 安装失败' }
@@ -57,43 +58,27 @@ if ($needsBootstrap) {
     & $venvPython @bootstrapArgs
     if ($LASTEXITCODE -ne 0) { throw 'Node 首次初始化失败' }
 }
-$executable = Join-Path $release 'Scripts\link_node.exe'
-$binPath = '"{0}" serve "{1}" --web 8787' -f $executable, $NodeHome
-
-function Enable-ServiceRecovery {
-    # A process crash should recover the transport. A deliberate stop still
-    # stays stopped, so an ACP command cannot create an endless restart loop.
-    & sc.exe failure $ServiceName reset= 86400 actions= restart/5000/restart/10000/restart/30000 | Out-Null
-    & sc.exe failureflag $ServiceName 1 | Out-Null
-}
-
-$credential = Get-Credential -Message '输入运行 Link Node 的 Windows 用户凭据。该用户需要拥有 Codex/OpenCode 登录状态。'
-New-Service -Name $ServiceName -BinaryPathName $binPath -DisplayName 'Link Node' -Description 'Link Node local agent gateway' -StartupType Automatic -Credential $credential | Out-Null
-Enable-ServiceRecovery
-Remove-Item -LiteralPath (Join-Path $NodeHome 'console.url') -Force -ErrorAction SilentlyContinue
-Start-Service -Name $ServiceName
-function Wait-NodeReady([int]$Seconds = 30) {
-    $deadline = (Get-Date).AddSeconds($Seconds)
-    do {
-        if ((Test-Path -LiteralPath (Join-Path $NodeHome 'node.lock')) -and
-            (Test-Path -LiteralPath (Join-Path $NodeHome 'node.sock'))) {
-            $urlFile = Join-Path $NodeHome 'console.url'
-            if (Test-Path -LiteralPath $urlFile) {
-                try {
-                    $url = (Get-Content -LiteralPath $urlFile -Raw).Trim()
-                    $response = Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 3
-                    if ($response.StatusCode -eq 200) { return $true }
-                } catch {
-                    # Keep waiting while the service finishes binding the console.
-                }
-            }
+# Use the logged-in user's desktop environment, with no console or stored password.
+$user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+$taskName = 'link-node'
+$action = New-ScheduledTaskAction -Execute (Join-Path $release 'Scripts\pythonw.exe') -Argument ('-I -m link_node serve "{0}" --web 8787' -f $NodeHome)
+$principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
+$trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
+$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
+$version = & $venvPython -I -c 'from link_node.version import NODE_VERSION; print(NODE_VERSION)'
+if ($LASTEXITCODE -ne 0) { throw '无法读取待安装版本' }
+Register-ScheduledTask -TaskName $taskName -Action $action -Principal $principal -Trigger $trigger -Settings $settings | Out-Null
+Start-ScheduledTask -TaskName $taskName
+$deadline = (Get-Date).AddSeconds(30)
+do {
+    if (Test-Path -LiteralPath (Join-Path $NodeHome 'console.url')) {
+        & $venvPython -I -m link_node status $NodeHome --expect-version $version *> $null
+        if ($LASTEXITCODE -eq 0) {
+            Write-Host "Link Node $version 已启动，当前用户登录后自动运行。"
+            Write-Host "打开本机控制台请执行 & '$venvPython' -I -m link_node console '$NodeHome'"
+            exit 0
         }
-        Start-Sleep -Milliseconds 500
-    } while ((Get-Date) -lt $deadline)
-    return $false
-}
-if (!(Wait-NodeReady)) {
-    Stop-Service -Name $ServiceName -Force -ErrorAction SilentlyContinue
-    throw 'Link Node 服务未在限定时间内就绪，请检查 Windows 事件日志和 Node 配置'
-}
-Write-Host "Link Node is running as $ServiceName for $NodeHome on localhost:8787."
+    }
+    Start-Sleep -Milliseconds 500
+} while ((Get-Date) -lt $deadline)
+throw "Node 未就绪。请检查计划任务 $taskName 及本机端口 8787。"

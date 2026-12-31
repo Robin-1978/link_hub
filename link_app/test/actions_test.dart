@@ -7,6 +7,7 @@ import 'package:link_app/localization.dart';
 import 'package:link_app/workspace.dart';
 import 'package:link_app/identity.dart';
 import 'package:link_app/agents.dart';
+import 'package:link_app/project_picker.dart';
 import 'package:link_app/conversation.dart';
 import 'package:link_app/ui.dart';
 import 'package:link_app/development.dart';
@@ -16,6 +17,16 @@ import 'package:link_app/wire.dart';
 import 'package:link_app/work_controller.dart';
 import 'package:link_app/timeline.dart';
 import 'app_test.dart' show FakeNode, createSession, question, peer, ticket;
+
+class EmptyCatalog extends FakeNode {
+  @override
+  Future<Json> call(String method, [Json params = const {}]) async {
+    if (method == Wire.developmentList) {
+      return {'items': <Json>[], 'more': false};
+    }
+    return super.call(method, params);
+  }
+}
 
 class ParallelNode extends FakeNode {
   final requests = <Json>[];
@@ -78,6 +89,38 @@ class TaskNode extends FakeNode {
 }
 
 void main() {
+  testWidgets(
+    'Empty project list names the computer and follows workspace setup',
+    (t) async {
+      final source = <String, dynamic>{
+        'id': 'src',
+        'agent': 'first',
+        'provider': 'pi',
+      };
+      final fake = EmptyCatalog()
+        ..admin = {
+          'identities': <Json>[],
+          'developmentSources': [source],
+        };
+      final node = createSession(fake, admin: true);
+      await node.start();
+      await t.pumpWidget(
+        MaterialApp(theme: linkTheme(), home: ProjectPicker(node, source)),
+      );
+      await t.pumpAndSettle();
+      expect(find.textContaining('在 east'), findsOneWidget);
+      expect(find.textContaining('设置工作区'), findsOneWidget);
+      expect(find.text('打开其他目录'), findsNothing);
+      fake.admin!['developmentSources'] = <Json>[
+        {...source, 'workspace': true},
+      ];
+      await node.refresh();
+      await t.pumpAndSettle();
+      expect(find.text('打开其他目录'), findsOneWidget);
+      expect(find.textContaining('设置工作区'), findsNothing);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
   testWidgets(
     'Work picker lists waiting and completed requests only when opened',
     (t) async {

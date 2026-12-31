@@ -27,6 +27,7 @@ class NewIdentity(Model):
 
 class ConnectClient(Actor):
     client: Literal["codex", "opencode", "claude", "pi"]
+    workspace: str | None = None
 
 
 class Local(Actor):
@@ -190,10 +191,15 @@ class Management:
             "collaborations": node.store.collaborations.list(),
             "attachments": node.store.attachments.stats(),
         }
+        for identity in identities:
+            agent = cfg.agents[identity["name"]]
+            if kind := development.provider(agent):
+                identity["client"] = kind
+                identity["installed"] = bool(development.native_client(kind, agent.runner))
         for binding in response["devices"]["bindings"]:
-            binding["development"] = [
-                item["provider"] for item in development.sources(node.store.db, binding["id"])
-            ]
+            sources = development.sources(node.store.db, binding["id"])
+            binding["development"] = [item["provider"] for item in sources]
+            binding["workspace"] = bool(sources) and all(s.get("workspace") for s in sources)
         if name and peer and name in cfg.agents:
             try:
                 if not peer.startswith("#"):
@@ -232,7 +238,7 @@ class Management:
             return status
         if operation == "connect-client":
             data = ConnectClient.model_validate_json(payload)
-            development.connect_client(self.node, data.name, data.client)
+            development.connect_client(self.node, data.name, data.client, data.workspace)
             self.node.start_worker(data.name)
             self.revision += 1
             return {"client": data.client}
@@ -288,9 +294,11 @@ class Management:
             self.revision += 1
             return result
         if operation in {"enable-development", "disable-development"}:
-            return development.configure(
+            configured = development.configure(
                 node, data.device, operation == "enable-development", data.workspace
             )
+            self.revision += 1
+            return configured
         if operation == "device-invite":
             return node.devices.invite(data.name, data.writable)
         if operation == "device-decision":
