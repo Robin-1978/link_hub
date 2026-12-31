@@ -53,6 +53,8 @@ class Runner(Model):
     onRequest: bool = True
     passEnv: list[str] = Field(default_factory=list)
     linkMcp: LinkMcp | None = None
+    # Explicit local execution target. Never inferred from a phone browsing root.
+    projectDirectory: str | None = Field(default=None, min_length=1, exclude_if=lambda v: v is None)
 
     @model_validator(mode="before")
     @classmethod
@@ -76,6 +78,8 @@ class Runner(Model):
                 raise ValueError("use a known ACP adapter or an explicit argv")
         elif not self.argv or self.executable is not None:
             raise ValueError("runner needs argv or an ACP adapter")
+        if self.projectDirectory and (self.kind == "json" or not Path(self.projectDirectory).is_absolute()):
+            raise ValueError("projectDirectory requires a native runner and an absolute path")
         if self.linkMcp and self.kind != "acp":
             raise ValueError("linkMcp requires an ACP runner")
         return self

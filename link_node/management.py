@@ -30,6 +30,10 @@ class ConnectClient(Actor):
     workspace: str | None = None
 
 
+class BindProject(Actor):
+    directory: str | None
+
+
 class Local(Actor):
     other: Name
 
@@ -194,6 +198,8 @@ class Management:
         }
         for identity in identities:
             agent = cfg.agents[identity["name"]]
+            if agent.runner and agent.runner.projectDirectory:
+                identity["projectDirectory"] = agent.runner.projectDirectory
             if kind := development.provider(agent):
                 identity["client"] = kind
                 identity["installed"] = bool(development.native_client(kind, agent.runner))
@@ -230,6 +236,11 @@ class Management:
         return self.node.devices.invite(name, True, admin=True)
 
     async def local_action(self, operation, payload):
+        if operation == "doctor":
+            from .onboarding import diagnostics
+
+            Model.model_validate_json(payload)
+            return diagnostics(self.node)
         if operation == "status":
             Model.model_validate_json(payload)
             status = self.node.node_status()
@@ -237,6 +248,11 @@ class Management:
             for name, item in status["agents"].items():
                 item["client"] = providers.get(name)
             return status
+        if operation == "bind-project":
+            data = BindProject.model_validate_json(payload)
+            development.bind_project(self.node, data.name, data.directory)
+            self.revision += 1
+            return {"bound": bool(data.directory)}
         if operation == "connect-client":
             data = ConnectClient.model_validate_json(payload)
             development.connect_client(self.node, data.name, data.client, data.workspace)

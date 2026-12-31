@@ -36,7 +36,7 @@ const taskStatus = {
   running: "执行中",
   waiting: "等待补充",
   waiting_children: "等待子任务",
-  completed: "已完成",
+  completed: "已返回结果",
   canceled: "已取消",
   expired: "已过期",
   blocked: "需核查",
@@ -222,6 +222,13 @@ function connectClient() {
       explain(agent.installed ? "已找到客户端。请在电脑上完成登录，手机可从工作台选择项目。" :
         "当前服务账号找不到客户端。请检查安装路径和运行 Node 的用户。");
       action("绑定 App 与工作区", renderDevices);
+      const directory = field("协作项目目录", "绝对路径，留空使用独立目录", agent.projectDirectory || "");
+      explain("仅用于其他 Agent 委托的项目工作。请指定实际项目，勿填多个仓库的上级目录。修改会撤销受影响的跨项目授权，后续协作需要重新确认。");
+      action("保存协作目录", async () => {
+        await modify("bind-project", {name: agent.name, directory: directory.value.trim() || null});
+        closeDialog();
+        notify("已保存协作目录");
+      }, "");
     } else {
       explain("当前运行器可处理 Link 请求，未提供手机工作区。");
     }
@@ -382,6 +389,7 @@ function message(e) {
     .filter(Boolean)
     .join(" · ");
   line.append(el("small", status), el("div", e.text, "bubble"));
+  if (e.verification) line.append(el("small", "执行方已验证 · " + e.verification));
   if (!mine) {
     const ops = el("div", undefined, "actions");
     ops.append(button("回复", () => setReply(e)));
@@ -624,6 +632,7 @@ function collaborations() {
         explain("撤销将取消未完成的工作。已经产生的更改会保留。");
         action("确认撤销", () => decide("revoke"), "danger");
       } else {
+        if (route.project) info("执行目录", route.project);
         info(route.sender + " → " + route.recipient, route.preview);
         explain("两个项目中已配对的 Agent 可按此方向自动执行本次和后续工作，可能修改文件或运行命令。");
         action("拒绝", () => decide("reject"), "danger");

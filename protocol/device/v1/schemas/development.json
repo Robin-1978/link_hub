@@ -44,7 +44,7 @@
         "agent": {"$ref": "../../../common/v1/types.json#/definitions/Name"},
         "pending": {"$ref": "../../../common/v1/types.json#/definitions/ID"},
         "historyOnly": {"type": "boolean"},
-        "state": {"enum": ["running", "idle", "waiting"]},
+        "state": {"enum": ["running", "idle", "waiting", "failed"]},
         "project": {"type": "string", "maxLength": 80},
         "updatedAt": {"type": "integer", "minimum": 0},
         "title": {"type": "string", "minLength": 1, "maxLength": 80}

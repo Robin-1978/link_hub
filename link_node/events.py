@@ -67,9 +67,12 @@ class Event(Model):
     createdAt: int = Field(default_factory=lambda: int(time.time()), ge=0)
     expiresAt: int | None = None
     attachments: list[Attachment] | None = None
+    verification: str | None = Field(default=None, max_length=1024, exclude_if=lambda v: v is None)
 
     @model_validator(mode="after")
     def consistent(self):
+        if self.verification is not None and (self.kind != "result" or not self.verification.strip()):
+            raise ValueError("verification requires a result and non-empty evidence")
         if self.origin and (not self.replyTo or self.kind != "request_task"):
             raise ValueError("origin is only valid on a delegated task")
         if not self.text.strip() or self.sender == self.to:

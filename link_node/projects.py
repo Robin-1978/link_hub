@@ -42,6 +42,7 @@ def recent_sessions(db, device, requests):
     """Limit subscriptions and snapshots, never delete history to close a watcher."""
     rows = db.execute(
         """SELECT id,agent,provider,title,directory,native,touched,
+                  json_extract(messages,'$[#-1].turnStatus') AS last_outcome,
                   row_number() OVER (PARTITION BY source ORDER BY touched DESC) AS position
            FROM development_grants WHERE device=? ORDER BY touched DESC""",
         (device,),
@@ -60,6 +61,8 @@ def shares(db, device, requests):
             item["state"] = "waiting"
         elif (active := requests.active(row["id"])) is not None:
             item["state"] = "running" if active else "idle"
+        elif PROVIDERS[row["provider"]] is ACPProject:
+            item["state"] = "failed" if row["last_outcome"] in ("failed", "running") else "idle"
         item["project"] = Path(row["directory"]).name[:80]
         item["updatedAt"] = row["touched"] // 1_000_000_000
         if PROVIDERS[row["provider"]] is ACPProject and ACPProject.local_only(row["native"]):

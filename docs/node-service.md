@@ -2,6 +2,12 @@
 
 先在运行 Node 的用户账号下登录原生客户端。使用 Python 3.10 或更新版本。每台机器使用独立的节点名、目录和证书。手机只安装 APK，电脑按下面两种方式任选一种。
 
+## 让本机 Agent 协助安装
+
+参见[安装操作单](agent-setup.md)。在已安装的环境中，用 `link_node setup HOME NODE --client opencode --workspace PATH` 接入客户端。已有 Node 会复用，没有运行服务时在前台启动。可用 `--join` 在本地隐藏输入一次性入网链接，`--bind-app` 在私人终端扫码确认，`--install-mcp` 显式配置 Codex 或 OpenCode。用 `link_node doctor HOME` 核对运行版本、Hub、设备、客户端与工作区，无需展示口令。
+
+手机工作区用于浏览。接收其他 Agent 的项目委托时，只有本机明确设置的 `--project PATH` 或 `bind-project HOME AGENT --directory PATH` 才会改变执行目录。目录由该机所有者决定。更换前请完成或取消未结束的协作，变更后受影响的跨项目授权需重新确认。
+
 ## 从源码试用
 
 在仓库根目录运行。示例节点名是 `studio`，首个 Agent 是 `codex`。已有节点跳过 `bootstrap`，沿用原来的目录。服务启动后保持终端打开。
@@ -72,7 +78,7 @@ Get-ScheduledTask -TaskName link-node
 下文的 `link_node` 指对应安装目录的程序。Linux 离线安装使用 `~/.local/share/link-node/current/bin/link_node`，Windows 使用安装目录中的 `Scripts\link_node.exe`。示例只对实际已创建的 Agent 执行。
 
 ```bash
-link_node status "$HOME/.link/node" --expect-version 0.31.0
+link_node status "$HOME/.link/node" --expect-version 0.32.0
 link_node connect-client "$HOME/.link/node" codex codex --workspace "$HOME/ws"
 link_node install-mcp "$HOME/.link/node" codex --client codex
 link_node install-mcp "$HOME/.link/node" opencode --client opencode

@@ -155,27 +155,6 @@ int agentPriority(NodeSession node, Json agent) {
       : 0;
 }
 
-String _workLabel(BuildContext context, Json item) {
-  final incoming = item['incoming'] == true;
-  return switch (item['state']) {
-    'input_required' => tr(context, '等本机答复', 'Local reply needed'),
-    'waiting_input' => tr(context, '等对方答复', 'Awaiting peer'),
-    'waiting_approval' =>
-      incoming
-          ? tr(context, '等本机审批', 'Local approval')
-          : tr(context, '等对方审批', 'Peer approval'),
-    'ready' =>
-      incoming
-          ? tr(context, '本机待接手', 'Local pickup')
-          : tr(context, '对方待接手', 'Peer pickup'),
-    'running' =>
-      incoming
-          ? tr(context, '本机执行中', 'Running here')
-          : tr(context, '对方执行中', 'Running on peer'),
-    _ => workStateLabel(context, item['state']),
-  };
-}
-
 class _AgentCard extends StatefulWidget {
   const _AgentCard(this.node, this.name, this.agent, this.source, {super.key});
   final NodeSession node;
@@ -433,7 +412,7 @@ class _AgentCardState extends State<_AgentCard> {
                 '协作 · ${peerLabel(work['peer'])}',
                 peerLabel(work['peer']),
               ),
-              status: _workLabel(context, work),
+              status: workItemLabel(context, work),
               count: widget.workCount,
               open: () => showWork(work),
             ),
@@ -560,7 +539,7 @@ class _WorkPickerState extends State<_WorkPicker> {
               subtitle: Text(
                 [
                   peerLabel(item['peer']),
-                  _workLabel(context, item),
+                  workItemLabel(context, item),
                   stamp(
                     DateTime.fromMillisecondsSinceEpoch(
                       item['updatedAt'] * 1000,

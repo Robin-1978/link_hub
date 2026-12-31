@@ -17,7 +17,8 @@
         "room",
         "createdAt",
         "expiresAt",
-        "attachments"
+        "attachments",
+        "verification"
       ]
     }
   },
@@ -30,6 +31,7 @@
     "to": {"$ref": "types.json#/definitions/Address"},
     "kind": {"$ref": "types.json#/definitions/Kind"},
     "text": {"$ref": "types.json#/definitions/Text"},
+    "verification": {"type": "string", "pattern": "\\S", "maxLength": 1024},
     "responsePolicy": {"$ref": "types.json#/definitions/ResponsePolicy", "default": "required"},
     "replyTo": {"$ref": "types.json#/definitions/ID"},
     "origin": {"$ref": "types.json#/definitions/Address"},
@@ -43,7 +45,7 @@
       "items": {"$ref": "types.json#/definitions/Attachment"}
     }
   },
-  "dependencies": {"origin": ["replyTo"]},
+  "dependencies": {"origin": ["replyTo"], "verification": {"properties": {"kind": {"const": "result"}}}},
   "allOf": [
     {
       "if": {"properties": {"kind": {"const": "request_task"}}},

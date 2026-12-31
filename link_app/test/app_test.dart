@@ -73,6 +73,7 @@ class FakeNode implements Channel {
   int developmentSteerPending = 0;
   List<String> controls = const ['model', 'effort', 'steer', 'interrupt'];
   String turnState = 'running';
+  Json? casePage;
   @override
   Stream<Json> get changes => changed.stream;
   @override
@@ -245,6 +246,7 @@ class FakeNode implements Channel {
         return {'eventId': 'r1'};
       case Wire.caseGet:
         reads.add(params);
+        if (casePage != null) return casePage!;
         await pause?.future;
         return {
           'events': [if (params['cursor'] == 0) question],
@@ -271,6 +273,92 @@ NodeSession createSession(FakeNode fake, {bool admin = false}) {
 }
 
 void main() {
+  test(
+    'a cold notification waits for the original authenticated connection',
+    () async {
+      final delayed = Completer<Channel>();
+      final node = NodeSession(
+        Device(Endpoint(ticket()), 'cert', 'key', 'route', pending: false),
+        connect: (_) => delayed.future,
+      );
+      addTearDown(node.dispose);
+      final first = node.start();
+      var ready = false;
+      final tap = node.refresh().then((_) => ready = node.online);
+      await Future<void>.delayed(Duration.zero);
+      expect(ready, isFalse);
+      delayed.complete(FakeNode());
+      await Future.wait([first, tap]);
+      expect(ready, isTrue);
+    },
+  );
+
+  testWidgets(
+    'case progress groups peers and only labels evidence-backed results verified',
+    (tester) async {
+      final fake = FakeNode()
+        ..casePage = {
+          'steps': <Json>[
+            {
+              'eventId': 't1',
+              'incoming': false,
+              'peer': 'west/bot',
+              'state': 'completed',
+              'title': 'Build',
+            },
+            {
+              'eventId': 't2',
+              'incoming': false,
+              'peer': 'other/agent',
+              'state': 'completed',
+              'verified': true,
+              'title': 'Test',
+            },
+          ],
+          'stepCount': 2,
+          'events': <Json>[
+            for (final task in ['t1', 't2'])
+              {
+                ...question,
+                'eventId': 'result-$task',
+                'replyTo': task,
+                'kind': 'result',
+                'text': task == 't1' ? 'Plain reply' : 'Test report',
+                if (task == 't2') 'verification': '12 tests passed',
+                'work': {
+                  'id': 'result-$task',
+                  'type': 'result',
+                  'taskId': task,
+                  'threadId': 'topic',
+                  'state': 'completed',
+                },
+              },
+          ],
+          'nextCursor': 2,
+        };
+      final node = createSession(fake);
+      await node.start();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: linkTheme(),
+          home: CasePage(node, 'case1', 'west/bot'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('已返回结果'), findsWidgets);
+      expect(find.text('执行方已验证'), findsWidgets);
+      expect(find.text('已完成'), findsNothing);
+      await tester.tap(find.text('Test'));
+      await tester.pumpAndSettle();
+      expect(find.text('12 tests passed'), findsOneWidget);
+      expect(find.text('显示全部记录'), findsOneWidget);
+      await tester.tap(find.text('显示全部记录'));
+      await tester.pumpAndSettle();
+      expect(find.text('显示全部记录'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   test('Node snapshot exposes its release version', () async {
     final fake = FakeNode();
     final session = createSession(fake);

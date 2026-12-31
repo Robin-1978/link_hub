@@ -342,3 +342,21 @@ def test_work_pages_preserve_priority_scope_and_stable_order(local):
     del local.cfg.agents["codex"].contacts["dev/bot"]
     page, total = local.store.work_items("dev/codex")
     assert total == 12 and page[0]["eventId"] == ids[-1]
+
+
+def test_alerts_use_only_current_contacts_and_changed_results(local):
+    phone = Session(local, {"id": "phone","owner":"owner","admin":True,"writable":True})
+    first = send(local, "codex", "opencode")
+    job = local.store.claim("dev/opencode",first,1)
+    phone.previous = phone.version()
+    local.store.finish("dev/opencode",first,job["claim"],"private",verification="private evidence")
+    hint = phone.changed()
+    assert hint["alerts"] == [{
+        "kind":"result","agent":"codex","peer":"dev/opencode",
+        "caseId":local.store.reply_status("dev/codex",first)["caseId"],
+    }]
+    assert phone.changed() is None and "private" not in str(hint)
+    del local.cfg.agents["codex"].contacts["dev/opencode"]
+    alerts={}
+    local.store.device_changed_peers("dev/codex",0,alerts=alerts)
+    assert not alerts

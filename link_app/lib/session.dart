@@ -53,6 +53,7 @@ class NodeSession extends ChangeNotifier {
     this.device, {
     this.connect = connectAuto,
     this.onApproved,
+    this.onAlert,
     this.cache,
   }) {
     _projects = ProjectCoordinator(
@@ -63,6 +64,7 @@ class NodeSession extends ChangeNotifier {
       online: () => online,
     );
   }
+  final void Function(String device, Json alert)? onAlert;
   final DeviceCache? cache;
   Json? _ownerSnapshot;
   Json? get _identity => _selected == null
@@ -267,7 +269,8 @@ class NodeSession extends ChangeNotifier {
   String status = '未连接';
   DateTime? synced;
   bool online = false;
-  bool connecting = false;
+  Completer<void>? _connecting;
+  bool get connecting => _connecting != null;
   bool writable = false;
   bool supportsThreads = false;
   // Increments as soon as the transport receives a sync.changed notification.
@@ -413,9 +416,11 @@ class NodeSession extends ChangeNotifier {
   }
 
   Future<void> start() async {
-    if (connecting || online || _disposed) return;
+    if (online || _disposed) return;
+    // A cold notification tap must await the same authenticated startup as Home.
+    if (_connecting case final pending?) return pending.future;
     _retry?.cancel();
-    connecting = true;
+    final attempt = _connecting = Completer<void>();
     status = '连接中';
     _notify();
     try {
@@ -430,6 +435,10 @@ class NodeSession extends ChangeNotifier {
       });
       channel.changes.listen((hint) {
         if (_channel == channel) {
+          for (final alert
+              in (hint['alerts'] as List? ?? const []).whereType<Json>()) {
+            onAlert?.call(device.id, alert);
+          }
           _recordChangeHint(hint);
           _invalidateProjects();
           changeSignal++;
@@ -447,14 +456,16 @@ class NodeSession extends ChangeNotifier {
         if (_channel != channel) return;
         device = approved;
       }
-      connecting = false;
+      _connecting = null;
       online = true;
       status = '在线';
       _notify();
       await _readNodeVersion(channel);
       await _sync(channel, initial: true);
     } catch (e) {
-      if (connecting) _disconnect(_problem(e));
+      if (identical(_connecting, attempt)) _disconnect(_problem(e));
+    } finally {
+      attempt.complete();
     }
   }
 
@@ -518,7 +529,8 @@ class NodeSession extends ChangeNotifier {
     final channel = _channel;
     _channel = null;
     channel?.close();
-    online = connecting = _syncing = _changed = false;
+    _connecting = null;
+    online = _syncing = _changed = false;
     _changeHint = null;
     _invalidateProjects();
     status = error.message;

@@ -10,6 +10,7 @@ from .contacts import editable, prune_collaborations
 from .events import new_id
 from .local import save
 from .projects import _device
+from .sessions import prune_sessions
 
 
 def provider(agent):
@@ -79,6 +80,31 @@ def workspace_root(node, workspace):
     if path.is_relative_to(node.home.resolve()):
         raise ValueError("不能使用节点数据目录")
     return str(path)
+
+
+def bind_project(node, name, directory):
+    """Only the local owner may change where incoming project work starts."""
+    path, config = editable(node)
+    agent = config.agents.get(name)
+    if not agent or not agent.runner or agent.runner.kind == "json":
+        raise ValueError("请先接入本机原生客户端")
+    root = workspace_root(node, directory)
+    if root and node.home.resolve().is_relative_to(Path(root)):
+        raise ValueError("协作项目不能包含节点数据目录")
+    if agent.runner.projectDirectory == root:
+        return
+    # Changing a member changes the scope of the group's incoming grants.
+    group = node.store.collaborations.group(f"{config.nodeId}/{name}")
+    pending = node.store.db.execute(
+        "SELECT DISTINCT owner FROM tasks WHERE status NOT IN ('completed','expired','canceled')"
+    )
+    if any(node.store.collaborations.group(row[0]) == group for row in pending):
+        raise ValueError("请先处理该项目未结束的协作，再更改目录")
+    agent.runner.projectDirectory = root
+    save(path, (config.model_dump_json(indent=2) + "\n").encode())
+    node.cfg.agents[name].runner.projectDirectory = root
+    prune_collaborations(node)
+    prune_sessions(node.store.db, node.cfg, node.home)
 
 
 def connect_client(node, name, kind, workspace=None):

@@ -1,6 +1,12 @@
 # 用 Link MCP 连续协作
 
-适用于 Link MCP 0.11.1 和 Node 0.31.0。IDE 初始化只加载[短说明](../link_mcp/agent_contract.py)。完整工具参数以 [MCP 服务声明](../link_mcp/__main__.py)为准。
+适用于 Link MCP 0.11.1 和 Node 0.32.0。IDE 初始化只加载[短说明](../link_mcp/agent_contract.py)。完整工具参数以 [MCP 服务声明](../link_mcp/__main__.py)为准。
+
+## 执行与验收
+
+接收机可通过本机 `bind-project` 指定 `work={}` 的默认执行目录。发起方不能指定对方文件系统路径。再次发送沿用原话题，目录和授权不变时延续原生上下文。
+
+收到 `completed` 表示执行方已返回结果。检查 `outcome`，`reported` 仅表示有文字答复，`verified` 表示执行方报告了验证，具体依据在 `reply.verification`。有委托时，汇总方及每个子任务都要提供验证依据，汇总才会显示为已验证。核对依据是否满足原任务。JSON 运行器可返回 `{"text":"已测试","verification":"pytest 12 passed"}`、`{"blocked":"缺少测试环境"}` 或 `{"question":"选择哪个版本？"}`。原生客户端按执行提示使用 `LINK_RESULT ` 前缀，普通文字自动按报告处理。
 
 ## 问一句，再接着做
 

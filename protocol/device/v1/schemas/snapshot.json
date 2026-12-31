@@ -54,6 +54,7 @@
             "source": {"type": "string"}, "target": {"type": "string"}, "approved": {"type": "boolean"},
             "sender": {"$ref": "../../../common/v1/types.json#/definitions/Address"},
             "recipient": {"$ref": "../../../common/v1/types.json#/definitions/Address"},
+            "project": {"type": "string", "maxLength": 80},
             "preview": {"type": "string", "maxLength": 257}
           }
         }},

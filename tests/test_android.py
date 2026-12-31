@@ -7,6 +7,7 @@ import re
 import secrets
 import shlex
 import subprocess
+import sys
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -260,6 +261,8 @@ async def test_agent_to_android_and_back(tmp_path, monkeypatch):
                 await visible("While stopped")
                 await adb("shell", "input", "keyevent", "BACK")
                 (binding,) = node.devices.online
+                if os.getenv("LINK_ANDROID_ALERTS") == "1":
+                    await check_background_alerts(node, binding, tmp_path, monkeypatch)
                 await devices.post(owner, "device-revoke", id=binding)
                 await devices.wait(lambda: not node.devices.online, 10)
                 await tap("节点\n")
@@ -270,3 +273,71 @@ async def test_agent_to_android_and_back(tmp_path, monkeypatch):
                 await visible("绑定第一个节点")
         finally:
             await adb("reverse", "--remove", f"tcp:{port}")
+
+
+async def check_background_alerts(node, binding, root, monkeypatch):
+    from test_projects import browse, device
+
+    from link_node import development, projects
+    from link_node._protocol import DevelopmentSend
+    from link_node.config import Runner
+    from link_node.project_adapters import ACPProject
+
+    async def has_notification(text):
+        for _ in range(15):
+            if text in await adb("shell", "dumpsys", "notification", "--noredact"):
+                return
+            await asyncio.sleep(1)
+        pytest.fail("Expected background work alert")
+
+    async def open_notification(text):
+        await adb("shell", "cmd", "statusbar", "expand-notifications")
+        await asyncio.sleep(1)
+        await tap(text)
+        await visible("TestProject")
+
+    project = root / "TestProject"
+    project.mkdir()
+    monkeypatch.setattr(ACPProject, "_command", lambda _: [sys.executable, "-c", devices.ACP_FIXTURE])
+    monkeypatch.setattr(development, "native_client", lambda *_: sys.executable)
+    node.cfg.agents["reviewer"].runner = Runner(kind="acp", adapter="pi")
+    development.configure(node, binding, True, str(project))
+    phone = device(node, binding)
+    src = next(s["id"] for s in phone.version()[1]["admin"]["developmentSources"] if s["provider"] == "pi")
+    repo = (await phone.dispatch(browse(src)))["items"][0]["id"]
+    await tap("节点\n")
+    await tap("后台工作通知")
+    await tap("ALLOW")
+    await asyncio.sleep(1)
+    status = await adb("shell", "dumpsys", "activity", "services", PACKAGE)
+    assert "LinkMessages" in status and "isForeground=true" in status
+    await adb("shell", "input", "keyevent", "HOME")
+    await adb("shell", "input", "keyevent", "SLEEP")
+    try:
+        await asyncio.sleep(1)
+        selection = browse(src, "create", project=repo, text="confirm", clientRequestId="one")
+        share = (await phone.dispatch(selection))["share"]
+        await has_notification("工作会话需要确认")
+    finally:
+        await adb("shell", "input", "keyevent", "WAKEUP")
+        await adb("shell", "wm", "dismiss-keyguard")
+    await asyncio.sleep(1)
+    await open_notification("工作会话需要确认")
+    await visible("Read project")
+    await tap("查看", button=True)
+    await tap("仅允许一次")
+    await visible("small/low")
+    await adb("shell", "input", "keyevent", "HOME")
+    await asyncio.sleep(1)
+    send = DevelopmentSend(share=share, text="hold", clientRequestId="two")
+    assert (await projects.dispatch(node, binding, send))["state"] == "accepted"
+    await devices.wait(lambda: share not in node.requests.jobs, 15)
+    await has_notification("本轮工作已结束")
+    await open_notification("本轮工作已结束")
+    await visible("hold")
+    await tap("回到工作台")
+    await tap("节点\n")
+    await tap("后台工作通知")
+    await asyncio.sleep(1)
+    assert "LinkMessages" not in await adb("shell", "dumpsys", "activity", "services", PACKAGE)
+    await tap("工作台")

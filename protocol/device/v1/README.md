@@ -216,6 +216,12 @@ Codex 适配器需要本机支持 Unix 套接字的 App Server 和已保存的�
 
 通用 ACP 创建会话后立即返回 `share`，随后通过 `sync.changed` 通知进度。允许一次和拒绝通过 `development.reply` 提交，审批只在本机内存保存。中断只有收到确认才返回 `interrupted`。取消结果不确定时返回 `unknown`，已产生的副作用需人工核对。
 
+### 工作通知与进度
+
+`sync.changed.alerts` 可选，单次最多 8 条。只有新变化会生成提醒，首次订阅不重放。每条带 `kind` 和跳转所需的 `share` 或 `agent/peer/caseId`。不包含正文、目录、验证依据和授权内容。客户端重新检查本机绑定后读取最新状态。提醒不能用于授权或执行。
+
+`case.get` 首屏返回当前身份可见的 `steps` 和 `stepCount`。按工作列表的顺序展示优先级最高的 50 步，事件仍独立翻页。`result` 可带最长 1024 字符的非空 `verification`，对应的工作摘要标记 `verified=true`。完成状态只表示已交付。
+
 ### 工作与会话回执
 
 工作请求使用事件编号作为 `taskId`，协作记录按 `caseId` 分组。管理操作必须同时提交接收节点返回的任务编号和当前版本。最近四个会话只限制每个来源的快照和活跃监听，运行中会话和待确认项继续保留。通用 ACP 的 `historyOnly=true` 表示 Link 可显示历史，但下一轮使用新的原生上下文。项目名称仅含目录名，`updatedAt` 使用 Unix 秒。

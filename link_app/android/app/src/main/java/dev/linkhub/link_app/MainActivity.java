@@ -336,6 +336,35 @@ public class MainActivity extends FlutterActivity {
     @Override
     public void configureFlutterEngine(FlutterEngine engine) {
         super.configureFlutterEngine(engine);
+        new MethodChannel(engine.getDartExecutor().getBinaryMessenger(), "dev.linkhub.link_app/alerts")
+            .setMethodCallHandler((call, result) -> {
+                boolean en = Boolean.TRUE.equals(call.argument("en"));
+                switch (call.method) {
+                    case "resume":
+                        result.success(LinkMessages.enabled(this) && LinkMessages.enable(this, true, en));
+                        break;
+                    case "take":
+                        result.success(LinkMessages.take(this));
+                        break;
+                    case "enable":
+                        boolean on = Boolean.TRUE.equals(call.argument("on"));
+                        if (on && Build.VERSION.SDK_INT >= 33 &&
+                            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                            if (permissionResult != null) { result.success(false); return; }
+                            permissionResult = result;
+                            permissionEnglish = en;
+                            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 8401);
+                        } else {
+                            result.success(LinkMessages.enable(this, on, en));
+                        }
+                        break;
+                    case "post":
+                        LinkMessages.post(this, call.argument("key"), call.argument("title"), call.argument("target"));
+                        result.success(null);
+                        break;
+                    default: result.notImplemented();
+                }
+            });
         new MethodChannel(engine.getDartExecutor().getBinaryMessenger(), CHANNEL)
             .setMethodCallHandler((call, result) -> {
                 try {
@@ -611,8 +640,25 @@ public class MainActivity extends FlutterActivity {
             });
     }
 
+    private MethodChannel.Result permissionResult;
+    private boolean permissionEnglish;
+
+    @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] grants) {
+        super.onRequestPermissionsResult(request, permissions, grants);
+        if (request == 8401 && permissionResult != null) {
+            permissionResult.success(LinkMessages.enable(this, true, permissionEnglish));
+            permissionResult = null;
+        }
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        setIntent(intent);
+        super.onNewIntent(intent);
+    }
+
     @Override
     protected void onDestroy() {
+        if (isFinishing()) stopService(new Intent(this, LinkMessages.class));
         stopTts();
         if (textToSpeech != null) {
             textToSpeech.shutdown();

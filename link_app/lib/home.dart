@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 
 import 'admin.dart';
 import 'agents.dart';
+import 'alerts.dart';
+import 'messages.dart';
 import 'appearance.dart';
 import 'binding_page.dart';
 import 'brand.dart';
@@ -28,20 +30,91 @@ class Home extends StatefulWidget {
 }
 
 class _HomeState extends State<Home> with WidgetsBindingObserver {
-  final workspace = Workspace();
+  late final workspace = Workspace(onAlert: _alert);
+  bool alerts = false;
+  bool english = false;
   int tab = 0;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    unawaited(workspace.load());
+    unawaited(workspace.load().then((_) => _resume()));
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    english = AppStrings.of(context).english;
+  }
+
+  void _alert(String device, Json hint) {
+    if (alerts &&
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+      unawaited(WorkAlerts.post(device, hint, english));
+    }
+  }
+
+  Future<void> _resume() async {
+    if (!mounted || workspace.loading || workspace.sessions.isEmpty) return;
+    final enabled = await WorkAlerts.enable(english);
+    if (!mounted) return;
+    if (enabled != alerts) setState(() => alerts = enabled);
+    final target = await WorkAlerts.take();
+    if (target == null || !mounted) return;
+    final node = workspace.sessions
+        .where((s) => s.device.id == target['device'])
+        .firstOrNull;
+    if (node == null) return;
+    await node.refresh();
+    if (!mounted || !node.canSend || !workspace.sessions.contains(node)) return;
+    final share = node.projects
+        .where((s) => s['id'] == target['share'])
+        .firstOrNull;
+    if (share != null) {
+      await Navigator.of(
+        context,
+      ).push(MaterialPageRoute(builder: (_) => DevelopmentPage(node, share)));
+    } else if (target['caseId'] != null &&
+        target['peer'] != null &&
+        node.visibleIdentities.any((i) => i['name'] == target['agent'])) {
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => CasePage(
+            node,
+            target['caseId'],
+            target['peer'],
+            agent: target['agent'],
+          ),
+        ),
+      );
+    } else {
+      setState(() => tab = 0);
+      Navigator.of(context).popUntil((route) => route.isFirst);
+    }
+  }
+
+  Future<void> setAlerts(bool on) async {
+    final active = await WorkAlerts.enable(english, on: on);
+    if (!mounted) return;
+    setState(() => alerts = active);
+    if (on && !active) {
+      notice(
+        context,
+        tr(
+          context,
+          '请在系统设置中允许 Link App 发送通知',
+          'Allow Link App notifications in system settings.',
+        ),
+      );
+    }
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && !workspace.loading) {
       unawaited(workspace.refresh());
+      unawaited(_resume());
     }
   }
 
@@ -88,6 +161,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     if (confirm != true || !mounted) return;
     try {
       await workspace.forget(session);
+      if (workspace.sessions.isEmpty && alerts) await setAlerts(false);
     } catch (e) {
       if (mounted) {
         notice(
@@ -378,6 +452,25 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                       else ...[
                         for (final group in groups)
                           _NodeCard(group, (s) => forget(s)),
+                        Card(
+                          child: SwitchListTile(
+                            secondary: const Icon(
+                              Icons.notifications_outlined,
+                              color: teal,
+                            ),
+                            title: const LocalizedText(
+                              '后台工作通知',
+                              english: 'Background alerts',
+                            ),
+                            subtitle: const LocalizedText(
+                              '保持消息连接，锁屏时提醒确认和结果。关闭应用后停止。',
+                              english:
+                                  'Stay connected for approvals and results until the app closes.',
+                            ),
+                            value: alerts,
+                            onChanged: setAlerts,
+                          ),
+                        ),
                         Card(
                           child: ListTile(
                             leading: const Icon(

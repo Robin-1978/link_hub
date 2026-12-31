@@ -354,7 +354,29 @@ class MessageBubble extends StatelessWidget {
                           ],
                         ),
                       ),
-                    if (type == 'task' || event['caseId'] != null)
+                    if (event['verification'] case final String evidence)
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: Theme.of(
+                            context,
+                          ).colorScheme.primaryContainer.withValues(alpha: .35),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              tr(context, '执行方已验证', 'Verified by runner'),
+                              style: Theme.of(context).textTheme.labelLarge,
+                            ),
+                            const SizedBox(height: 4),
+                            SelectableText(evidence),
+                          ],
+                        ),
+                      )
+                    else if (type == 'task' || event['caseId'] != null)
                       Text(
                         workStateLabel(context, state),
                         style: TextStyle(color: scheme.onSurfaceVariant),
@@ -443,6 +465,9 @@ class CasePage extends StatefulWidget {
 
 class _CasePageState extends State<CasePage> {
   final events = <Json>[];
+  List<Json> steps = const [];
+  int stepCount = 0;
+  String? selected;
   final downloadingAttachments = <String>{};
   final attachmentStatuses = <String, String>{};
   int cursor = 0, revision = -1;
@@ -579,6 +604,11 @@ class _CasePageState extends State<CasePage> {
           agent: widget.agent,
         );
         if (!mounted) return;
+        if (next == 0) {
+          steps = (page['steps'] as List? ?? const []).cast<Json>();
+          stepCount = page['stepCount'] as int? ?? steps.length;
+          if (!steps.any((s) => s['eventId'] == selected)) selected = null;
+        }
         final after = page['nextCursor'] as int;
         collected.addAll((page['events'] as List).cast<Json>());
         finished = after <= next;
@@ -640,31 +670,120 @@ class _CasePageState extends State<CasePage> {
                   : '${widget.node.label}/${widget.agent} ↔ ${widget.peer}',
               style: TextStyle(color: scheme.onSurfaceVariant),
             ),
+            if (steps.isNotEmpty)
+              Card(
+                clipBehavior: Clip.antiAlias,
+                child: Column(
+                  children: [
+                    for (final step in steps.take(3))
+                      ListTile(
+                        dense: true,
+                        selected: step['eventId'] == selected,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                        ),
+                        leading: Icon(
+                          step['incoming'] == true
+                              ? Icons.south_west_rounded
+                              : Icons.north_east_rounded,
+                          size: 18,
+                        ),
+                        title: Text(
+                          step['peer'],
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        subtitle: Text(
+                          step['title'] ?? '',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        trailing: Text(
+                          workItemLabel(context, step),
+                          style: Theme.of(context).textTheme.labelMedium,
+                        ),
+                        onTap: () => setState(
+                          () => selected = selected == step['eventId']
+                              ? null
+                              : step['eventId'],
+                        ),
+                      ),
+                    if (steps.length > 3)
+                      TextButton(
+                        onPressed: () async {
+                          final choice = await showModalBottomSheet<String>(
+                            context: context,
+                            useSafeArea: true,
+                            showDragHandle: true,
+                            builder: (sheet) => ListView(
+                              shrinkWrap: true,
+                              children: [
+                                for (final step in steps)
+                                  ListTile(
+                                    title: Text(step['peer']),
+                                    subtitle: Text(step['title'] ?? ''),
+                                    trailing: Text(workItemLabel(sheet, step)),
+                                    onTap: () =>
+                                        Navigator.pop(sheet, step['eventId']),
+                                  ),
+                              ],
+                            ),
+                          );
+                          if (mounted && choice != null) {
+                            setState(() => selected = choice);
+                          }
+                        },
+                        child: Text(
+                          tr(
+                            context,
+                            '查看协作进度（$stepCount）',
+                            'View progress ($stepCount)',
+                          ),
+                        ),
+                      ),
+                    if (selected != null)
+                      TextButton(
+                        onPressed: () => setState(() => selected = null),
+                        child: const LocalizedText(
+                          '显示全部记录',
+                          english: 'Show all events',
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             if (error case final String msg)
               Text(msg, style: const TextStyle(color: amber)),
             for (final e in events)
-              MessageBubble(
-                e,
-                own:
-                    e['sender'] ==
-                    (widget.agent == null
-                        ? widget.node.address
-                        : '${widget.node.label}/${widget.agent}'),
-                onAttachment: widget.agent != null ? null : downloadAttachment,
-                onOpenAttachment: widget.agent != null ? null : openAttachment,
-                onPreviewAttachment: widget.agent != null
-                    ? null
-                    : previewAttachment,
-                downloadingAttachments: downloadingAttachments,
-                attachmentStatuses: attachmentStatuses,
-                onReply:
-                    widget.agent == null &&
-                        widget.node.canSend &&
-                        e['sender'] == widget.peer &&
-                        e['room'] == null
-                    ? () => Navigator.of(context).pop(e)
-                    : null,
-              ),
+              if (selected == null ||
+                  workTaskId(e) == selected ||
+                  e['replyTo'] == selected)
+                MessageBubble(
+                  e,
+                  own:
+                      e['sender'] ==
+                      (widget.agent == null
+                          ? widget.node.address
+                          : '${widget.node.label}/${widget.agent}'),
+                  onAttachment: widget.agent != null
+                      ? null
+                      : downloadAttachment,
+                  onOpenAttachment: widget.agent != null
+                      ? null
+                      : openAttachment,
+                  onPreviewAttachment: widget.agent != null
+                      ? null
+                      : previewAttachment,
+                  downloadingAttachments: downloadingAttachments,
+                  attachmentStatuses: attachmentStatuses,
+                  onReply:
+                      widget.agent == null &&
+                          widget.node.canSend &&
+                          e['sender'] == widget.peer &&
+                          e['room'] == null
+                      ? () => Navigator.of(context).pop(e)
+                      : null,
+                ),
             if (loading)
               const LinearProgressIndicator()
             else if (!finished && widget.node.online)

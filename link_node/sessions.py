@@ -84,6 +84,10 @@ class NativeSession:
             self.grant = node.store.task(self.owner, request["eventId"])["collaboration"]
         if self.grant:
             scope.append(self.grant)
+        # A chat must never resume a project-bound execution context.
+        self.directory = agent.runner.projectDirectory if capability == "project" else None
+        if self.directory:
+            scope.append(["project", self.directory])
         self.scope = json.dumps(scope)
         self.policy = _policy(node.cfg, node.home, self.owner, self.peer)
         row = node.store.db.execute(

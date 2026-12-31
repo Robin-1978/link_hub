@@ -138,3 +138,52 @@ async def test_dead_worker_keeps_other_agents_and_control_socket_available(tmp_p
     finally:
         server.cancel()
         await asyncio.gather(server, return_exceptions=True)
+
+
+async def test_setup_and_doctor_are_repeatable_and_keep_directory_authority_local(tmp_path, monkeypatch):
+    import argparse
+    import json
+    import sys
+
+    from link_node import onboarding
+    from link_node.__main__ import serve
+
+    home = tmp_path / "box"
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    workspace = tmp_path / "mobile"
+    workspace.mkdir()
+    parser = argparse.ArgumentParser()
+    onboarding.register(parser.add_subparsers(dest="operation"))
+    args = parser.parse_args(["setup", str(home), "box", "--client", "pi", "--workspace", str(workspace),
+                             "--project", str(repo)])
+    assert (await onboarding.doctor(home))["next"] == ["setup"]
+    monkeypatch.setattr(development, "native_client", lambda *_: sys.executable)
+    server = asyncio.create_task(onboarding.setup(home, args, Node, serve))
+    try:
+        def bound():
+            if not (home / "node.json").exists():
+                return False
+            agent = Config.model_validate_json((home / "node.json").read_bytes()).agents["pi"]
+            return agent.runner and agent.runner.projectDirectory == str(repo.resolve())
+
+        await wait(bound)
+        info = await onboarding.doctor(home)
+        assert info["healthy"] and info["hub"] == "local"
+        assert info["agents"]["pi"]["project"] == info["agents"]["pi"]["workspace"] == "ready"
+        config = (home / "node.json").read_bytes()
+        assert str(tmp_path) not in json.dumps(info)
+        assert Config.model_validate_json(config).agents["pi"].token not in str(info)
+        await onboarding.setup(home, args, Node, serve)
+        assert (home / "node.json").read_bytes() == config
+        args.project = workspace
+        with pytest.raises(ValueError, match="bind-project"):
+            await onboarding.setup(home, args, Node, serve)
+        repo.rename(tmp_path / "old")
+        assert (await onboarding.doctor(home))["agents"]["pi"]["project"] == "missing"
+        await owner_cli.call(home, "bind-project", name="pi", directory=None)
+        assert (await onboarding.doctor(home))["agents"]["pi"]["project"] == "isolated"
+    finally:
+        server.cancel()
+        await asyncio.gather(server,return_exceptions=True)
+    assert not (await onboarding.doctor(home))["healthy"]

@@ -83,7 +83,8 @@ class NodeGroup {
 }
 
 class Workspace extends ChangeNotifier {
-  Workspace({this.storage = const FlutterSecureStorage()});
+  Workspace({this.storage = const FlutterSecureStorage(), this.onAlert});
+  final void Function(String device, Json alert)? onAlert;
   final FlutterSecureStorage storage;
   static const _prefix = 'link.device.';
   static const _pinnedNodesKey = 'link.workbench.pinnedNodes';
@@ -133,6 +134,7 @@ class Workspace extends ChangeNotifier {
     final session = NodeSession(
       device,
       onApproved: save,
+      onAlert: onAlert,
       cache: DeviceCache(storage, device.id, days: retention),
     );
     sessions.add(session);

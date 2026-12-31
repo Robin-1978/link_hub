@@ -767,13 +767,8 @@ async def test_slow_project_does_not_block_device_queries_or_outlive_revocation(
             await asyncio.wait_for(stopped.wait(), 2)
 
 
-async def test_phone_controls_first_and_resumed_acp_turns_across_reconnect(site, monkeypatch):
-    from link_node import development
-    from link_node.config import Runner
-    from link_node.project_adapters import ACPProject
-
-    # An independent ACP stdio process. No provider account, network or model.
-    script = r"""
+# An independent ACP stdio process. No provider account, network or model.
+ACP_FIXTURE = r"""
 import json
 def read():
  return json.loads(input())
@@ -821,6 +816,9 @@ if text in ("confirm","reject","pause"):
  decision=read()
  assert decision["id"]==55
  assert decision["result"]["outcome"]["optionId"]==("once" if text=="confirm" else "deny")
+elif text=="hold":
+ import time
+ time.sleep(4)
 elif text=="long":
  update("agent_message_chunk",content=dict(type="text",text="x"*8500))
  reply(q,stopReason="end_turn")
@@ -838,7 +836,14 @@ elif text=="crash":
 update("agent_message_chunk",content=dict(type="text",text="/".join(o["currentValue"] for o in options)))
 reply(q,stopReason="end_turn")
 """
-    monkeypatch.setattr(ACPProject, "_command", lambda _: [sys.executable, "-c", script])
+
+
+async def test_phone_controls_first_and_resumed_acp_turns_across_reconnect(site, monkeypatch):
+    from link_node import development
+    from link_node.config import Runner
+    from link_node.project_adapters import ACPProject
+
+    monkeypatch.setattr(ACPProject, "_command", lambda _: [sys.executable, "-c", ACP_FIXTURE])
     monkeypatch.setattr(development, "native_client", lambda *_: sys.executable)
     async with running(site) as (node, owner):
         node.cfg.agents["bot"].runner = Runner(kind="acp", adapter="pi")

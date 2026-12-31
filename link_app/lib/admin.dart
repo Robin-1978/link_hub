@@ -910,6 +910,8 @@ class CollaborationCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 6),
+                if (route['project'] case final String project)
+                  Text(tr(context, '执行目录 · $project', 'Project · $project')),
                 Text(route['preview']),
                 const Divider(height: 24),
               ],

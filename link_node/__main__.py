@@ -19,7 +19,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from . import _protocol as rpc
-from . import owner_cli
+from . import onboarding, owner_cli
 from .adapters import ADAPTER_REGISTRY, adapter_command
 from .capabilities import system_snapshot
 from .config import Config, Hub, Runner, initialize
@@ -404,6 +404,7 @@ async def bootstrap_node(home, node_id, agents, human, join_link=None):
 def main():
     parser = argparse.ArgumentParser(description="Local Link Hub node")
     commands = parser.add_subparsers(required=True, dest="operation")
+    onboarding.register(commands)
     probe = commands.add_parser("probe-acp", help="check ACP initialization without a prompt")
     probe.add_argument("client", choices=ADAPTER_REGISTRY)
     probe.add_argument("--executable", help="override the local adapter executable")
@@ -444,6 +445,11 @@ def main():
         command.add_argument("home", type=Path)
         if name == "status":
             command.add_argument("--expect-version")
+        elif name == "bind-project":
+            command.add_argument("agent")
+            choice = command.add_mutually_exclusive_group(required=True)
+            choice.add_argument("--directory", type=Path)
+            choice.add_argument("--clear", action="store_true")
         elif name == "connect-client":
             command.add_argument("agent")
             command.add_argument("client", choices=("codex", "opencode", "claude", "pi"))
@@ -484,6 +490,17 @@ def main():
         os.umask(0o077)
     logging.basicConfig(level=logging.INFO)
     logging.getLogger("aioice").setLevel(logging.WARNING)
+    if args.operation in ("setup", "doctor"):
+        try:
+            if args.operation == "doctor":
+                print(json.dumps(asyncio.run(onboarding.doctor(home)), ensure_ascii=False))
+            else:
+                asyncio.run(onboarding.setup(home, args, Node, serve))
+        except (OSError, ValueError, TypeError, EOFError, asyncio.TimeoutError) as exc:
+            parser.error(str(exc))
+        except KeyboardInterrupt:
+            pass
+        return
     if args.operation == "init":
         if not (args.agents or args.human) or (args.ca and not args.hub):
             parser.error("specify an agent or --human, and use --ca only with --hub")

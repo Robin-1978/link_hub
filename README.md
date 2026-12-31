@@ -45,9 +45,9 @@ A request is persisted by the sending Node before it travels over a direct path 
 | Component | Version | Runs on | Responsibility |
 |---|---:|---|---|
 | [link_hub](link_hub/__main__.py) | 0.4.0 | A server reachable by both sides | Credential checks, node discovery, routing and encrypted relay |
-| [link_node](link_node/__main__.py) | 0.31.0 | Each participating machine | Identity, sessions, attachments, devices, runners and A2A-aligned Work projections |
+| [link_node](link_node/__main__.py) | 0.32.0 | Each participating machine | Identity, sessions, attachments, devices, runners and A2A-aligned Work projections |
 | [link_mcp](link_mcp/__main__.py) | 0.11.1 | The IDE or ACP runner host | A unified Link tool entry point for Agents |
-| [link_app](link_app/README.md) | 0.0.84 | Android 10 and later | QR binding, bilingual workspace, development sessions and collaboration |
+| [link_app](link_app/README.md) | 0.0.85 | Android 10 and later | QR binding, bilingual workspace, development sessions and collaboration |
 
 ## Quick start
 
@@ -70,6 +70,12 @@ py -3.13 -m venv .venv
 
 The demo starts a temporary Hub, two Nodes and two local Agents. It verifies delegation in both directions, follow-up questions and result delivery. More examples are in [`examples/`](examples/).
 
+## Set up with your Agent
+
+Ask the Agent on your computer to follow the [short setup guide](docs/agent-setup.md). The `setup` command connects a client, reuses a running Node and can display the phone QR in a private terminal. Use `link_node doctor HOME` to check connectivity and configuration without printing credentials.
+
+For cross-machine work, bind the intended checkout on the receiving computer with `link_node bind-project HOME AGENT --directory PATH`. Check [project execution and result semantics](docs/release-node-0320.md) before enabling it.
+
 ## Deployment entry points
 
 - **Hub server** Read [Trusted-user preview deployment](docs/internal-release.md). Production use requires your own domain, TLS certificate and restricted service account.
@@ -84,7 +90,7 @@ In the local Node console, select the Agent and choose **接入客户端**. Ente
 
 ```bash
 link_node connect-client "$HOME/.link/node" codex codex --workspace "$HOME/ws"
-link_node status "$HOME/.link/node" --expect-version 0.31.0
+link_node status "$HOME/.link/node" --expect-version 0.32.0
 link_node install-mcp "$HOME/.link/node" codex --client codex
 ```
 
@@ -99,17 +105,18 @@ A Node can host multiple Agents. IDEs usually use the local Node through `link_m
 .venv/bin/link_mcp --config opencode .link/alpha/mcp-bot.json
 ```
 
-Use `list_peers` to find a contact, `send` to start or continue a conversation and `wait_reply(eventId)` to retrieve the answer. Add `work={}` for tracked execution. Each IDE session keeps its own conversation with a peer when the host supplies a session ID. See the [MCP guide](docs/agent-operation.md) and [Node 0.31.0 upgrade notes](docs/release-node-0310.md).
+Use `list_peers` to find a contact, `send` to start or continue a conversation and `wait_reply(eventId)` to retrieve the answer. Add `work={}` for tracked execution. Each IDE session keeps its own conversation with a peer when the host supplies a session ID. See the [MCP guide](docs/agent-operation.md) and [Node 0.32.0 upgrade notes](docs/release-node-0320.md).
 
 Client configuration, runner selection and session continuation are covered in [Node integration design](docs/link-node.md), [Adapter practices](docs/adapter-practices.md) and the [Local Agent Adapter Registry](docs/adapter-registry.md). Run `scripts/install-local-acp-adapters.sh` to install the Claude Code and Pi ACP bridges in a user-local directory. Cursor is outside the current product scope. The [product optimization roadmap](docs/product-optimization-roadmap.md) records the deliberately small product boundary. Communication protocols live independently under [`protocol/`](protocol/README.md), where other languages can read the OpenRPC and JSON Schema definitions.
 
 ## Mobile workspace
 
-Download [Link App 0.0.84 for Android](https://github.com/Robin-1978/link_hub/releases/tag/link-app-v0.0.84). Scan the QR code on your computer. The App starts in Chinese and supports English and the system language.
+Download [Link App 0.0.85 for Android](https://github.com/Robin-1978/link_hub/releases/tag/link-app-v0.0.85). Scan the QR code on your computer. The App starts in Chinese and supports English and the system language.
 
 - Tap an Agent to choose a project, or tap the arrow to resume the displayed session. A separate row opens other sessions that are still running.
 - Work waiting for a reply or approval comes first. Open the collaboration row to find other requests and results. Only decisions addressed to you appear in your action list.
-- The native session keeps its own timeline. Newest inputs and final results take precedence over older turns in the response. Live activity updates in native order. Codex and OpenCode use native session controls. Claude Code and Pi use ACP for live progress, one-time permission requests and cancellation. Their clients determine which model settings and session restore features are available. See the [0.0.84 notes](docs/release-084.md).
+- The native session keeps its own timeline. Newest inputs and final results take precedence over older turns in the response. Live activity updates in native order. Codex and OpenCode use native session controls. Claude Code and Pi use ACP for live progress, one-time permission requests and cancellation. Their clients determine which model settings and session restore features are available. See the [0.0.85 notes](docs/release-085.md).
+- Enable **Nodes → Background alerts** to receive decisions and results over the authenticated device connection while Link runs. Open a collaboration to see each visible step and its verification evidence.
 - Find incoming files in the Inbox. Android exports downloads to `Download/Link`. Updates come directly from GitHub Releases. See the [Android guide](link_app/README.md).
 
 ## Security boundaries

@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from pathlib import Path
 
 from .events import Event, new_id
 
@@ -123,6 +124,9 @@ class Collaborations:
                 if not first:
                     continue
                 req = Event.model_validate_json(first["request"])
+                runner = self.cfg.agents[req.to.split("/")[1]].runner
+                if runner and runner.projectDirectory and req.capability == "project":
+                    item["project"] = Path(runner.projectDirectory).name[:80]
                 item.update(
                     sender=req.sender,
                     recipient=req.to,

@@ -194,6 +194,31 @@ String workTypeLabel(BuildContext context, Object? value) {
   return tr(context, pair?.$1 ?? key, pair?.$2 ?? key);
 }
 
+String workItemLabel(BuildContext context, Json item) {
+  final incoming = item['incoming'] == true;
+  if (item['verified'] == true) {
+    return tr(context, '执行方已验证', 'Verified by runner');
+  }
+  return switch (item['state']) {
+    'blocked' => tr(context, '需要处理', 'Needs attention'),
+    'input_required' => tr(context, '等本机答复', 'Local reply needed'),
+    'waiting_input' => tr(context, '等对方答复', 'Awaiting peer'),
+    'waiting_approval' =>
+      incoming
+          ? tr(context, '等本机审批', 'Local approval')
+          : tr(context, '等对方审批', 'Peer approval'),
+    'ready' =>
+      incoming
+          ? tr(context, '本机待接手', 'Local pickup')
+          : tr(context, '对方待接手', 'Peer pickup'),
+    'running' =>
+      incoming
+          ? tr(context, '本机执行中', 'Running here')
+          : tr(context, '对方执行中', 'Running on peer'),
+    _ => workStateLabel(context, item['state']),
+  };
+}
+
 String workStateLabel(BuildContext context, Object? value) {
   final key = value is String ? value : '';
   const labels = {
@@ -201,7 +226,7 @@ String workStateLabel(BuildContext context, Object? value) {
     'running': ('进行中', 'Running'),
     'waiting_input': ('等待输入', 'Waiting for input'),
     'waiting_approval': ('等待确认', 'Awaiting approval'),
-    'completed': ('已完成', 'Completed'),
+    'completed': ('已返回结果', 'Result returned'),
     'failed': ('失败', 'Failed'),
     'cancelled': ('已取消', 'Canceled'),
   };

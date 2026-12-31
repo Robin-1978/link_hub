@@ -129,7 +129,7 @@ class Session:
         view = current[1]
         revisions = self._identity_revisions(view)
         old = self._identity_revisions(previous[1]) if previous else {}
-        changes = {}
+        changes, alerts = {}, {}
         for owner, revision in revisions.items():
             before = old.get(owner, 0)
             if revision == before:
@@ -139,9 +139,25 @@ class Session:
                 "peers": self.node.store.device_changed_peers(
                     owner,
                     before if revision >= before else 0,
+                    alerts=alerts if owner in old and revision > before else None,
                 ),
             }
+        if self.admin and previous:
+            prior = previous[1]["admin"]
+            admin = view["admin"]
+            known = {p["id"]: p for p in prior.get("development", [])}
+            for project in admin.get("development", []):
+                share = project["id"]
+                last = known.get(share, {})
+                if project.get("pending") and project["pending"] != last.get("pending"):
+                    alerts[share] = {"kind": "permission", "share": share}
+                elif last.get("state") in ("running", "waiting") and project.get("state") in ("idle", "failed"):
+                    alerts[share] = {"kind": "blocked" if project["state"] == "failed" else "finished", "share": share}
+            seen = {c["id"] for c in prior.get("collaborations", [])}
+            if any(not c["approved"] and c["id"] not in seen for c in admin.get("collaborations", [])):
+                alerts["workbench"] = {"kind": "approval"}
         return {
+            **({"alerts": list(alerts.values())[-8:]} if alerts else {}),
             "changes": changes,
             "admin": self.admin and (not previous or current[0][0] != previous[0][0]),
         }
@@ -272,6 +288,14 @@ class Session:
                     page = self.node.store.read(
                         f"{self.node.cfg.nodeId}/{name}", **query.model_dump(exclude={"asIdentity"})
                     )
+                    if not query.cursor:
+                        # The first page carries the latest state even if the result
+                        # lies beyond the visible event window. Keep the same identity scope.
+                        steps, total = self.node.store.work_items(
+                            f"{self.node.cfg.nodeId}/{name}", limit=50, case_id=query.caseId
+                        )
+                        if steps:
+                            page["steps"], page["stepCount"] = steps, total
                 # Text length is limited in characters. Transport limits are in bytes.
                 if len(json.dumps(page, ensure_ascii=False).encode()) < rpc.LIMIT - 512:
                     return page

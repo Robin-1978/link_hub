@@ -285,11 +285,13 @@ async def test_simultaneous_reverse_requests_do_not_hold_both_workers(lab, monke
             if lookups == {B, other}:
                 both_released.set()
             await both_released.wait()
+            if req["to"] == B:
+                return {"text": "confirmed", "verification": "test passed"}
             return {"text": "confirmed"}
         if "subtasks" in payload:
             reply = payload["subtasks"][0]["reply"]
             assert reply["kind"] == "result"
-            return {"text": reply["text"]}
+            return {"text": reply["text"], "verification": "summary"}
         token = json.loads(Path(servers[0]["args"][-1]).read_text())["token"]
         peer = other if req["to"] == B else B
         children.append(lab.call(token, "send", SUBTASK | {"to": peer}))
@@ -311,7 +313,10 @@ async def test_simultaneous_reverse_requests_do_not_hold_both_workers(lab, monke
                 await asyncio.sleep(0.02)
 
         answers = await asyncio.wait_for(results(), 4)
-        assert [e["text"] for e in answers] == ["confirmed", "confirmed"]
+        by_sender = {e["sender"]: e for e in answers}
+        assert by_sender[other]["verification"] == "summary"
+        assert not by_sender[B].get("verification")
+        assert by_sender[B]["text"] == "confirmed\nsummary"
         assert len(children) == 2
         assert not lab.turns and not lab.running
     finally:

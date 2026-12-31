@@ -510,6 +510,20 @@
       "paramStructure": "by-name",
       "params": [
         {
+          "name": "alerts",
+          "required": false,
+          "schema": {"type": "array", "maxItems": 8, "items": {
+            "type": "object", "additionalProperties": false, "required": ["kind"],
+            "properties": {
+              "kind": {"enum": ["result","question","blocked","permission","finished","approval"]},
+              "share": {"$ref": "../../common/v1/types.json#/definitions/ID"},
+              "caseId": {"$ref": "../../common/v1/types.json#/definitions/ID"},
+              "peer": {"$ref": "../../common/v1/types.json#/definitions/Address"},
+              "agent": {"$ref": "../../common/v1/types.json#/definitions/Name"}
+            }
+          }}
+        },
+        {
           "name": "changes",
           "required": false,
           "schema": {

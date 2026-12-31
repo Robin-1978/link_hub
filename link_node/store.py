@@ -659,7 +659,7 @@ class Store:
             "more": page["more"],
         }
 
-    def work_items(self, owner, limit=1, offset=0):
+    def work_items(self, owner, limit=1, offset=0, *, case_id=None):
         """Rank visible work in SQLite and load text only for the requested page."""
         contacts = self.cfg.agents[owner.split("/")[1]].contacts
         rows = self.db.execute(
@@ -674,6 +674,7 @@ class Store:
                    LEFT JOIN device_changes rd ON rd.event_seq=r.seq
                    LEFT JOIN tasks t ON t.owner=e.owner AND t.id=e.id AND t.request=e.body
                    WHERE e.owner=:owner AND json_extract(e.body,'$.kind')='request_task'
+                     AND (:case_id IS NULL OR json_extract(e.body,'$.caseId')=:case_id)
                      AND e.peer IN (SELECT value FROM json_each(:contacts))
                ), page AS (
                    SELECT *, count(*) OVER () AS total,
@@ -688,12 +689,21 @@ class Store:
                )
                SELECT e.id,e.peer,e.state='received' AS incoming,p.state,p.updated,p.total,
                       json_extract(e.body,'$.caseId') AS case_id,
+                      p.state='completed' AND EXISTS (
+                          SELECT 1 FROM events v WHERE v.owner=e.owner AND v.peer=e.peer
+                            AND v.thread=e.thread AND (v.state='received') != (e.state='received')
+                            AND json_extract(v.body,'$.kind')='result'
+                            AND json_extract(v.body,'$.caseId')=json_extract(e.body,'$.caseId')
+                            AND json_extract(v.body,'$.replyTo')=e.id
+                            AND json_extract(v.body,'$.verification') IS NOT NULL
+                      ) AS verified,
                       substr(json_extract(e.body,'$.text'),1,80) AS title
                FROM page p JOIN events e ON e.seq=p.seq
                ORDER BY p.priority, p.revision DESC""",
             {
                 "owner": owner,
                 "states": PICKER_STATES,
+                "case_id": case_id,
                 "contacts": json.dumps(list(contacts)),
                 "limit": limit,
                 "offset": offset,
@@ -706,6 +716,7 @@ class Store:
                 "peer": row["peer"],
                 "state": row["state"],
                 "incoming": bool(row["incoming"]),
+                **({"verified": True} if row["verified"] else {}),
                 "updatedAt": row["updated"],
                 "title": " ".join(row["title"].split()),
             }
@@ -735,6 +746,8 @@ class Store:
         }
         if row["reply_id"] and state not in {"running", "waiting_approval", "ready", "notified"}:
             result["reply"] = {k: v for k, v in json.loads(row["reply"]).items() if v is not None}
+            if state == "completed":
+                result["outcome"] = "verified" if result["reply"].get("verification") else "reported"
         return result
 
     def recent(self, owner, conversation, limit=50):
@@ -854,7 +867,7 @@ class Store:
             "SELECT coalesce(max(revision),0) FROM device_changes WHERE owner=?", (owner,)
         ).fetchone()[0]
 
-    def device_changed_peers(self, owner, after=0):
+    def device_changed_peers(self, owner, after=0, *, alerts=None):
         """Return conversations touched after a device cursor.
 
         The device notification stream uses this small projection so clients
@@ -870,8 +883,16 @@ class Store:
         for row in rows:
             event = Event.model_validate_json(row["body"])
             peer = event.sender if owner == event.to else event.to
-            if peer in self.cfg.agents[owner.split("/", 1)[1]].contacts:
-                peers.add(peer)
+            if peer not in self.cfg.agents[owner.split("/", 1)[1]].contacts:
+                continue
+            peers.add(peer)
+            if alerts is None or event.to != owner or not event.caseId or event.room:
+                continue
+            if event.kind in ("result", "blocked", "question"):
+                alerts[(owner, peer, event.caseId)] = {
+                    "kind": event.kind, "agent": owner.split("/")[1],
+                    "peer": peer, "caseId": event.caseId,
+                }
         return sorted(peers)
 
     def device_changes(self, owner, conversation, limit, after=None):
@@ -1054,7 +1075,7 @@ class Store:
                 (owner, parent),
             )
 
-    def _report(self, req, kind, text):
+    def _report(self, req, kind, text, verification=None):
         event = Event(
             threadId=req.threadId,
             caseId=req.caseId,
@@ -1063,6 +1084,7 @@ class Store:
             kind=kind,
             text=text,
             replyTo=req.eventId,
+            verification=verification,
         )
         self._send(event)
         return event.eventId
@@ -1134,7 +1156,9 @@ class Store:
             "answerId": row["answer"],
         }
 
-    def finish(self, owner, taskId, claim, text, status="completed", background=False):
+    def finish(self, owner, taskId, claim, text, status="completed", background=False, *, verification=None):
+        if verification is not None and status != "completed":
+            raise ValueError("only finished results carry verification")
         if not (0 < len(text) <= 8192 and text.strip()):
             raise ValueError("empty or oversized result")
         with self.db:
@@ -1151,7 +1175,7 @@ class Store:
             if status == "waiting":
                 question = self._report(req, "question", text)
             elif status != "ready":
-                self._report(req, "result" if status == "completed" else "blocked", text)
+                self._report(req, "result" if status == "completed" else "blocked", text, verification)
             self.db.execute(
                 """UPDATE tasks SET status=?,version=version+1,checkpoint=?,
                     automatic=?,claim=NULL,question=?,

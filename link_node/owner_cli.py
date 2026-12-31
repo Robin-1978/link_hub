@@ -13,6 +13,7 @@ from . import local
 COMMANDS = (
     "status",
     "connect-client",
+    "bind-project",
     "bind-app",
     "apps",
     "revoke-app",
@@ -22,8 +23,10 @@ COMMANDS = (
     "disable-development",
 )
 OPERATIONS = {
+    "doctor",
     "status",
     "connect-client",
+    "bind-project",
     "app-invite",
     "app-status",
     "device-decision",
@@ -89,7 +92,7 @@ async def bind(home):
             status = state["status"]
             if status == "confirm":
                 print("手机设备指纹", state["fingerprint"])
-                answer = input("核对指纹后授权该手机管理整个节点？[y/N] ")
+                answer = await asyncio.to_thread(input, "核对指纹后授权该手机管理整个节点？[y/N] ")
                 decision = "approve" if answer.strip().lower() in {"y", "yes"} else "reject"
                 await call(home, "device-decision", id=ident, action=decision)
             elif status == "bound":
@@ -112,6 +115,10 @@ async def run(args, home):
         if args.expect_version and info["version"] != args.expect_version:
             raise ValueError(f"unexpected Node version {info['version']}")
         print(json.dumps(info, ensure_ascii=False))
+    elif args.operation == "bind-project":
+        directory = str(args.directory.expanduser().resolve()) if args.directory else None
+        await call(home, "bind-project", name=args.agent, directory=directory)
+        print("已绑定本机协作项目" if directory else "已解除协作项目绑定")
     elif args.operation == "connect-client":
         result = await call(
             home, "connect-client", name=args.agent, client=args.client,
