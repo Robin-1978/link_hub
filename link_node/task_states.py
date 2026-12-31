@@ -7,22 +7,6 @@ silently grow different state machines.
 
 from __future__ import annotations
 
-TASK_STATES = frozenset(
-    {
-        "approval",
-        "ready",
-        "running",
-        "waiting",
-        "waiting_children",
-        "blocked",
-        "completed",
-        "canceled",
-        "expired",
-    }
-)
-
-TERMINAL_TASK_STATES = frozenset({"completed", "canceled", "expired"})
-
 # A task may only move through a transition represented here.  The transition
 # table deliberately describes business state changes.  Version and claim
 # changes remain atomic predicates in Store's SQL statements.
@@ -54,17 +38,7 @@ WORK_STATE_MAP = {
     "expired": "failed",
 }
 
-A2A_STATE_MAP = {
-    "approval": "submitted",
-    "ready": "submitted",
-    "running": "working",
-    "completed": "completed",
-    "canceled": "canceled",
-    "blocked": "input-required",
-    "waiting": "input-required",
-    "waiting_children": "working",
-    "expired": "failed",
-}
+TASK_STATES = frozenset(TASK_TRANSITIONS)
 
 
 def validate_task_state(state: str) -> str:
@@ -89,17 +63,3 @@ def validate_transition(current: str, target: str) -> str:
     if not can_transition(current, target):
         raise ValueError(f"invalid task transition: {current} -> {target}")
     return target
-
-
-def work_state(state: str) -> str:
-    """Map a persisted task state to the compact timeline state."""
-
-    validate_task_state(state)
-    return WORK_STATE_MAP[state]
-
-
-def a2a_state(state: str) -> str:
-    """Map a persisted task state to an A2A-shaped status value."""
-
-    validate_task_state(state)
-    return A2A_STATE_MAP[state]

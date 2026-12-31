@@ -4,7 +4,6 @@ import hashlib
 import json
 
 from .events import Event, new_id
-from .task_states import validate_transition
 
 
 class Collaborations:
@@ -169,21 +168,5 @@ class Collaborations:
             if action != "approve" or self.policy(row["source"], row["target"]) != row["policy"]:
                 raise ValueError("项目成员已变化")
             self.db.execute("UPDATE collaborations SET approved=1 WHERE id=?", (key,))
-            jobs = self.db.execute(
-                "SELECT * FROM tasks WHERE collaboration=? AND status='approval'", (key,)
-            ).fetchall()
-            if not jobs:
-                raise ValueError("申请已过期")
-            for job in jobs:
-                req = Event.model_validate_json(job["request"])
-                agent = self.store.authorize(req, True)
-                auto = self.automatic(req, agent.runner) and agent.runner.onRequest
-                validate_transition(job["status"], "ready")
-                self.db.execute(
-                    """UPDATE tasks SET status='ready',automatic=?,version=version+1
-                                  WHERE id=?""",
-                    (auto, job["id"]),
-                )
-                if not req.replyTo:
-                    self.store._report(req, "ready", "已批准，等待接手")
+            self.store.approve_tasks(key)
         return []

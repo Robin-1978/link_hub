@@ -223,14 +223,24 @@ def test_denied_task_rolls_back_outbox(local):
         local.send("lab/one", "lab/two", "no", "request_task", capability="check", ttl=0)
 
 
-def test_store_exposes_domain_services(local):
-    assert local.events.store is local
-    assert local.tasks.store is local
-    assert local.sync.store is local
-    assert local.audit_store.store is local
+def test_failed_claim_rolls_back_event_revision_and_audit(local, monkeypatch):
     task_id = task(local)
-    assert local.tasks.get("lab/two", task_id)["id"] == task_id
-    assert local.sync.revision("lab/one") == local.device_revision("lab/one")
+    revision = local.device_revision("lab/one")
+    audit = local.audit_log()
+    original = local.audit
+
+    def fail(actor, action, *args):
+        if action == "task.claimed":
+            raise RuntimeError("simulated audit failure")
+        return original(actor, action, *args)
+
+    monkeypatch.setattr(local, "audit", fail)
+    with pytest.raises(RuntimeError, match="audit failure"):
+        local.claim("lab/two", task_id, 1)
+    assert local.task("lab/two", task_id)["status"] == "ready"
+    assert local.device_revision("lab/one") == revision
+    assert local.audit_log() == audit
+    assert local.read("lab/one")["events"] == []
 
 
 def test_crash_never_reexecutes_unconfirmed(local, tmp_path):

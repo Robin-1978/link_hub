@@ -1,8 +1,9 @@
 import pytest
 
+from link_node import _protocol as rpc
 from link_node.task_states import (
-    A2A_STATE_MAP,
     TASK_STATES,
+    TASK_TRANSITIONS,
     WORK_STATE_MAP,
     can_transition,
     validate_task_state,
@@ -12,7 +13,8 @@ from link_node.task_states import (
 
 def test_task_state_maps_cover_every_persisted_state():
     assert set(WORK_STATE_MAP) == TASK_STATES
-    assert set(A2A_STATE_MAP) == TASK_STATES
+    assert set(rpc.TASK_STATES) == TASK_STATES
+    assert all(choices <= TASK_STATES for choices in TASK_TRANSITIONS.values())
 
 
 @pytest.mark.parametrize(
