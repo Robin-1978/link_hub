@@ -21,6 +21,7 @@ const kind = {
   request_task: "任务",
   question: "提问",
   started: "已领取",
+  skipped: "已处理，未回复",
   result: "结果",
   blocked: "需核查",
   canceled: "已取消",

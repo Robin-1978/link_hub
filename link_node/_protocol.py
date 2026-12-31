@@ -69,7 +69,7 @@ ResponsePolicy = Literal['required', 'optional', 'none']
 Text = Annotated[str, Field(pattern='\\S', min_length=1, max_length=8192)]
 AttachmentId = Annotated[str, Field(pattern='^[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}$')]
 Attachment = dict
-Kind = Literal['message', 'question', 'evidence', 'proposal', 'request_task', 'started', 'result', 'blocked', 'canceled']
+Kind = Literal['message', 'question', 'evidence', 'proposal', 'request_task', 'started', 'skipped', 'result', 'blocked', 'canceled']
 TaskStatus = Literal['approval', 'ready', 'running', 'completed', 'canceled', 'blocked', 'waiting', 'waiting_children', 'expired']
 Token = Annotated[str, Field(pattern='^[a-zA-Z0-9_-]{43}$')]
 

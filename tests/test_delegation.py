@@ -56,11 +56,12 @@ def test_grant_scope_and_revocation(turn):
             ("cancel_task", {"taskId": job["taskId"], "expectedVersion": job["version"]}),
             ("claim_task", {}),
             ("get_case", {"caseId": job["request"]["caseId"]}),
-            ("send_message", {"to": "#team", "text": "no"}),
-            ("send_message", {"to": "lab/a", "text": "no"}),
-            ("send_message", {"to": "lab/c", "text": "no", "kind": "request_task"}),
-            ("send_message", {"to": "lab/c", "text": "no", "replyTo": "unrelated"}),
-            ("request_task", {"to": "lab/c", "text": "no", "capability": "publish"}),
+            ("wait_reply", {"eventId": job["taskId"]}),
+            ("send", {"to": "#team", "text": "no"}),
+            ("send", {"to": "lab/a", "text": "no"}),
+            ("send", {"to": "lab/c", "text": "no", "kind": "request_task"}),
+            ("send", {"to": "lab/c", "text": "no", "replyTo": "unrelated"}),
+            ("send", {"to": "lab/c", "text": "no", "work": {"capability": "publish"}}),
         ]:
             with pytest.raises(ValueError):
                 node.call(token, method, args)
@@ -96,16 +97,16 @@ def test_correlated_replies_and_no_forwarding_loop(turn):
         (token,) = node.turns
         args = {
             "to": "lab/c",
-            "capability": "lookup",
+            "work": {"capability": "lookup"},
             "text": "code?",
             "threadId": "overwrite",
             "caseId": "overwrite",
             "sender": "lab/a",
         }
-        sent = node.call(token, "request_task", args)
+        sent = node.call(token, "send", args)
         assert sent["threadId"] == r["threadId"] and sent["caseId"] == r["caseId"]
         with pytest.raises(ValueError):
-            node.call(token, "request_task", args)
+            node.call(token, "send", args)
         child = node.store.claim("lab/c", sent["eventId"], 1)
         assert child["request"]["replyTo"] == job["taskId"]
         assert child["request"]["expiresAt"] <= r["expiresAt"]
@@ -124,6 +125,8 @@ def test_correlated_replies_and_no_forwarding_loop(turn):
         node.store.finish("lab/c", sent["eventId"], child["claim"], "checked")
         inbox = node.call(token, "read_inbox", {})
         assert [e["kind"] for e in inbox["events"]] == ["started", "result"]
+        status = node.call(token, "wait_reply", {"eventId": sent["eventId"]})
+        assert status["state"] == "completed" and status["reply"]["text"] == "checked"
         assert node.call(token, "read_inbox", {"cursor": inbox["nextCursor"]})["events"] == []
         assert [e["kind"] for e in node.store.read("lab/a")["events"]] == ["started"]
 
@@ -146,17 +149,20 @@ def test_message_budget_and_reply_to_question(turn):
     with mcp_servers(node, job, runner, 30):
         (token,) = node.turns
         sub = node.call(
-            token, "request_task", {"to": "lab/c", "capability": "lookup", "text": "verify"}
+            token, "send", {"to": "lab/c", "work": {"capability": "lookup"}, "text": "verify"}
         )
         claim = node.store.claim("lab/c", sub["eventId"], 1)
         node.store.finish("lab/c", sub["eventId"], claim["claim"], "Which item?", status="waiting")
-        msg = {"to": "lab/c", "text": "item 2", "replyTo": sub["eventId"]}
-        node.call(token, "send_message", msg)
+        status = node.call(token, "wait_reply", {"eventId": sub["eventId"]})
+        assert status["state"] == "input_required"
+        msg = {"to": "lab/c", "text": "item 2", "replyTo": status["reply"]["eventId"]}
+        node.call(token, "send", msg)
         assert node.store.task("lab/c", sub["eventId"])["status"] == "ready"
+        msg.pop("replyTo")
         for _ in range(6):
-            node.call(token, "send_message", msg)
+            node.call(token, "send", msg)
         with pytest.raises(ValueError, match="limit"):
-            node.call(token, "send_message", msg)
+            node.call(token, "send", msg)
 
 
 def test_task_scope_can_upload_and_forward_attachments(turn):
@@ -184,7 +190,7 @@ def test_task_scope_can_upload_and_forward_attachments(turn):
         assert result["complete"]
         sent = node.call(
             token,
-            "send_message",
+            "send",
             {"to": "lab/c", "text": "evidence", "attachments": [metadata]},
         )
         event = node.store.read("lab/c")["events"][0]

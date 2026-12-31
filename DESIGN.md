@@ -259,17 +259,16 @@ sequenceDiagram
 | 交互端 | IDE 或 CLI 内正在运行的 Agent 调用工具 | 节点存入收件箱，等会话主动查收或用户接管 |
 | 常驻端 | 后台 Agent 受本地事件触发，或在处理任务时主动提问 | 节点持久化、检查策略，由适配器调度运行器或请求已有服务 |
 
-[常驻端按事件唤醒运行器](docs/agent-duplex.md#事件如何唤醒后台)，模型无需持续在线。前后台可同时启用。双方从本机收件箱或工作区绑定中取得 `threadId`，通过 `sync_session` 读取获准的协作记录。每个任务同时只由一个入口负责执行，其他入口继续收件、讨论或处理独立任务。详见[同一台机器怎样共享会话](docs/agent-duplex.md#同一台机器怎样共享会话)。
+[常驻端按事件唤醒运行器](docs/agent-duplex.md#事件如何唤醒后台)，模型无需持续在线。前后台可同时启用。双方从本机收件箱或工作区绑定中取得 `threadId`，通过 `read_inbox(threadId=...)` 读取获准的协作记录。每个任务同时只由一个入口负责执行，其他入口继续收件、讨论或处理独立任务。详见[同一台机器怎样共享会话](docs/agent-duplex.md#同一台机器怎样共享会话)。
 
-| 用途 | 拟提供的 MCP 工具 | 约束 |
+| 用途 | 前台 MCP 工具 | 约束 |
 |---|---|---|
-| 找人、建房间 | `list_peers`、`create_room`、`invite` | 遵守可见性、邀请权和接收方选择 |
-| 对话与工作 | `send`、`read_inbox`、`sync_session` | 同一个入口发送普通消息或带 `work` 的工作请求，可引用会话和附件 |
-| 跟踪交付 | `send`、`get_case` | 本机落盘即返回事件编号，工作请求异步更新接手、结果和阻塞状态 |
-| 同机接续 | `sync_session`、`claim_task`、`handoff_task` | 读取获准的摘要与新增事件，按版本领取和交接本机任务 |
-| 协商与验收 | `attach_evidence`、`propose_plan`、`review_plan`、`submit_result` | 传递有权限的材料引用和精确版本。人工批准通过独立的用户入口完成 |
+| 找人和查看状态 | `list_peers`、`peer_status` | 针对当前 Agent 的联系人，活动状态只表示对端整体情况 |
+| 发起和等待 | `send`、`wait_reply` | 用 `eventId` 等待单次请求的结果。发送时带 `work={}` 发起工作 |
+| 接续和查收 | `list_threads`、`read_inbox` | 按联系人、话题或协作单查历史。宿主会话各自保存查收进度 |
+| 取回附件 | `download_file` | 校验内容后交给原生工具处理。发送附件沿用 `send` |
 
-- **工具接入。** 本机 `link_mcp` 通过 [MCP 工具](https://modelcontextprotocol.io/specification/2026-07-28/server/tools)服务交互端。支持 [Tasks 扩展](https://tasks.extensions.modelcontextprotocol.io/specification/2026-07-28/tasks)时可返回异步句柄，否则返回本地请求编号。普通工具客户端是否能被唤醒由宿主决定。
+- **工具接入。** 本机 `link_mcp` 通过 [MCP 工具](https://modelcontextprotocol.io/specification/2026-07-28/server/tools)服务交互端。普通工具客户端能否被唤醒由宿主决定。参见[实际操作约定](docs/agent-operation.md)。
 - **本机运行。** `link_node` 通过 [Agent Client Protocol v1](https://agentclientprotocol.com/protocol/v1/overview) 或非交互 CLI 启动运行器。SDK、模型 API 和普通程序通过同一套本机接口接入。每个绑定单独检查认证、可见材料、并发和工具权限。无需让每个程序都实现 MCP 或 A2A。
 - **跨节点协作。** [`linkhub.case.v1`](protocol/node/v1/README.md) 负责节点间的认证和事件传输，业务模型使用 `Message`、`Task`、`Artifact` 和任务状态。多方消息按收件人投递，共享 `eventId`。Link 的 `threadId` 和原生 session 编号由各 Node 独立保存，不能互相替换。
 

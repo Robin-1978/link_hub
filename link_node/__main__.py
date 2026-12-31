@@ -24,6 +24,7 @@ from .config import Config, Hub, Runner, initialize
 from .contacts import ensure_owner_contacts
 from .capabilities import system_snapshot
 from .devices import Devices
+from .events import work_options
 from .local import console_ready, local_server, node_lock, require_private, save
 from .management import Management
 from .membership import Membership
@@ -60,39 +61,54 @@ class Node:
         """Return the bounded, read-only host snapshot used by Link MCP."""
         return system_snapshot(self.home)
 
-    def call(self, token, method, params):
-        if not isinstance(token, str) or not token.isascii() or not isinstance(params, dict):
+    def _agent_name(self, token):
+        if not isinstance(token, str) or not token.isascii():
             raise ValueError("invalid request")
-        cfg = self.cfg
+        for name, agent in self.cfg.agents.items():
+            if not agent.human and hmac.compare_digest(token, agent.token):
+                return name
+        raise ValueError("unauthorized")
+
+    def call(self, token, method, params):
+        if not isinstance(token, str) or not isinstance(params, dict):
+            raise TypeError("invalid request")
         if token in self.turns:
             return self.turns[token].call(method, params)
-        name = next((n for n, a in cfg.agents.items() if hmac.compare_digest(token, a.token)), None)
-        if not name or cfg.agents[name].human:
-            raise ValueError("unauthorized")
-        return self.operate(name, method, params)
+        return self.operate(self._agent_name(token), method, params)
 
     async def call_async(self, token, method, params):
-        if token in self.turns:
-            if method == "download_attachment":
-                return await self.turns[token].download_attachment(params)
-            return self.turns[token].call(method, params)
-        if method == "peer_status":
-            name = next(
-                (n for n, a in self.cfg.agents.items() if hmac.compare_digest(token, a.token)),
-                None,
-            )
-            if not name or self.cfg.agents[name].human:
-                raise ValueError("unauthorized")
-            return await self.peer_status(name, params)
+        if method == "wait_reply":
+            return await self.wait_reply(token, **params)
         if method == "download_attachment":
-            name = next(
-                (n for n, a in self.cfg.agents.items() if hmac.compare_digest(token, a.token)),
-                None,
-            )
-            if not name or self.cfg.agents[name].human:
-                raise ValueError("unauthorized")
+            if token in self.turns:
+                return await self.turns[token].download_attachment(params)
+            name = self._agent_name(token)
             return await self.read_attachment(f"{self.cfg.nodeId}/{name}", **params)
+        if method == "peer_status" and token not in self.turns:
+            return await self.peer_status(self._agent_name(token), params)
         return self.call(token, method, params)
+
+    async def wait_reply(self, token, eventId, timeout=30):
+        """Wait locally. Recheck the identity and any turn grant on every wake."""
+        if type(timeout) is not int or not 0 <= timeout <= 60:
+            raise ValueError("timeout must be between 0 and 60 seconds")
+        if not isinstance(eventId, str) or not 1 <= len(eventId) <= 96:
+            raise ValueError("invalid eventId")
+        loop = asyncio.get_running_loop()
+        end = loop.time() + timeout
+        while True:
+            status = self.call(token, "wait_reply", {"eventId": eventId})
+            if status["state"] not in {"queued", "delivered", "running"}:
+                return status | {"timedOut": False}
+            remaining = end - loop.time()
+            if remaining <= 0:
+                return status | {"timedOut": True}
+            # No await between the snapshot and capturing the signal. Rotate
+            # rather than clear it: concurrent waiters must all see the change.
+            if self.store.changed.is_set():
+                self.store.changed = asyncio.Event()
+            with suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(self.store.changed.wait(), remaining)
 
     def node_status(self, agent=None):
         active = {
@@ -195,39 +211,23 @@ class Node:
         if method == "list_threads":
             return store.threads(owner, **params)
         if method == "send":
-            params = dict(params)
-            work = params.pop("work", None)
-            response_policy = params.pop("responsePolicy", "required")
-            if response_policy not in {"required", "optional", "none"}:
-                raise ValueError("invalid response policy")
-            if work is None:
-                return store.send(
-                    owner, kind="message", responsePolicy=response_policy, **params
+            to = params.get("to")
+            if isinstance(to, str) and not to.startswith("#") and to not in agent.contacts:
+                raise ValueError(
+                    f"Unknown contact for {owner}. Use list_peers or add the contact "
+                    "under this Agent in the Node console or App."
                 )
-            if not isinstance(work, dict) or set(work) - {"capability", "ttl"}:
-                raise ValueError("work must contain only capability and ttl")
-            if response_policy != "required":
-                raise ValueError("work responses are always required")
-            capability = work.get("capability", "project")
-            ttl = work.get("ttl", 3600)
-            if (
-                not isinstance(capability, str)
-                or type(ttl) is not int
-                or not 1 <= ttl <= 604800
-            ):
-                raise ValueError("invalid work description")
+            params = dict(params)
+            capability, ttl = work_options(
+                params.pop("work", None), params.get("responsePolicy", "required")
+            )
             return store.send(
                 owner,
-                kind="request_task",
+                kind="request_task" if capability else "message",
                 capability=capability,
                 ttl=ttl,
-                responsePolicy="required",
                 **params,
             )
-        if method == "send_message":
-            if params.get("kind", "message") not in {"message", "evidence", "question", "proposal"}:
-                raise ValueError("invalid message kind")
-            return store.send(owner, **({"kind": "message"} | params))
         if method == "upload_attachment":
             params = dict(params)
             data = params.pop("data", None)
@@ -240,27 +240,10 @@ class Node:
             offset = params.pop("offset", 0)
             complete = params.pop("complete", False)
             return store.attachments.stage(owner, params, offset, raw, complete)
-        if method == "request_task":
-            params.setdefault("capability", "project")
-            return store.send(owner, kind="request_task", **params)
         if method == "read_inbox":
-            return store.read(owner, **params)
-        if method == "sync_session" and params.get("threadId"):
-            return store.read(owner, **params)
-        if method == "get_case" and params.get("caseId"):
-            return store.read(owner, **params)
-        if method == "claim_task":
-            return store.claim(owner, **params)
-        if method == "submit_result":
-            return store.finish(owner, status="completed", **params)
-        if method == "handoff_task":
-            return store.finish(owner, status="ready", **params)
-        if method == "cancel_task":
-            result = store.cancel(owner, **params)
-            job = self.running.get(result["taskId"])
-            if job:
-                job.cancel()
-            return result
+            return store.inbox(owner, **params)
+        if method == "wait_reply":
+            return store.reply_status(owner, **params)
         raise ValueError("unknown operation or missing argument")
 
     async def serve_client(self, reader, writer):

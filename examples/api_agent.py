@@ -37,7 +37,7 @@ def chat(model, port, messages, tools):
 async def review(client, model, port, prompt):
     tools = []
     for tool in (await client.list_tools()).tools:
-        if tool.name in {"list_peers", "send", "read_inbox"}:
+        if tool.name in {"list_peers", "send", "wait_reply", "read_inbox"}:
             tools.append(
                 {
                     "type": "function",

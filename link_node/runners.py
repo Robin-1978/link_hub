@@ -195,7 +195,7 @@ async def invoke(
                     "If subtasks are present, use their existing results or answer their "
                     "questions. Do not request the same work again. "
                     "Share only necessary task data, never private history or credentials. "
-                    "Use send with a work capability for a subtask and check the reply before reporting success. "
+                    "Use send with work for a subtask and wait_reply on its eventId before reporting success. "
                     "The node automatically delivers your final answer to the original requester. "
                     "Do not use send to deliver your final answer. Once verified, end the turn with just "
                     "the requested answer, without a progress summary. If no result is available, "
@@ -323,31 +323,30 @@ async def reply_to_chat(node, runner, item):
         return await native_permission(node, event, None, params)
 
     try:
-        # Chat receives only a conversation-scoped, read-only capability profile. It
-        # cannot delegate or use the project task MCP scope.
-        with contextlib.nullcontext([]) as servers:
-            result = await invoke(
-                runner,
-                session.work,
-                {
-                    "chat": {
-                        "from": event.sender,
-                        "to": event.to,
-                        "kind": event.kind,
-                        "responsePolicy": event.responsePolicy,
-                        "threadId": event.threadId,
-                        "text": event.text,
-                        "attachments": [
-                            attachment.model_dump() for attachment in (event.attachments or [])
-                        ],
-                    },
+        result = await invoke(
+            runner,
+            session.work,
+            {
+                "chat": {
+                    "from": event.sender,
+                    "to": event.to,
+                    "kind": event.kind,
+                    "responsePolicy": event.responsePolicy,
+                    "threadId": event.threadId,
+                    "text": event.text,
+                    "attachments": [
+                        attachment.model_dump() for attachment in (event.attachments or [])
+                    ],
                 },
-                servers=servers,
-                session=session,
-                on_permission=permission,
-            )
+            },
+            servers=[],
+            session=session,
+            on_permission=permission,
+        )
         text = result.get("text")
-        if text is None and event.responsePolicy == "optional":
+        if event.responsePolicy == "optional" and (
+            text is None or isinstance(text, str) and not text.strip()
+        ):
             with node.store.db:
                 if node.store.finish_chat(seq, None):
                     session.save()
@@ -360,7 +359,7 @@ async def reply_to_chat(node, runner, item):
     except (OSError, ValueError, TypeError, KeyError, AttributeError, asyncio.TimeoutError) as exc:
         log.warning("chat turn failed (%s)", type(exc).__name__)
         with node.store.db:
-            node.store.finish_chat(seq, "Agent 暂时无法回复，请稍后再试。")
+            node.store.finish_chat(seq, "Agent 未完成回复，请先核对执行结果。", failed=True)
 
 
 async def worker(node, name, runner):

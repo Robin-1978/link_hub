@@ -113,9 +113,7 @@ async def test_remote_attachment_is_read_through_authenticated_peer(pair):
         "sha256": hashlib.sha256(data).hexdigest(),
     }
     east.store.attachments.stage(A, metadata, 0, data, complete=True)
-    sent = east.operate(
-        "agent", "send_message", {"to": B, "text": "see this", "attachments": [metadata]}
-    )
+    sent = east.operate("agent", "send", {"to": B, "text": "see this", "attachments": [metadata]})
     transfer(east, west)
 
     class Peer:
@@ -147,7 +145,7 @@ def configure(node, mode):
 
 async def run(pair, text="next", *, expected="1", skill="review", **opts):
     east, west = pair
-    sent = east.operate("agent", "request_task", dict(to=B, text=text, capability=skill, **opts))
+    sent = east.operate("agent", "send", dict(to=B, text=text, work={"capability": skill}, **opts))
     east.store.send(
         A, B, "hidden-evidence", "evidence", threadId=sent["threadId"], caseId=sent["caseId"]
     )
@@ -234,7 +232,7 @@ async def test_direct_chat_is_opt_in_threaded_and_loop_free(pair, mode):
         node.cfg.agents["agent"].chatFrom = [peer]
 
     async def turn(expected, **options):
-        sent = east.operate("agent", "send_message", dict(to=B, text="hello", **options))
+        sent = east.operate("agent", "send", dict(to=B, text="hello", **options))
         transfer(east, west)
         original = west.store.recent(B, A)[-1]
         assert original["eventId"] == sent["eventId"]
@@ -248,8 +246,7 @@ async def test_direct_chat_is_opt_in_threaded_and_loop_free(pair, mode):
 
             async def wait():
                 while not any(
-                    event["kind"] == "message"
-                    and event.get("replyTo") == sent["eventId"]
+                    event["kind"] == "message" and event.get("replyTo") == sent["eventId"]
                     for event in west.store.recent(B, A)
                 ):
                     await asyncio.sleep(0.02)
@@ -298,11 +295,12 @@ def test_chat_accepts_conversational_kinds_and_rechecks_grants(pair):
     agent = west.cfg.agents["agent"]
 
     def send(**opts):
-        event = east.operate("agent", "send_message", dict(to=B, text="hi", **opts))
+        event = east.store.send(A, B, "hi", opts.pop("kind", "message"), **opts)
         transfer(east, west)
         return event
 
     agent.chatFrom = [A]
+
     def consume(kind):
         send(kind=kind)
         seq, item = west.store.next_chat(B)
@@ -344,7 +342,7 @@ def test_chat_interrupted_replied_once_without_reexecution(pair):
     east, west = pair
     configure(west, "resume")
     west.cfg.agents["agent"].chatFrom = [A]
-    message = east.operate("agent", "send_message", dict(to=B, text="hello"))
+    message = east.operate("agent", "send", dict(to=B, text="hello"))
     transfer(east, west)
     restart(west)
     assert west.store.next_chat(B)
@@ -355,4 +353,73 @@ def test_chat_interrupted_replied_once_without_reexecution(pair):
     history = east.store.recent(A, B)
     assert len(history) == 3
     assert history[-1]["replyTo"] == message["eventId"]
-    assert history[-1]["kind"] == "message"
+    assert history[-1]["kind"] == "blocked"
+    assert history[-1]["work"]["state"] == "failed"
+    assert east.store.reply_status(A, message["eventId"])["state"] == "failed"
+
+
+@pytest.mark.parametrize("mode", ["resume", "load", "codex"])
+async def test_discuss_delegate_follow_up_in_one_native_session(pair, mode):
+    east, west = pair
+    configure(west, mode)
+    agent = west.cfg.agents["agent"]
+    agent.chatFrom = [A]
+    token = east.cfg.agents["agent"].token
+
+    async def execute(*sent):
+        transfer(east, west)
+        task = asyncio.create_task(worker(west, "agent", agent.runner))
+        try:
+
+            async def collect():
+                while True:
+                    transfer(west, east)
+                    results = [await east.wait_reply(token, s["eventId"], 0) for s in sent]
+                    if all(not result["timedOut"] for result in results):
+                        return [result["reply"]["text"] for result in results]
+                    await asyncio.sleep(0.02)
+
+            return await asyncio.wait_for(collect(), 8)
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+    # The worker must not prioritize a later task over the earlier discussion.
+    params = {"to": B, "text": "discuss", "clientSession": "a" * 64}
+    first = east.call(token, "send", params)
+    work = east.call(token, "send", params | {"work": {"capability": "review"}, "text": "check"})
+    assert first["threadId"] == work["threadId"]
+    assert await execute(first, work) == ["1", "2"]
+    restart(west)
+    restart(east)
+    assert (await east.wait_reply(token, work["eventId"], 0))["state"] == "completed"
+    follow = east.call(token, "send", params | {"text": "follow"})
+    assert follow["threadId"] == first["threadId"]
+    assert await execute(follow) == ["3"]
+    assert await execute(east.call(token, "send", params | {"newThread": True})) == ["1"]
+    assert await execute(east.call(token, "send", params | {"threadId": first["threadId"]})) == [
+        "4"
+    ]
+
+
+async def test_inbox_cursor_tracks_receipt_and_revocation(pair):
+    east, west = pair
+    token = east.cfg.agents["agent"].token
+    sent = east.call(token, "send", {"to": B, "text": "one", "responsePolicy": "none"})
+    queued = east.call(token, "read_inbox", {"peer": B})
+    assert queued["events"][0]["delivery"] == "queued"
+    waiting = asyncio.create_task(east.wait_reply(token, sent["eventId"], 2))
+    await asyncio.sleep(0)
+    transfer(east, west)
+    assert (await waiting)["state"] == "notified"
+    updated = east.call(token, "read_inbox", {"peer": B, "cursor": queued["nextCursor"]})
+    assert updated["events"][0]["eventId"] == sent["eventId"]
+    assert updated["events"][0]["delivery"] == "delivered"
+    assert updated["nextCursor"] > queued["nextCursor"]
+    ref = east.call(token, "send", {"to": B, "text": "two"})["eventId"]
+    waiting = asyncio.create_task(east.wait_reply(token, ref, 2))
+    await asyncio.sleep(0)
+    east.cfg.agents["agent"].contacts.clear()
+    east.store.changed.set()
+    with pytest.raises(ValueError, match="unknown direct"):
+        await waiting

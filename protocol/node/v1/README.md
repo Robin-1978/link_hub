@@ -32,3 +32,5 @@
 2. 接收方检查联系人、房间、任务能力、委托来源和时效。任务必须有 `caseId`、`capability`、`expiresAt`，有效期为创建后 1 秒到 7 天，只发给单个联系人。转委托的 `origin` 必须与 `replyTo` 一起提供。
 3. 事务提交后才返回成功。普通事件返回 `result.message`，其编号为 `ack-` 加原编号。任务请求返回 `result.task`，任务编号为原事件编号，`contextId` 为 `threadId`。回执分别位于 `message.parts[0].data` 和 `task.metadata`，需核对 `schema`、`received` 和 `recipient`。
 4. `-32602` 表示事件无效或未经授权。断线或确认超时后，发送方按原编号重投。接收方按收件人、事件编号和发件人去重，同一编号内容冲突时拒收。任务受理后，执行进度和结果通过引用原任务的 `started`、`result`、`blocked` 或 `canceled` 事件回传。
+
+直接请求的 `replyTo` 关联原事件。发送方按收件人、话题、协作单和事件编号匹配回传。`started` 只表示接手，`question` 要求补充输入。回答时引用问题自己的 `eventId`，后续结果仍引用原请求。普通私信通过 `message` 回答，运行器失败时返回 `blocked`。仅 `responsePolicy=optional` 的私信允许通过 `skipped` 确认处理结束且没有答复。纯通知不启动运行器。MCP 的宿主会话标识及读取位置只保留在发起节点。

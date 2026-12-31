@@ -177,7 +177,7 @@ async def test_agent_to_android_and_back(tmp_path, monkeypatch):
                 await tap("工作台")
                 async with client(tmp_path, "east") as agent:
                     question = await call(
-                        agent, "send_message", to="east/owner", text="Check logs?", kind="question"
+                        agent, "send", to="east/owner", text="Check logs?"
                     )
                     await tap("Check logs?")
                     await type_text("read-only")
@@ -231,10 +231,10 @@ async def test_agent_to_android_and_back(tmp_path, monkeypatch):
                     await devices.wait(lambda: not node.devices.online, 50 if p2p else 10)
                     await call(
                         agent,
-                        "send_message",
+                        "send",
                         to="east/owner",
                         text="While stopped",
-                        kind="question",
+                        newThread=True,
                     )
                 if upgrade := os.getenv("LINK_ANDROID_UPGRADE_APK"):
                     await adb("install", "-r", upgrade)

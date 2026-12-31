@@ -19,7 +19,7 @@ from link_node.store import Store
 from link_node.transport import accept, request
 
 A, B, C = "lab/a", "lab/b", "east/c"
-SUBTASK = {"to": C, "capability": "lookup", "text": "code?"}
+SUBTASK = {"to": C, "work": {"capability": "lookup"}, "text": "code?"}
 
 
 @pytest.fixture
@@ -77,7 +77,7 @@ def start(lab):
 
 def delegate(lab, job):
     with mcp_servers(lab, job, lab.cfg.agents["b"].runner, 10):
-        return lab.call(next(iter(lab.turns)), "request_task", SUBTASK)
+        return lab.call(next(iter(lab.turns)), "send", SUBTASK)
 
 
 def test_lost_ack_after_expiry_and_client_retry(lab, east, monkeypatch):
@@ -153,7 +153,7 @@ def test_wait_restart_and_late_child(lab, east):
     with mcp_servers(lab, resumed, lab.cfg.agents["b"].runner, 10):
         token = next(iter(lab.turns))
         assert lab.call(token, "read_inbox", {})["events"][-1]["text"] == "verified"
-        assert lab.call(token, "request_task", SUBTASK) == sent
+        assert lab.call(token, "send", SUBTASK) == sent
         assert lab.store.pending("east") is None
     lab.store.finish(B, job["taskId"], resumed["claim"], "verified")
     assert lab.store.next_auto(B) is None
@@ -174,7 +174,7 @@ def test_origin_scope_at_both_nodes(lab, east):
     east.cfg.agents["c"].origins = {A: ["lookup"]}
     assert "result" in accept(east, "lab", request(event))
     with pytest.raises(ValueError):
-        lab.call(lab.cfg.agents["b"].token, "request_task", SUBTASK | {"origin": A})
+        lab.call(lab.cfg.agents["b"].token, "send", SUBTASK | {"origin": A})
 
 
 def test_cancel_stops_queued_delegation(lab):
@@ -200,7 +200,7 @@ def test_child_question_wakes_parent_then_waits_for_result(lab, east):
     with mcp_servers(lab, resumed, lab.cfg.agents["b"].runner, 10):
         lab.call(
             next(iter(lab.turns)),
-            "send_message",
+            "send",
             {"to": C, "text": "release", "replyTo": question.eventId},
         )
     assert lab.store.suspend(resumed)
@@ -292,7 +292,7 @@ async def test_simultaneous_reverse_requests_do_not_hold_both_workers(lab, monke
             return {"text": reply["text"]}
         token = json.loads(Path(servers[0]["args"][-1]).read_text())["token"]
         peer = other if req["to"] == B else B
-        children.append(lab.call(token, "request_task", SUBTASK | {"to": peer}))
+        children.append(lab.call(token, "send", SUBTASK | {"to": peer}))
         await asyncio.Event().wait()
 
     monkeypatch.setattr(runners, "invoke", invoke)

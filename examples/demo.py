@@ -122,7 +122,7 @@ def setup(directory, acp=False, model=None, model_port=8192, opencode=None, dire
                 "auto": ["lookup"],
                 "argv": [sys.executable, str(Path(__file__).resolve().with_name("lookup.py"))],
             }
-        elif n == "beta":
+        elif not acp:
             agent["runner"] = {
                 "kind": "json",
                 "auto": ["count"],
@@ -139,7 +139,7 @@ def client(directory, node, mode="auto", *, agent="bot"):
     params = StdioServerParameters(
         command=sys.executable, args=["-m", "link_mcp", str(directory / node / f"mcp-{agent}.json")]
     )
-    return Client(stdio_client(params), mode=mode, read_timeout_seconds=10)
+    return Client(stdio_client(params), mode=mode, read_timeout_seconds=70)
 
 
 async def call(c, tool, **args):
@@ -149,20 +149,16 @@ async def call(c, tool, **args):
     return result.structured_content
 
 
-async def wait_event(c, kind, timeout=10, **fields):
-    deadline = asyncio.get_running_loop().time() + timeout
-    cursor = 0
-    while asyncio.get_running_loop().time() < deadline:
-        inbox = await call(c, "read_inbox", cursor=cursor)
-        cursor = inbox["nextCursor"]
-        for event in inbox["events"]:
-            if event["kind"] == kind and all(event.get(k) == v for k, v in fields.items()):
-                return event
-            if event["kind"] in {"blocked", "canceled"} and event.get("replyTo") == fields.get(
-                "replyTo"
-            ):
-                raise RuntimeError(event["text"])
-        await asyncio.sleep(0.1)
+async def wait_event(c, kind, event_id, timeout=10):
+    while timeout > 0:
+        window = min(60, timeout)
+        outcome = await call(c, "wait_reply", eventId=event_id, timeout=window)
+        if not outcome["timedOut"]:
+            reply = outcome.get("reply", {})
+            if reply.get("kind") != kind:
+                raise RuntimeError(reply.get("text", outcome["state"]))
+            return reply
+        timeout -= window
     raise TimeoutError(f"missing {kind} event")
 
 
@@ -175,22 +171,20 @@ async def exercise(path):
         )
         print("alpha → beta", sent)
         ref = sent["eventId"]
-        question = await wait_event(a, "question", replyTo=ref)
+        question = await wait_event(a, "question", ref)
         print("beta → alpha", question["text"])
         await call(
             a,
             "send",
             to="beta/bot",
-            threadId=sent["threadId"],
-            caseId=sent["caseId"],
             replyTo=question["eventId"],
             text="Link Hub",
         )
-        result = await wait_event(a, "result", replyTo=ref)
+        result = await wait_event(a, "result", ref)
         assert result["text"] == "8 characters"
         print("beta → alpha", result["text"])
 
-        # The other party can delegate as well. Alpha has no auto-runner.
+        # The other party can delegate on the same thread too.
         back = await call(
             b,
             "send",
@@ -199,14 +193,9 @@ async def exercise(path):
             text="Count the word hello",
             caseId=sent["caseId"],
         )
-        task = await wait_event(a, "request_task", eventId=back["eventId"])
-        claim = await call(
-            a, "claim_task", taskId=task["eventId"], expectedVersion=task["task"]["version"]
-        )
-        await call(
-            a, "submit_result", taskId=task["eventId"], claim=claim["claim"], text="5 characters"
-        )
-        reply = await wait_event(b, "result", replyTo=task["eventId"])
+        question = await wait_event(b, "question", back["eventId"])
+        await call(b, "send", to="alpha/bot", replyTo=question["eventId"], text="hello")
+        reply = await wait_event(b, "result", back["eventId"])
         assert reply["text"] == "5 characters"
         print("alpha → beta", reply["text"])
 
@@ -222,10 +211,10 @@ async def exercise_acp(path, timeout=30):
             "Return only the confirmed tag.",
         )
         print("alpha → beta: review")
-        result = await wait_event(a, "result", timeout, replyTo=sent["eventId"])
+        result = await wait_event(a, "result", sent["eventId"], timeout)
     # Inspect the independent recipient's record. Only the ACP agent can make this request.
     async with client(path, "gamma") as c:
-        events = (await call(c, "get_case", caseId=sent["caseId"]))["events"]
+        events = (await call(c, "read_inbox", caseId=sent["caseId"]))["events"]
     children = [e for e in events if e["kind"] == "request_task"]
     if len(children) != 1:
         raise RuntimeError(f"Expected one verified delegation at gamma, got {len(children)}")

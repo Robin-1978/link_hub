@@ -27,6 +27,7 @@ WORK_TYPES = {
     "evidence": "artifact",
     "request_task": "task",
     "started": "progress",
+    "skipped": "progress",
     "result": "result",
     "blocked": "error",
     "canceled": "cancelled",
@@ -227,8 +228,10 @@ def work_projection(event: Event, delivery: str, task_state: str | None = None):
         }.get(delivery, "received")
     if event.kind == "started":
         state = "running"
-    elif event.kind == "result":
+    elif event.kind in {"result", "skipped"}:
         state = "completed"
+    elif event.kind == "blocked" and event.caseId is None:
+        state = "failed"
     elif event.kind in {"blocked", "question"}:
         state = "waiting_input"
     elif event.kind == "canceled":

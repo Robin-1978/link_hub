@@ -13,6 +13,8 @@ from pathlib import Path
 from typing import Any, Literal
 
 from mcp.server import MCPServer
+from mcp.server.mcpserver import Context
+from mcp.server.mcpserver.exceptions import ToolError
 
 USE_LOOPBACK = os.name == "nt"
 MAX_ATTACHMENT_SIZE = 32 * 1024 * 1024
@@ -36,7 +38,6 @@ def task_tools(server, call, upload_files, download_attachment):
         work: dict[str, Any] | None = None,
         responsePolicy: Literal["required", "optional", "none"] = "required",
         replyTo: str | None = None,
-        clientRequestId: str | None = None,
         files: list[str] | None = None,
     ) -> dict[str, Any]:
         """Use one channel for a peer message or delegated work.
@@ -50,7 +51,6 @@ def task_tools(server, call, upload_files, download_attachment):
             work=work,
             responsePolicy=responsePolicy,
             replyTo=replyTo,
-            clientRequestId=clientRequestId,
             attachments=attachments,
         )
 
@@ -92,7 +92,7 @@ async def open_local(path: Path):
 def build_server(profile: dict) -> MCPServer:
     server = MCPServer(
         "link_mcp",
-        version="0.10.1",
+        version="0.11.0",
         instructions=AGENT_INSTRUCTIONS,
     )
 
@@ -102,10 +102,16 @@ def build_server(profile: dict) -> MCPServer:
             request = {"token": profile["token"], "method": method, "params": params}
             writer.write(json.dumps(request, ensure_ascii=False).encode() + b"\n")
             await writer.drain()
-            response = json.loads(await asyncio.wait_for(reader.readline(), 15))
+            budget = params["timeout"] + 5 if method == "wait_reply" else 15
+            response = json.loads(await asyncio.wait_for(reader.readline(), budget))
             if "error" in response:
-                raise ValueError(response["error"])
-            return response["result"]
+                raise ToolError(response["error"])
+            result = response["result"]
+            # The App projection repeats the payload and names the case taskId.
+            # MCP uses the request eventId as the handle and caseId for grouping.
+            for event in result.get("events", []):
+                event.pop("work", None)
+            return result
         finally:
             writer.close()
 
@@ -189,7 +195,11 @@ def build_server(profile: dict) -> MCPServer:
                         break
                 handle.flush()
                 os.fsync(handle.fileno())
-            if not metadata or offset != metadata["size"] or digest.hexdigest() != metadata["sha256"]:
+            if (
+                not metadata
+                or offset != metadata["size"]
+                or digest.hexdigest() != metadata["sha256"]
+            ):
                 raise ValueError("attachment SHA-256 or size does not match")
             os.replace(part, destination)
             return {"path": str(destination), "attachment": metadata}
@@ -202,16 +212,36 @@ def build_server(profile: dict) -> MCPServer:
 
     @server.tool()
     async def list_peers() -> dict[str, Any]:
-        """List your local identity and available peers, with their permitted capabilities."""
+        """Contacts of self only. allowedIncomingTasks describes local inbound policy.
+        Add missing contacts under this Agent in the Node console or App."""
         return await call("list_peers")
+
+    @server.tool()
+    async def wait_reply(eventId: str, timeout: int = 30) -> dict[str, Any]:
+        """Wait 0–60 seconds for this direct send's answer, question or outcome.
+        Zero checks now. A timeout leaves the work running. Follow questions
+        with send(replyTo=reply.eventId), then wait on the original eventId."""
+        if not 0 <= timeout <= 60:
+            raise ToolError("timeout must be between 0 and 60 seconds")
+        return await call("wait_reply", eventId=eventId, timeout=timeout)
 
     if profile.get("scope") == "task":
         task_tools(server, call, upload_files, download_attachment)
         return server
 
+    def client_session(ctx: Context) -> str:
+        # Per-call metadata, never the shared MCP process id, working directory
+        # or an argument chosen by the model. Only the local Node sees the digest.
+        meta = ctx.request_context.meta or {}
+        for key in ("ai.opencode/sessionID", "threadId"):
+            value = meta.get(key)
+            if isinstance(value, str) and value.strip():
+                return hashlib.sha256(f"{key}\0{value}".encode()).hexdigest()
+        return ""
+
     @server.tool()
     async def peer_status(peer: str) -> dict[str, Any]:
-        """Query a connected peer node's version and Agent runner state without using a model turn."""
+        """Check a connected Node and its Agent's overall activity, not a particular send."""
         return await call("peer_status", peer=peer)
 
     @server.tool()
@@ -221,6 +251,7 @@ def build_server(profile: dict) -> MCPServer:
 
     @server.tool()
     async def send(
+        ctx: Context,
         to: str,
         text: str,
         threadId: str | None = None,
@@ -232,15 +263,16 @@ def build_server(profile: dict) -> MCPServer:
         newThread: bool = False,
         files: list[str] | None = None,
     ) -> dict[str, Any]:
-        """Send conversation or work through one durable entry point.
-        Omit work for a normal message. Set work to {capability, ttl} for an
-        executable request. The result is a local event handle. Read get_case
-        or sync_session for later receipts and results."""
+        """Send asynchronously. Omit work to talk. work={} requests tracked execution.
+        required requests a reply, optional permits silence, none only notifies.
+        Continue this IDE session's topic or set threadId. newThread starts over.
+        replyTo answers an event. files are local paths. Wait on the returned eventId."""
         attachments = await upload_files(files)
         return await call(
             "send",
             to=to,
             text=text,
+            clientSession=client_session(ctx),
             threadId=threadId,
             caseId=caseId,
             replyTo=replyTo,
@@ -252,48 +284,26 @@ def build_server(profile: dict) -> MCPServer:
         )
 
     @server.tool()
-    async def read_inbox(cursor: int = 0, limit: int = 25) -> dict[str, Any]:
-        """Read incoming events after a local cursor. Keep nextCursor for this client."""
-        return await call("read_inbox", cursor=cursor, limit=limit)
-
-    @server.tool()
-    async def sync_session(threadId: str, cursor: int = 0, limit: int = 25) -> dict[str, Any]:
-        """Read your authorized messages, evidence, task versions and checkpoints in a thread."""
-        return await call("sync_session", threadId=threadId, cursor=cursor, limit=limit)
-
-    @server.tool()
-    async def get_case(caseId: str, cursor: int = 0, limit: int = 25) -> dict[str, Any]:
-        """Read your case events including receipts and results. Use cursor 0 to refresh states."""
-        return await call("get_case", caseId=caseId, cursor=cursor, limit=limit)
-
-    @server.tool()
-    async def claim_task(
-        taskId: str, expectedVersion: int, takeover: bool = False
+    async def read_inbox(
+        ctx: Context,
+        cursor: int | None = None,
+        limit: int = 25,
+        threadId: str | None = None,
+        caseId: str | None = None,
+        peer: str | None = None,
     ) -> dict[str, Any]:
-        """Claim a ready task. Keep the claim private. Only use takeover for a lost manual
-        claim after confirming the old executor stopped and checking its effects."""
+        """New incoming events for this IDE session. cursor=0 replays from the start.
+        Filters include both directions. Page manual reads with nextCursor while more.
+        Merge changes by eventId and peer. Check autoCursor for session tracking."""
         return await call(
-            "claim_task", taskId=taskId, expectedVersion=expectedVersion, takeover=takeover
+            "read_inbox",
+            cursor=cursor,
+            limit=limit,
+            threadId=threadId,
+            caseId=caseId,
+            peer=peer,
+            clientSession=client_session(ctx),
         )
-
-    @server.tool()
-    async def handoff_task(
-        taskId: str, claim: str, checkpoint: str, background: bool = False
-    ) -> dict[str, Any]:
-        """Save progress and release this claim. Request background execution only if authorized."""
-        return await call(
-            "handoff_task", taskId=taskId, claim=claim, text=checkpoint, background=background
-        )
-
-    @server.tool()
-    async def submit_result(taskId: str, claim: str, text: str) -> dict[str, Any]:
-        """Complete a claimed task and return the authorized result to the requester."""
-        return await call("submit_result", taskId=taskId, claim=claim, text=text)
-
-    @server.tool()
-    async def cancel_task(taskId: str, expectedVersion: int) -> dict[str, Any]:
-        """Cancel a task owned by this local agent. Does not undo external effects."""
-        return await call("cancel_task", taskId=taskId, expectedVersion=expectedVersion)
 
     @server.tool()
     async def download_file(attachment_id: str, path: str) -> dict[str, Any]:

@@ -16,6 +16,9 @@ def open_database(path):
         CREATE INDEX IF NOT EXISTS thread ON events(owner,thread,seq);
         CREATE INDEX IF NOT EXISTS conversation ON events(owner,peer,seq);
         CREATE INDEX IF NOT EXISTS pending ON events(state,peer,seq);
+        CREATE TABLE IF NOT EXISTS mcp_cursors(
+            owner TEXT NOT NULL, session TEXT NOT NULL, revision INTEGER NOT NULL,
+            PRIMARY KEY(owner,session));
         CREATE TABLE IF NOT EXISTS native_sessions(
             owner TEXT NOT NULL, peer TEXT NOT NULL, scope TEXT NOT NULL,
             policy TEXT NOT NULL, workspace TEXT NOT NULL, native_id TEXT NOT NULL,
@@ -113,7 +116,6 @@ def open_database(path):
             db.execute("ALTER TABLE events ADD COLUMN client_key TEXT")
             db.execute("ALTER TABLE tasks ADD COLUMN question TEXT")
             db.execute("ALTER TABLE tasks ADD COLUMN answer TEXT")
-            db.execute("ALTER TABLE tasks ADD COLUMN questions INTEGER NOT NULL DEFAULT 0")
             # A pre-upgrade queued event may already have crossed the network.
             db.execute("UPDATE events SET attempted=1 WHERE state='queued'")
             # An old forwarded request has a parent id but no saved grant. Require review.
@@ -142,7 +144,7 @@ def open_database(path):
                   AND json_extract(e.body,'$.caseId')=json_extract(t.request,'$.caseId')
                   AND json_extract(e.body,'$.kind')='question'
                   AND json_extract(e.body,'$.replyTo')=t.id ORDER BY e.seq DESC LIMIT 1
-                ),questions=1 WHERE status='waiting'""")
+                ) WHERE status='waiting'""")
             db.execute("PRAGMA user_version=1")
         # Each event has one current revision. An updated receipt or task gets a
         # fresh cursor without changing the original order in the conversation.
@@ -171,6 +173,9 @@ def open_database(path):
         if "chat" not in {row["name"] for row in db.execute("PRAGMA table_info(events)")}:
             # Old messages stay history. Enabling chat never replays an inbox.
             db.execute("ALTER TABLE events ADD COLUMN chat TEXT")
+        if "client_session" not in {row["name"] for row in db.execute("PRAGMA table_info(events)")}:
+            # Local-only correlation for outgoing MCP requests. Never part of Event.
+            db.execute("ALTER TABLE events ADD COLUMN client_session TEXT")
         if "collaboration" not in {row["name"] for row in db.execute("PRAGMA table_info(tasks)")}:
             db.execute("ALTER TABLE tasks ADD COLUMN collaboration TEXT")
         if "accessed" not in {row["name"] for row in db.execute("PRAGMA table_info(attachments)")}:

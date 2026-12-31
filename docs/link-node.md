@@ -288,9 +288,9 @@ profiles:
 
 | 入口 | 启动和输入 | 结果与控制 |
 |---|---|---|
-| MCP 工具 | `link_mcp` 在本机按受信绑定解析调用方。通过 `read_inbox`、`sync_session` 读取材料，前台主动 `claim_task` | `send` 返回本地事件编号，带 `work` 时形成任务。`handoff_task` 保存进度并释放执行权 |
+| MCP 工具 | `link_mcp` 在本机按受信绑定解析调用方。通过 `list_threads` 和 `read_inbox` 找到话题、协作单与材料 | `send` 返回本地事件编号，带 `work` 时形成任务。`wait_reply` 按事件编号等待答复、追问或执行结果，详见[前台工具](agent-operation.md) |
 | ACP v1 | `initialize` 后首次用 `session/new`。有本地绑定时按原生恢复能力优先用 `session/resume`，其次 `session/load`。没有恢复能力时每轮新建 | 每轮传入重新授权的 MCP 配置。忽略加载期间的回放，只收集当前 `session/prompt` 的输出。恢复出错时暂停核对 |
-| Codex CLI | 首次在受限环境中执行 `codex exec --json`。从 `thread.started` 记录本机编号，后续用 `resume <id>` 继续。绝不按全局最近会话接续 | 保持只读沙箱。要求执行正常结束且收到 `turn.completed`。原生编号只写入本地绑定 |
+| Codex CLI | 按本机运行策略执行 `codex exec --json`。从 `thread.started` 记录本机编号，后续用 `resume <id>` 继续。绝不按全局最近会话接续 | 沿用宿主工具和权限策略。要求执行正常结束且收到 `turn.completed`。原生编号只写入本地绑定 |
 | JSON 程序 | 从固定程序登记表选执行文件和参数。按任务准备工作目录、最小环境变量、运行时间和输出上限 | 标准输入提供任务与交接信息。追问唤醒时 `answer` 指向本次回答，兼容数组 `history` 最多包含这一条 |
 | SDK 或模型 API | SDK 适配器管理会话。直接调用模型时，运行器负责工具执行循环、最大轮数、输出和开销上限 | 工具请求交给本机执行器。认证失效进入等待认证，禁止将密钥或登录挑战写进共享协作记录 |
 

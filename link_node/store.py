@@ -1,5 +1,6 @@
 """One writer per node. All mutations run synchronously in short SQLite transactions."""
 
+import asyncio
 import json
 import secrets
 import time
@@ -25,6 +26,7 @@ class Store:
     def __init__(self, path: Path, cfg: Config):
         self.cfg = cfg
         self.db = open_database(path)
+        self.changed = asyncio.Event()
         self.attachments = AttachmentStore(self.db, path.parent)
         self.events = EventStore(self)
         self.tasks = TaskStore(self)
@@ -36,7 +38,7 @@ class Store:
         self.prune_paths()
         with self.db:
             for row in self.db.execute("SELECT seq FROM events WHERE chat='running'").fetchall():
-                self.finish_chat(row["seq"], "节点重启中断了这次回复，请重新发送。")
+                self.finish_chat(row["seq"], "节点重启中断了回复，请先核对执行结果。", failed=True)
             # A crash can leave effects outside SQLite. Do not silently run the task again.
             interrupted = self.db.execute("SELECT status,request FROM tasks WHERE status='running'")
             for row in interrupted.fetchall():
@@ -159,12 +161,23 @@ class Store:
     def audit_log(self, **kwargs):
         return self.audit_store.read(**kwargs)
 
-    def _insert(self, owner, peer, e, state, parent=None, client_key=None):
+    def _insert(self, owner, peer, e, state, parent=None, client_key=None, client_session=None):
         result = self.db.execute(
-            """INSERT INTO events(owner,id,peer,thread,body,state,parent,client_key)
-               VALUES (?,?,?,?,?,?,?,?)""",
-            (owner, e.eventId, peer, e.threadId, e.model_dump_json(), state, parent, client_key),
+            """INSERT INTO events(owner,id,peer,thread,body,state,parent,client_key,client_session)
+               VALUES (?,?,?,?,?,?,?,?,?)""",
+            (
+                owner,
+                e.eventId,
+                peer,
+                e.threadId,
+                e.model_dump_json(),
+                state,
+                parent,
+                client_key,
+                client_session,
+            ),
         )
+        self.changed.set()
         self.audit(
             e.sender,
             "event.appended",
@@ -183,38 +196,41 @@ class Store:
                 raise ValueError("conflicting event id")
             return
         agent = self.authorize(e, True, arriving=True)
-        if e.kind in {"result", "started", "blocked", "canceled"} or (
-            e.kind == "question" and e.replyTo and not e.room
-        ):
+        if e.replyTo and e.kind != "request_task":
             original = self.db.execute(
-                "SELECT seq,body,parent FROM events WHERE owner=? AND peer=? AND id=?",
-                (e.to, e.sender, e.replyTo),
+                """SELECT seq,body,parent FROM events WHERE owner=? AND peer=? AND id=?
+                   AND state!='received' AND thread=? AND json_extract(body,'$.caseId') IS ?
+                   AND json_extract(body,'$.room') IS NULL""",
+                (e.to, e.sender, e.replyTo, e.threadId, e.caseId),
             ).fetchone()
-            req = Event.model_validate_json(original["body"]) if original else None
-            if (
-                req
-                and req.kind == "request_task"
-                and req.sender == e.to
-                and req.threadId == e.threadId
-                and req.caseId == e.caseId
-            ):
-                # Even without the original receipt, an authenticated task response
-                # proves that the request arrived at the intended peer.
+            req = Event.model_validate_json(original["body"]) if original and not e.room else None
+            task = req and req.kind == "request_task"
+            if e.kind not in CHAT_KINDS:
+                if task:
+                    valid = e.kind in {"started", "result", "blocked", "canceled"}
+                elif req and req.kind in CHAT_KINDS and req.responsePolicy != "none":
+                    valid = e.kind in {"started", "blocked"} or (
+                        e.kind == "skipped" and req.responsePolicy == "optional"
+                    )
+                else:
+                    valid = False
+                if not valid:
+                    raise ValueError("task mismatch")
+            if req:
+                # A correlated reply proves delivery even if the receipt was lost.
                 self.db.execute(
-                    "UPDATE events SET state='delivered' WHERE seq=?", (original["seq"],)
+                    "UPDATE events SET state='delivered' WHERE seq=? AND state!='delivered'",
+                    (original["seq"],),
                 )
-                if original["parent"] and e.kind != "started":
+                if (
+                    task
+                    and original["parent"]
+                    and e.kind in {"question", "result", "blocked", "canceled"}
+                ):
                     self.db.execute(
                         "UPDATE events SET response=? WHERE seq=?", (e.eventId, original["seq"])
                     )
                     self._wake_parent(e.to, original["parent"])
-            elif e.kind == "started" and req and req.kind in CHAT_KINDS:
-                # A direct chat gets a lightweight Node receipt when its
-                # runner starts. It is a control acknowledgement, not a new
-                # prompt for the receiving Agent.
-                pass
-            elif e.kind != "question":
-                raise ValueError("task mismatch")
         if e.kind == "request_task":
             runner = agent.runner
             grant, ready = self.collaborations.admit(e)
@@ -247,14 +263,13 @@ class Store:
             self.db.execute(
                 """UPDATE tasks SET status='ready',version=version+1,answer=?
                 WHERE owner=? AND status='waiting'
-                AND (question=? OR (id=? AND questions<=1))
+                AND question=?
                 AND json_extract(request,'$.sender')=? AND json_extract(request,'$.threadId')=?
                 AND json_extract(request,'$.caseId') IS ?
                 AND json_extract(request,'$.expiresAt')>?""",
                 (
                     e.eventId,
                     e.to,
-                    e.replyTo,
                     e.replyTo,
                     e.sender,
                     e.threadId,
@@ -297,7 +312,7 @@ class Store:
             self._report(event, "started", "Agent 已接手")
         return row["seq"], event
 
-    def finish_chat(self, seq, text):
+    def finish_chat(self, seq, text, *, failed=False):
         # Commit the reply and consumption together. A reply always carries
         # replyTo so even two auto-replying peers cannot trigger one another.
         row = self.db.execute(
@@ -308,7 +323,9 @@ class Store:
         event = Event.model_validate_json(row["body"])
         permitted = self.can_chat(event)
         if permitted and text is not None:
-            self._report(event, "message", text)
+            self._report(event, "blocked" if failed else "message", text)
+        elif permitted and event.responsePolicy == "optional":
+            self._report(event, "skipped", "Agent 已结束处理，未提供回复。")
         self.db.execute("UPDATE events SET chat=NULL WHERE seq=?", (seq,))
         return permitted
 
@@ -316,20 +333,28 @@ class Store:
         with self.db:
             self._receive(e)
 
-    def _send(self, e: Event, parent=None, client_key=None):
+    def _send(self, e: Event, parent=None, client_key=None, client_session=None):
         self.authorize(e, False)
         local = e.to.split("/")[0] == self.cfg.nodeId
         self.attachments.bind_outgoing(e.sender, e.to, e.attachments, e.eventId)
         if local:
             self.authorize(e, True, arriving=True)
-        self._insert(e.sender, e.to, e, "delivered" if local else "queued", parent, client_key)
+        self._insert(
+            e.sender,
+            e.to,
+            e,
+            "delivered" if local else "queued",
+            parent,
+            client_key,
+            client_session,
+        )
         if parent and e.kind == "message" and e.replyTo:
             self.db.execute(
                 """UPDATE events SET response=NULL WHERE owner=? AND parent=? AND peer=?
-                   AND (id=? OR response=?) AND response IN
+                   AND response=? AND response IN
                    (SELECT id FROM events WHERE owner=? AND peer=? AND state='received'
                     AND json_extract(body,'$.kind')='question')""",
-                (e.sender, parent, e.to, e.replyTo, e.replyTo, e.sender, e.to),
+                (e.sender, parent, e.to, e.replyTo, e.sender, e.to),
             )
         if local:
             self._receive(e)
@@ -352,6 +377,7 @@ class Store:
         newThread=False,
         attachments=None,
         responsePolicy="required",
+        clientSession=None,
     ):
         if not isinstance(to, str):
             raise TypeError("invalid recipient")
@@ -370,13 +396,14 @@ class Store:
             if not isinstance(clientRequestId, str) or not 1 <= len(clientRequestId) <= 96:
                 raise ValueError("invalid client request id")
             prior = self.db.execute(
-                "SELECT body FROM events WHERE owner=? AND client_key=?",
+                "SELECT body,client_session FROM events WHERE owner=? AND client_key=?",
                 (sender, clientRequestId),
             ).fetchone()
             if prior:
                 prev = Event.model_validate_json(prior["body"])
                 if (
                     to != ("#" + prev.room if prev.room else prev.to)
+                    or clientSession != prior["client_session"]
                     or kind != prev.kind
                     or text != prev.text
                     or capability != prev.capability
@@ -398,6 +425,20 @@ class Store:
                     "caseId": prev.caseId,
                     "recipients": [row["peer"] for row in recipients],
                 }
+        if clientSession is not None and not room and replyTo:
+            original = self.db.execute(
+                """SELECT thread,json_extract(body,'$.caseId') AS case_id FROM events
+                   WHERE owner=? AND peer=? AND id=? AND state='received'
+                     AND json_extract(body,'$.room') IS NULL""",
+                (sender, to, replyTo),
+            ).fetchone()
+            if (
+                not original
+                or threadId not in (None, original["thread"])
+                or caseId not in (None, original["case_id"])
+            ):
+                raise ValueError("replyTo must match an incoming event, peer, thread and case")
+            threadId, caseId = original
         if not room and not newThread and threadId is None:
             sql = """SELECT thread,body FROM events WHERE owner=? AND peer=?
                      AND json_extract(body,'$.room') IS NULL"""
@@ -408,7 +449,17 @@ class Store:
             if caseId:
                 sql += " AND json_extract(body,'$.caseId')=?"
                 args.append(caseId)
-            previous = self.db.execute(sql + " ORDER BY seq DESC LIMIT 1", args).fetchone()
+            elif clientSession:
+                sql += " AND client_session=?"
+                args.append(clientSession)
+            if clientSession == "" and not caseId:
+                # A shared MCP server without host metadata cannot choose between topics.
+                choices = self.db.execute(sql + " GROUP BY thread LIMIT 2", args).fetchall()
+                if len(choices) > 1:
+                    raise ValueError("choose threadId with list_threads or set newThread=true")
+                previous = choices[0] if choices else None
+            else:
+                previous = self.db.execute(sql + " ORDER BY seq DESC LIMIT 1", args).fetchone()
             if previous:
                 threadId = previous["thread"]
                 if replyTo and not caseId:
@@ -440,7 +491,7 @@ class Store:
                     attachments=attachments,
                 )
                 # A room fan-out has one logical request and one row per recipient.
-                self._send(e, parent, clientRequestId if index == 0 else None)
+                self._send(e, parent, clientRequestId if index == 0 else None, clientSession)
         return {"eventId": ident, "threadId": thread, "caseId": caseId, "recipients": targets}
 
     def _eligible(self, row):
@@ -476,6 +527,7 @@ class Store:
 
     def _delivery(self, row, state):
         self.db.execute("UPDATE events SET state=? WHERE seq=?", (state, row["seq"]))
+        self.changed.set()
         if row["parent"] and state != "delivered":
             self._wake_parent(row["owner"], row["parent"])
 
@@ -529,6 +581,109 @@ class Store:
     def read(self, owner, cursor=0, threadId=None, caseId=None, limit=25):
         self.expire()
         return self._events(owner, cursor, threadId, caseId, limit)
+
+    def inbox(
+        self, owner, cursor=None, threadId=None, caseId=None, peer=None, limit=25, clientSession=""
+    ):
+        """MCP cursors track committed changes, including updates to old events."""
+        auto = bool(clientSession and cursor is None and not (threadId or caseId or peer))
+        if auto:
+            row = self.db.execute(
+                "SELECT revision FROM mcp_cursors WHERE owner=? AND session=?",
+                (owner, clientSession),
+            ).fetchone()
+            cursor = row[0] if row else 0
+        if cursor is None:
+            cursor = 0
+        if type(cursor) is not int or not 0 <= cursor < 2**63:
+            raise ValueError("invalid inbox cursor")
+        if type(limit) is not int or not 1 <= limit <= 50:
+            raise ValueError("inbox limit must be between 1 and 50")
+        if any(
+            value is not None and (not isinstance(value, str) or not value)
+            for value in (threadId, caseId, peer)
+        ):
+            raise ValueError("invalid inbox filter")
+        if peer and peer not in self.cfg.agents[owner.split("/")[1]].contacts:
+            raise ValueError("unknown contact")
+        page = self._events(owner, 0, threadId, caseId, limit, peer, sync=True, after=cursor)
+        if auto and page["cursor"] > cursor:
+            with self.db:
+                self.db.execute(
+                    "INSERT OR REPLACE INTO mcp_cursors VALUES (?,?,?)",
+                    (owner, clientSession, page["cursor"]),
+                )
+        return {
+            "events": [entry["event"] for entry in page["entries"]],
+            "autoCursor": auto,
+            "nextCursor": max(cursor, page["cursor"]),
+            "more": page["more"],
+        }
+
+    def reply_status(self, owner, eventId):
+        """A snapshot of one outgoing direct request. No read/consume side effects."""
+        row = self.db.execute(
+            """SELECT body,state,peer FROM events
+               WHERE owner=? AND id=? AND state!='received' AND json_extract(body,'$.room') IS NULL""",
+            (owner, eventId),
+        ).fetchone()
+        if not row or row["peer"] not in self.cfg.agents[owner.split("/")[1]].contacts:
+            raise ValueError("unknown direct send for this identity")
+        request = Event.model_validate_json(row["body"])
+        work = request.kind == "request_task"
+        result = {
+            "eventId": eventId,
+            "threadId": request.threadId,
+            "caseId": request.caseId,
+            "delivery": row["state"],
+            "state": row["state"],
+        }
+        if request.responsePolicy == "none":
+            if row["state"] == "delivered":
+                result["state"] = "notified"
+            return result
+
+        # A task can also send progress messages. Only its explicit outcome
+        # (or a question) is actionable. Never match just the thread or case.
+        latest = self.db.execute(
+            """SELECT body FROM events WHERE owner=? AND peer=? AND thread=?
+               AND state='received' AND json_extract(body,'$.room') IS NULL
+               AND json_extract(body,'$.caseId') IS ?
+               AND json_extract(body,'$.replyTo')=?
+               AND json_extract(body,'$.kind') IN ('started','question','blocked','canceled','skipped',?)
+               ORDER BY json_extract(body,'$.kind')='started', seq DESC LIMIT 1""",
+            (
+                owner,
+                request.to,
+                request.threadId,
+                request.caseId,
+                eventId,
+                "result" if work else "message",
+            ),
+        ).fetchone()
+        if not latest:
+            return result
+        reply = json.loads(latest["body"])
+        kind = reply["kind"]
+        if kind == "started" or (
+            kind == "question"
+            and self.db.execute(
+                """SELECT 1 FROM events WHERE owner=? AND peer=? AND thread=?
+               AND state IN ('queued','delivered') AND json_extract(body,'$.kind')='message'
+               AND json_extract(body,'$.caseId') IS ? AND json_extract(body,'$.replyTo')=?""",
+                (owner, request.to, request.threadId, request.caseId, reply["eventId"]),
+            ).fetchone()
+        ):
+            result["state"] = "running"
+        else:
+            result["state"] = {
+                "question": "input_required",
+                "message": "replied",
+                "result": "completed",
+                "blocked": "blocked" if work else "failed",
+            }.get(kind, kind)
+            result["reply"] = {k: v for k, v in reply.items() if v is not None}
+        return result
 
     def recent(self, owner, conversation, limit=50):
         """The console requests the latest window including sent messages and receipts."""
@@ -635,6 +790,7 @@ class Store:
                     Path(row["path"]).unlink(missing_ok=True)
                 with self.db:
                     self.db.execute("DELETE FROM attachments WHERE id=?", (ident,))
+        self.changed.set()
         return {"removed": len(rows), "threadId": thread_id}
 
     def history(self, owner, conversation, limit, before=None, threadId=None):
@@ -767,19 +923,23 @@ class Store:
 
     def replies(self, owner, request, sent, cursor):
         """Only direct replies to IDs created by this turn, from the expected contact."""
+        if type(cursor) is not int or not 0 <= cursor < 2**63:
+            raise ValueError("invalid cursor")
         rows = self.db.execute(
-            """SELECT seq,body,state FROM events JOIN json_each(?) AS target
+            """SELECT d.revision,body,state FROM events
+               JOIN device_changes d ON d.event_seq=events.seq
+               JOIN json_each(?) AS target
                ON target.value=peer AND
                   ((state='received' AND target.key=json_extract(body,'$.replyTo'))
                      OR (state IN ('rejected','expired','unknown','revoked') AND target.key=events.id))
-               WHERE owner=? AND thread=? AND seq>?
+               WHERE d.owner=? AND thread=? AND d.revision>?
                AND json_extract(body,'$.caseId')=? AND json_extract(body,'$.room') IS NULL
-               ORDER BY seq LIMIT 25""",
+               ORDER BY d.revision LIMIT 26""",
             (json.dumps(sent), owner, request["threadId"], cursor, request["caseId"]),
-        )
+        ).fetchall()
         events = []
-        for row in rows:
-            cursor = row["seq"]
+        for row in rows[:25]:
+            cursor = row["revision"]
             parsed = Event.model_validate_json(row["body"])
             event = parsed.model_dump(exclude_none=True)
             events.append(
@@ -789,7 +949,7 @@ class Store:
                     "work": work_projection(parsed, row["state"]),
                 }
             )
-        return {"events": events, "nextCursor": cursor}
+        return {"events": events, "nextCursor": cursor, "more": len(rows) > 25}
 
     def sent_count(self, owner, parent):
         return self.db.execute(
@@ -920,14 +1080,13 @@ class Store:
                 self._report(req, "result" if status == "completed" else "blocked", text)
             self.db.execute(
                 """UPDATE tasks SET status=?,version=version+1,checkpoint=?,
-                    automatic=?,claim=NULL,question=?,questions=questions+?,
+                    automatic=?,claim=NULL,question=?,
                     answer=CASE WHEN ? THEN NULL ELSE answer END WHERE id=?""",
                 (
                     status,
                     row["checkpoint"] if status == "blocked" else text,
                     (row["automatic"] or HANDOFF) if background else 0,
                     question,
-                    int(bool(question)),
                     bool(question),
                     taskId,
                 ),
@@ -993,15 +1152,17 @@ class Store:
         if type(cursor) is not int or not 0 <= cursor < 2**63:
             raise ValueError("invalid cursor")
         rows = self.db.execute(
-            """SELECT seq,body FROM events WHERE owner=? AND peer=? AND thread=? AND seq>?
+            """SELECT d.revision,body FROM events JOIN device_changes d ON d.event_seq=events.seq
+               WHERE d.owner=? AND peer=? AND thread=? AND d.revision>?
                AND state='received' AND json_extract(body,'$.caseId')=?
                AND json_extract(body,'$.room') IS NULL
                AND json_extract(body,'$.kind') IN ('evidence','proposal')
-               ORDER BY seq LIMIT 10""",
+               ORDER BY d.revision LIMIT 11""",
             (req["to"], req["sender"], req["threadId"], cursor, req["caseId"]),
         ).fetchall()
         events = []
-        for row in rows:
+        for row in rows[:10]:
+            cursor = row["revision"]
             parsed = Event.model_validate_json(row["body"])
             events.append(
                 parsed.model_dump(exclude_none=True)
@@ -1009,7 +1170,8 @@ class Store:
             )
         return {
             "events": events,
-            "nextCursor": rows[-1]["seq"] if rows else cursor,
+            "nextCursor": cursor,
+            "more": len(rows) > 10,
         }
 
     def _task_recover(self, owner, taskId, expectedVersion):
@@ -1029,8 +1191,12 @@ class Store:
 
     def _task_next_auto(self, owner):
         row = self.db.execute(
-            """SELECT id,version,automatic FROM tasks WHERE automatic!=0 AND status='ready'
-                                 AND owner=? ORDER BY rowid LIMIT 1""",
+            """SELECT t.id,t.version,t.automatic FROM tasks t
+               JOIN events e ON e.owner=t.owner AND e.id=t.id AND e.body=t.request
+               WHERE t.automatic!=0 AND t.status='ready' AND t.owner=?
+               AND NOT EXISTS (SELECT 1 FROM events c WHERE c.owner=e.owner AND c.peer=e.peer
+                               AND c.thread=e.thread AND c.seq<e.seq AND c.chat='ready')
+               ORDER BY e.seq LIMIT 1""",
             (owner,),
         ).fetchone()
         if not row:

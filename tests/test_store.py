@@ -270,9 +270,10 @@ def test_only_requester_can_wake_waiting_task(local):
         "kind": "message",
         "threadId": req["threadId"],
         "caseId": req["caseId"],
-        "replyTo": t,
+        "replyTo": local.task("lab/two", t)["question"],
     }
     for mismatch in [
+        {"replyTo": t},
         {"sender": "lab/three"},
         {"threadId": "wrong"},
         {"caseId": "wrong"},

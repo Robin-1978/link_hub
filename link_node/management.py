@@ -303,20 +303,14 @@ class Management:
         elif operation == "send":
             return self.send(data.name, data)
         elif operation == "task":
-            params = {"taskId": data.taskId, "expectedVersion": data.version}
+            owner = f"{node.cfg.nodeId}/{data.name}"
             if data.action == "cancel":
-                node.operate(data.name, "cancel_task", params)
+                node.store.cancel(owner, data.taskId, data.version)
+                if job := node.running.get(data.taskId):
+                    job.cancel()
             else:
                 if not data.text or not data.text.strip():
                     raise ValueError("请填写任务结果")
-                claimed = node.operate(data.name, "claim_task", params)
-                node.operate(
-                    data.name,
-                    "submit_result",
-                    {
-                        "taskId": data.taskId,
-                        "claim": claimed["claim"],
-                        "text": data.text,
-                    },
-                )
+                claimed = node.store.claim(owner, data.taskId, data.version)
+                node.store.finish(owner, data.taskId, claimed["claim"], data.text)
         return {"ok": True}

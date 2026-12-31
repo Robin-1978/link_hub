@@ -581,33 +581,30 @@ print(json.dumps({"text":"checked 2 of 2"}))
             await until(lambda: (home / "node.sock").exists())
             sent = node.call(
                 requester["token"],
-                "request_task",
-                {"to": "lab/reviewer", "capability": "check", "text": "verify two items"},
+                "send",
+                {"to": "lab/reviewer", "work": {"capability": "check"}, "text": "verify two items"},
             )
             task_id = sent["eventId"]
             for text, case in [("unrelated", "elsewhere"), ("source v2", sent["caseId"])]:
-                node.call(
-                    requester["token"],
-                    "send_message",
-                    {
-                        "to": "lab/reviewer",
-                        "kind": "evidence",
-                        "text": text,
-                        "threadId": sent["threadId"],
-                        "caseId": case,
-                    },
+                node.store.send(
+                    "lab/requester",
+                    "lab/reviewer",
+                    text,
+                    "evidence",
+                    threadId=sent["threadId"],
+                    caseId=case,
                 )
             async with client(home.parent, "lab", agent="reviewer") as ide:
-                claim = await call(ide, "claim_task", taskId=task_id, expectedVersion=1)
-                case = await call(ide, "get_case", caseId=sent["caseId"])
+                claim = node.store.claim("lab/reviewer", task_id, 1)
+                case = await call(ide, "read_inbox", caseId=sent["caseId"])
                 (evidence,) = [e["text"] for e in case["events"] if e["kind"] == "evidence"]
                 assert evidence == "source v2"
-                await call(
-                    ide,
-                    "handoff_task",
-                    taskId=task_id,
-                    claim=claim["claim"],
-                    checkpoint=f"checked 1 of 2, {evidence}",
+                node.store.finish(
+                    "lab/reviewer",
+                    task_id,
+                    claim["claim"],
+                    f"checked 1 of 2, {evidence}",
+                    status="ready",
                     background=True,
                 )
             work = home / "work" / "reviewer" / task_id
@@ -621,8 +618,9 @@ print(json.dumps({"text":"checked 2 of 2"}))
             assert inbox()[-1]["text"] == "checked 2 of 2"
             assert "checked 1 of 2" not in json.dumps(inbox())
             async with client(home.parent, "lab", agent="reviewer") as ide:
-                case = await call(ide, "get_case", caseId=sent["caseId"])
-                assert case["events"][0]["task"]["status"] == "completed"
+                case = await call(ide, "read_inbox", caseId=sent["caseId"])
+                request = next(e for e in case["events"] if e["eventId"] == task_id)
+                assert request["task"]["status"] == "completed"
         finally:
             server.cancel()
             await asyncio.gather(server, return_exceptions=True)

@@ -206,6 +206,7 @@ def update(node, name, address, allowed, *, certificate=None, auto_reply=None):
     save(path, (change.model_dump_json(indent=2) + "\n").encode())
     cfg.agents[name].contacts = change.agents[name].contacts
     cfg.agents[name].chatFrom = change.agents[name].chatFrom
+    node.store.changed.set()
     if peer == cfg.nodeId:
         cfg.agents[other].contacts = change.agents[other].contacts
         cfg.agents[other].chatFrom = change.agents[other].chatFrom

@@ -32,7 +32,7 @@ def local(tmp_path):
 
 
 def send(node, source="codex", target="bot", **kw):
-    result = node.operate(source, "request_task", dict(to=f"dev/{target}", text="run tests", **kw))
+    result = node.operate(source, "send", dict(to=f"dev/{target}", text="run tests", work=kw))
     return result["eventId"]
 
 
@@ -79,7 +79,7 @@ def test_approval_scope_and_revocation(local):
 def test_same_project_and_chat_do_not_create_approvals(local):
     ident = send(local, "codex", "opencode")
     assert local.store.claim("dev/opencode", ident, 1)["request"]["text"] == "run tests"
-    local.operate("codex", "send_message", dict(to="dev/bot", text="hello"))
+    local.operate("codex", "send", dict(to="dev/bot", text="hello"))
     assert local.store.next_chat("dev/bot")[1].text == "hello"
     assert not local.store.collaborations.list()
     with pytest.raises(ValueError):
@@ -145,3 +145,31 @@ async def test_remote_named_like_local_project_needs_admin(site):  # noqa: F811
             assert reply["result"]["ok"]
             assert node.store.collaborations.list()[0]["approved"]
             assert node.store.task("east/bot", event.eventId)["status"] != "approval"
+
+
+def test_native_context_stays_inside_the_current_approval(local):
+    from link_node.sessions import NativeSession
+
+    store = local.store
+    chat = {"to": "dev/bot", "sender": "dev/codex", "threadId": "topic", "kind": "message"}
+    before = NativeSession(local, chat)
+    before.remember("discussion")
+    before.save()
+    sent = local.operate(
+        "codex", "send", {"to": chat["to"], "threadId": "topic", "text": "check", "work": {}}
+    )
+    (grant,) = store.collaborations.list()
+    decide(local, grant, "approve")
+    job = store.next_auto("dev/bot")
+    assert job["taskId"] == sent["eventId"]
+    session = NativeSession(local, job["request"])
+    assert session.id is None
+    session.remember("approved")
+    session.save()
+    assert NativeSession(local, chat).id == "approved"
+    decide(local, grant, "revoke")
+    session.save()
+    assert NativeSession(local, chat).id != "approved"
+    assert not store.db.execute(
+        "SELECT 1 FROM native_sessions WHERE native_id='approved'"
+    ).fetchone()

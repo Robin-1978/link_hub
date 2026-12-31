@@ -9,7 +9,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from .events import Event
+from .events import Event, work_options
 
 
 class Turn:
@@ -74,63 +74,25 @@ class Turn:
             }
         if method == "read_inbox":
             return store.replies(owner, r, self.sent, params.get("cursor", 0))
+        if method == "wait_reply":
+            event_id = params.get("eventId")
+            if event_id not in self.sent:
+                raise ValueError("unknown send in this turn")
+            return store.reply_status(owner, event_id)
         if method == "read_evidence":
             if params.keys() - {"cursor"}:
                 raise ValueError("task scope is fixed")
             return store.evidence(r, params.get("cursor", 0))
 
+        if method != "send" or "kind" in params:
+            raise ValueError("tool unavailable during this turn")
         to = params.get("to")
         if to not in self.contacts:
             raise ValueError("recipient not allowed or turn limit reached")
         reply = params.get("replyTo")
-        capability = None
-        ttl = 3600
-        response_policy = "required"
-        if method == "send":
-            work = params.get("work")
-            if work is not None and (not isinstance(work, dict) or set(work) - {"capability", "ttl"}):
-                raise ValueError("invalid work description")
-            capability = work.get("capability", "project") if work is not None else None
-            if capability is not None:
-                response_policy = params.get("responsePolicy", "required")
-                if response_policy != "required":
-                    raise ValueError("work responses are always required")
-                ttl = work.get("ttl", 3600)
-                if type(ttl) is not int or not 1 <= ttl <= 604800:
-                    raise ValueError("invalid work lifetime")
-                if capability not in self.contacts[to] or to in self.delegated:
-                    raise ValueError("delegation not allowed or already requested")
-                if to in self.previous:
-                    prior = self.previous[to]
-                    if prior.capability != capability or prior.text != params["text"]:
-                        raise ValueError("existing subtask for this peer, check read_inbox")
-                    self.delegated.add(to)
-                    return {
-                        "eventId": prior.eventId,
-                        "threadId": prior.threadId,
-                        "caseId": prior.caseId,
-                        "recipients": [to],
-                    }
-                kind = "request_task"
-                reply = r["eventId"]
-            else:
-                kind = "message"
-                response_policy = params.get("responsePolicy", "required")
-                if response_policy not in {"required", "optional", "none"}:
-                    raise ValueError("invalid response policy")
-                if reply is None and to == r["sender"]:
-                    reply = r["eventId"]
-                targets = {r["eventId"]: r["sender"], **self.sent}
-                if reply and reply not in targets:
-                    for child in store.children(owner, r["eventId"]):
-                        if child["reply"] and child["id"] in self.sent:
-                            question = Event.model_validate_json(child["reply"])
-                            if question.kind == "question":
-                                targets[question.eventId] = child["peer"]
-                if reply is not None and targets.get(reply) != to:
-                    raise ValueError("unknown reply target")
-        elif method == "request_task":
-            capability = params.get("capability", "project")
+        response_policy = params.get("responsePolicy", "required")
+        capability, ttl = work_options(params.get("work"), response_policy)
+        if capability:
             if capability not in self.contacts[to] or to in self.delegated:
                 raise ValueError("delegation not allowed or already requested")
             if to in self.previous:
@@ -146,10 +108,8 @@ class Turn:
                 }
             kind = "request_task"
             reply = r["eventId"]
-        elif method == "send_message":
-            kind = params.get("kind", "message")
-            if kind not in {"message", "question", "evidence", "proposal"}:
-                raise ValueError("invalid message kind")
+        else:
+            kind = "message"
             if reply is None and to == r["sender"]:
                 reply = r["eventId"]
             targets = {r["eventId"]: r["sender"], **self.sent}
@@ -161,8 +121,6 @@ class Turn:
                             targets[question.eventId] = child["peer"]
             if reply is not None and targets.get(reply) != to:
                 raise ValueError("unknown reply target")
-        else:
-            raise ValueError("tool unavailable during this turn")
 
         # Never let the model choose identity, room, conversation or deadline.
         if self.remaining <= 0:
@@ -243,5 +201,6 @@ def mcp_servers(node, job, runner, timeout, on_request=None):
             ]
         finally:
             del node.turns[token]
+            node.store.changed.set()
     finally:
         Path(f.name).unlink(missing_ok=True)

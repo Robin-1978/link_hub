@@ -36,6 +36,7 @@ async def delegate(server, prompt):
             "list_peers",
             "send",
             "read_inbox",
+            "wait_reply",
             "read_evidence",
             "download_file",
         }
@@ -57,15 +58,8 @@ async def delegate(server, prompt):
         if result.is_error:
             raise RuntimeError("Subtask request failed")
         sent = result.structured_content
-        reply = sent.get("reply")
-        while not reply:
-            await asyncio.sleep(0.25)
-            inbox = (await client.call_tool("read_inbox", {})).structured_content
-            for event in inbox["events"]:
-                if event["eventId"] == sent["eventId"] and event["delivery"] != "delivered":
-                    raise RuntimeError("Subtask delivery was not confirmed")
-                if event.get("replyTo") == sent["eventId"] and event["kind"] != "started":
-                    reply = event
+        outcome = await client.call_tool("wait_reply", {"eventId": sent["eventId"], "timeout": 10})
+        reply = outcome.structured_content.get("reply")
         if not reply or reply["kind"] != "result" or reply["sender"] != peer["address"]:
             raise RuntimeError("Expected a verified build tag from the lookup peer")
         return reply["text"]

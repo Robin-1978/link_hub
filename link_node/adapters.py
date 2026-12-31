@@ -137,7 +137,9 @@ async def acp(proc, cwd, prompt, servers, session=None, on_permission=None):
     elif capabilities.get("loadSession") is True:
         restore = "session/load"
     options = {"cwd": str(cwd), "mcpServers": servers}
-    if session and session.id and restore:
+    if session and session.id:
+        if not restore:
+            raise ValueError("ACP client cannot resume the bound session")
         # session/load can replay old session/update notifications. rpc ignores
         # them until the prompt. Never retry a failed turn as a new prompt.
         session_id = session.id

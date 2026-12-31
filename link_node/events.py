@@ -13,6 +13,28 @@ def new_id():
     return uuid4().hex
 
 
+def work_options(work, response_policy):
+    """The same send contract applies to foreground and task-scoped MCP."""
+    if response_policy not in {"required", "optional", "none"}:
+        raise ValueError("invalid response policy")
+    if work is None:
+        return None, 3600
+    if not isinstance(work, dict) or set(work) - {"capability", "ttl"}:
+        raise ValueError("work must contain only capability and ttl")
+    if response_policy != "required":
+        raise ValueError("work responses are always required")
+    capability = work.get("capability", "project")
+    ttl = work.get("ttl", 3600)
+    if (
+        not isinstance(capability, str)
+        or not capability
+        or type(ttl) is not int
+        or not 1 <= ttl <= 604800
+    ):
+        raise ValueError("invalid work description")
+    return capability, ttl
+
+
 class Attachment(Model):
     id: ID
     name: str = Field(min_length=1, max_length=255, pattern=r"^[^\x00/\\]+$")
@@ -35,7 +57,9 @@ class Event(Model):
     text: Text
     # Keep the default wire-compatible with existing events. Non-default
     # policies are serialized explicitly and old events validate as required.
-    responsePolicy: ResponsePolicy = Field(default="required", exclude_if=lambda value: value == "required")
+    responsePolicy: ResponsePolicy = Field(
+        default="required", exclude_if=lambda value: value == "required"
+    )
     replyTo: ID | None = None
     origin: Address | None = None
     capability: Skill | None = None
@@ -55,8 +79,10 @@ class Event(Model):
                 raise ValueError("attachments are only valid on user events")
             if len(self.attachments) > 8:
                 raise ValueError("too many attachments")
-        if self.kind not in {"message", "question", "evidence", "proposal", "request_task"} \
-                and self.responsePolicy != "required":
+        if (
+            self.kind not in {"message", "question", "evidence", "proposal", "request_task"}
+            and self.responsePolicy != "required"
+        ):
             raise ValueError("response policy is only valid on user events")
         if self.kind == "request_task" and self.responsePolicy != "required":
             raise ValueError("tasks require a result")
@@ -67,6 +93,9 @@ class Event(Model):
                 raise ValueError("task lifetime must be between 1 second and 7 days")
         elif self.capability is not None or self.expiresAt is not None:
             raise ValueError("unexpected task fields")
-        if self.kind in {"started", "result", "blocked", "canceled"} and not self.replyTo:
-            raise ValueError("missing original task")
+        if (
+            self.kind in {"started", "skipped", "result", "blocked", "canceled"}
+            and not self.replyTo
+        ):
+            raise ValueError("missing original request")
         return self

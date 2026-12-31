@@ -27,7 +27,10 @@ def _policy(cfg, home, owner, peer):
         str(home.resolve()),
         agent.token,
         identity,
+        agent.project,
+        cfg.agents[other].project if remote == node else cfg.peerProjects.get(peer),
         sorted(agent.contacts[peer]),
+        peer in agent.chatFrom,
         agent.origins,
         runner.model_dump(),
         {key: os.getenv(key) for key in runner.passEnv},
@@ -42,31 +45,45 @@ def prune_sessions(db, cfg, home):
         for owner, peer, policy in rows:
             if _policy(cfg, home, owner, peer) != policy:
                 db.execute("DELETE FROM native_sessions WHERE owner=? AND peer=?", (owner, peer))
-            elif peer not in cfg.agents[owner.split("/")[1]].chatFrom:
-                db.execute(
-                    """DELETE FROM native_sessions WHERE owner=? AND peer=?
-                              AND json_extract(scope,'$[1]') IS NULL""",
-                    (owner, peer),
-                )
 
 
 class NativeSession:
     def __init__(self, node, request):
         self.node = node
         self.owner, self.peer = request["to"], request["sender"]
-        # Distinguish direct work from delegation, even with an identical thread ID.
+        agent = node.cfg.agents[self.owner.split("/")[1]]
+        capability = request.get("capability")
+        # Direct turns can share native history only when the peer can chat
+        # and the task does not mount a more privileged delegation server.
+        access = agent.runner.linkMcp if agent.runner else None
+        direct = (
+            self.peer in agent.chatFrom
+            and agent.chat_enabled
+            and not request.get("origin")
+            and not request.get("replyTo")
+            and not (capability and access and access.allowed(request))
+        )
         scope = [
             request["threadId"],
-            request.get("capability"),
+            None if direct else capability,
             request.get("origin"),
             bool(request.get("replyTo")),
         ]
-        # Old chat and integration bindings survive upgrades. Re-approval always
-        # gets a fresh execution context, even on the same Link thread.
-        if request.get("kind") == "request_task":
-            grant = node.store.task(self.owner, request["eventId"])["collaboration"]
-            if grant:
-                scope.append(grant)
+        # Resolve the same local grant on either side of a discussion/work
+        # transition. Crossing the approval boundary starts a fresh context.
+        self.grant = None
+        if direct:
+            groups = node.store.collaborations
+            pair = groups.group(self.peer), groups.group(self.owner)
+            row = node.store.db.execute(
+                "SELECT id FROM collaborations WHERE source=? AND target=? AND approved=1", pair
+            ).fetchone()
+            if row:
+                self.grant = row["id"]
+        elif request.get("kind") == "request_task":
+            self.grant = node.store.task(self.owner, request["eventId"])["collaboration"]
+        if self.grant:
+            scope.append(self.grant)
         self.scope = json.dumps(scope)
         self.policy = _policy(node.cfg, node.home, self.owner, self.peer)
         row = node.store.db.execute(
@@ -87,6 +104,14 @@ class NativeSession:
     def save(self):
         if not self.policy or self.policy != _policy(
             self.node.cfg, self.node.home, self.owner, self.peer
+        ):
+            return
+        if (
+            self.grant
+            and not self.grant.startswith("same:")
+            and not self.node.store.db.execute(
+                "SELECT 1 FROM collaborations WHERE id=? AND approved=1", (self.grant,)
+            ).fetchone()
         ):
             return
         with self.node.store.db as db:

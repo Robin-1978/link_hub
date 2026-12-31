@@ -32,6 +32,7 @@
         "proposal",
         "request_task",
         "started",
+        "skipped",
         "result",
         "blocked",
         "canceled"
