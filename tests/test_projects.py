@@ -892,6 +892,47 @@ async def test_opencode_read_keeps_native_content_order():
     assert [item["role"] for item in page["live"]] == ["tool", "progress", "assistant"]
 
 
+async def test_opencode_read_keeps_terminal_assistant_text_as_final_result():
+    client = OpenCode(dict(native="ses_123"))
+
+    async def get(path):
+        if path.endswith("/message?limit=24&order=desc"):
+            return [
+                {
+                    "type": "assistant",
+                    "id": "assistant-2",
+                    "finish": "stop",
+                    "content": [{"type": "text", "text": "最终结果"}],
+                },
+                {
+                    "type": "assistant",
+                    "id": "assistant-1",
+                    "finish": "tool-calls",
+                    "content": [
+                        {"type": "tool", "name": "git", "state": {"status": "completed"}},
+                        {"type": "text", "text": "中间说明"},
+                    ],
+                },
+                {"type": "user", "id": "msg-request-1", "text": "继续"},
+            ]
+        return []
+
+    client.get = get
+    state, entries = await client.read("idle")
+    assert state == "idle"
+    assistant_entries = [entry for entry in entries if entry[0] == "assistant"]
+    assert [(text, meta.get("phase")) for _, text, meta in assistant_entries] == [
+        ("中间说明", "commentary"),
+        ("最终结果", "final"),
+    ]
+    page = projects.progress(state, entries)
+    assert [(item["role"], item["text"]) for item in page["messages"]] == [
+        ("user", "继续"),
+        ("assistant", "最终结果"),
+    ]
+    assert page["live"] == []
+
+
 async def test_codex_active_send_steers_and_only_returns_visible_text():
     client = Codex(dict(native="native", since=2000))
     client.live_turn = "turn-1"

@@ -323,13 +323,19 @@ class OpenCode:
                         values["clientRequestId"] = request
                 entries.append(("user", item["text"], values))
             elif item["type"] == "assistant":
+                # OpenCode v2 marks a completed answer with a terminal finish
+                # reason; tool-call steps are intermediate commentary.
+                finish = item.get("finish")
+                phase = None
+                if isinstance(finish, str) and finish:
+                    phase = "commentary" if finish == "tool-calls" else "final"
                 for part_index, part in enumerate(item.get("content", [])):
                     if part["type"] == "text":
                         entries.append(
                             (
                                 "assistant",
                                 _short(part.get("text", "")),
-                                metadata(part_index, phase=part.get("phase")),
+                                metadata(part_index, phase=part.get("phase") or phase),
                             )
                         )
                     elif part["type"] == "reasoning":
