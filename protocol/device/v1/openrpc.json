@@ -529,7 +529,9 @@
       "InvalidRequest": {"code": -32600, "message": "invalid request"},
       "MethodNotFound": {"code": -32601, "message": "method not found"},
       "InvalidParams": {"code": -32602, "message": "invalid parameters or policy"},
-      "ReadOnly": {"code": -32003, "message": "read-only device"}
+      "ReadOnly": {"code": -32003, "message": "read-only device"},
+      "AttachmentUnavailable": {"code": -32004, "message": "attachment unavailable"},
+      "AttachmentCapacity": {"code": -32005, "message": "attachment storage full"}
     }
   }
 }

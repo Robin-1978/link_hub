@@ -4,6 +4,9 @@ import 'package:link_app/identity.dart';
 import 'package:link_app/agents.dart';
 import 'package:link_app/conversation.dart';
 import 'package:link_app/ui.dart';
+import 'package:link_app/development.dart';
+import 'package:link_app/link_inbox.dart';
+import 'package:link_app/session.dart';
 import 'package:link_app/wire.dart';
 import 'package:link_app/work_controller.dart';
 import 'package:link_app/timeline.dart';
@@ -43,6 +46,75 @@ class TaskNode extends FakeNode {
 }
 
 void main() {
+  testWidgets('Non-resumable ACP asks before starting a new context', (
+    t,
+  ) async {
+    final project = <String, dynamic>{
+      'id': 's',
+      'title': 'one',
+      'provider': 'pi',
+      'agent': 'pi',
+      'historyOnly': true,
+    };
+    final fake = FakeNode()
+      ..admin = {
+        'identities': <Json>[],
+        'development': [project],
+      };
+    final node = createSession(fake, admin: true);
+    await node.start();
+    await t.pumpWidget(
+      MaterialApp(theme: linkTheme(), home: DevelopmentPage(node, project)),
+    );
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), 'continue');
+    await t.pump();
+    await t.tap(find.byTooltip('插入当前'));
+    await t.pumpAndSettle();
+    expect(find.text('用新上下文发送？'), findsOneWidget);
+    await t.tap(find.text('返回').last);
+    await t.pumpAndSettle();
+    expect(fake.writes, isEmpty);
+    expect(find.text('continue'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+  testWidgets('Files filter finds older attachments across topics', (t) async {
+    final node = createSession(
+      FakeNode()..admin = {'identities': <Json>[]},
+      admin: true,
+    );
+    await node.start();
+    node.history[peer] = History([
+      for (int i = 0; i < 17; i++)
+        {
+          ...question,
+          'text': 'record-$i',
+          'eventId': 'e$i',
+          'createdAt': i,
+          'work': <String, dynamic>{
+            'type': 'message',
+            'state': 'received',
+            'threadId': 't$i',
+          },
+          if (i == 0)
+            'attachments': [
+              {'name': 'earliest.png'},
+            ],
+        },
+    ], null);
+    await t.pumpWidget(
+      MaterialApp(theme: linkTheme(), home: LinkInboxPage([node])),
+    );
+    await t.pumpAndSettle();
+    await t.tap(find.text('附件'));
+    await t.pumpAndSettle();
+    expect(find.text('earliest.png'), findsOneWidget);
+    expect(find.text('record-16'), findsNothing);
+    await t.tap(find.text('全部记录'));
+    await t.pumpAndSettle();
+    expect(find.text('record-16'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
   for (final action in ['取消任务', '提交结果']) {
     testWidgets('Receiver sends correct version for $action', (t) async {
       final fake = TaskNode()

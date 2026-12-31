@@ -43,23 +43,26 @@ class Inbox {
           if (type == 'task' && !failed && workTerminal(e)) {
             continue;
           }
+          if (type == 'input_required' && resolved.contains(e['replyTo'])) {
+            continue;
+          }
           final item = (s, entry.key, e);
           final String id = entry.key.startsWith('#') || !s.supportsThreads
               ? entry.key
               : work['threadId'];
-          final recentKey = '${s.address}|${entry.key}|$id';
+          final recentKey = '${s.nodeKey}|${s.address}|${entry.key}|$id';
           final previous = recentByThread[recentKey];
           if (previous == null ||
               (e['createdAt'] as int) > (previous.$3['createdAt'] as int)) {
             recentByThread[recentKey] = item;
           }
-          if (s.seen(entry.key, e)) continue;
-          newCount++;
-          if (failed ||
-              workWaiting(e) ||
-              const {'error', 'input_required'}.contains(type)) {
+          final seen = s.seen(entry.key, e);
+          if (!seen) newCount++;
+          final needsAnswer = type == 'input_required' || workWaiting(e);
+          if (s.cache?.dismissed(s.address, entry.key, e) == true) continue;
+          if (needsAnswer || (!seen && (failed || type == 'error'))) {
             important[id] = item;
-          } else {
+          } else if (!seen) {
             latest[id] = item;
           }
         }

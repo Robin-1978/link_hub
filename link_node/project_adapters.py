@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import json
+import re
 import time
 import uuid
 from pathlib import Path
@@ -34,6 +35,7 @@ __all__ = [
     "queued_details",
     "queued_summaries",
 ]
+
 
 class _AcpSession:
     def __init__(self, native=None):
@@ -89,6 +91,10 @@ class ACPProject:
     def _command(self):
         return adapter_command(self.grant["provider"], self.grant["executable"])
 
+    @staticmethod
+    def local_only(native):
+        return bool(native and re.fullmatch(r"link-[a-f0-9]{32}", native))
+
     async def _prompt(self, text, native, check):
         check()
         proc = await asyncio.create_subprocess_exec(
@@ -99,14 +105,14 @@ class ACPProject:
             stderr=asyncio.subprocess.DEVNULL,
             **hidden_process_kwargs(),
         )
-        session = _AcpSession(native)
+        session = _AcpSession(None if self.local_only(native) else native)
         try:
             result = await acp(proc, Path(self.grant["directory"]), text, [], session=session)
             check()
             # ACP agents without resume support still get a stable Link-side
             # session key. Their next turn starts a fresh ACP context, while
             # the Link work history remains continuous and explicit.
-            native_id = session.id or f"link-{uuid.uuid4().hex}"
+            native_id = session.id or native or f"link-{uuid.uuid4().hex}"
             return _short(result.get("text", ""), 8192), native_id
         finally:
             with contextlib.suppress(ProcessLookupError):

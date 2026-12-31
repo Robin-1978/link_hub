@@ -47,12 +47,83 @@ class LinkInboxCard extends StatelessWidget {
   }
 }
 
-class LinkInboxPage extends StatelessWidget {
+class LinkInboxPage extends StatefulWidget {
   const LinkInboxPage(this.sessions, {super.key});
   final List<NodeSession> sessions;
 
+  @override
+  State<LinkInboxPage> createState() => _LinkInboxPageState();
+}
+
+class _LinkInboxPageState extends State<LinkInboxPage> {
+  List<NodeSession> get sessions => widget.sessions;
+  int mode = 0;
+  bool loading = false;
+
+  Widget history(BuildContext context) {
+    final rows = <Activity>[];
+    final older = <(NodeSession, String)>[];
+    for (final node in sessions) {
+      for (final entry in node.history.entries) {
+        for (final event in entry.value.events) {
+          if (mode == 2 &&
+              (event['attachments'] as List? ?? const []).isEmpty) {
+            continue;
+          }
+          rows.add((node, entry.key, event));
+        }
+        if (node.online && entry.value.before != null) {
+          older.add((node, entry.key));
+        }
+      }
+    }
+    rows.sort(
+      (a, b) => (b.$3['createdAt'] as int).compareTo(a.$3['createdAt'] as int),
+    );
+    return ListView.builder(
+      padding: const EdgeInsets.all(14),
+      itemCount: rows.length + 1,
+      itemBuilder: (context, i) {
+        if (i < rows.length) {
+          final (node, peer, event) = rows[i];
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: ActivityCard(node, peer, event),
+          );
+        }
+        if (older.isEmpty) {
+          return rows.isNotEmpty
+              ? const SizedBox.shrink()
+              : Center(child: Text(tr(context, '暂无记录', 'No records yet')));
+        }
+        return TextButton(
+          onPressed: loading
+              ? null
+              : () async {
+                  setState(() => loading = true);
+                  try {
+                    for (final (node, peer) in older) {
+                      if (!mounted) return;
+                      await node.older(peer);
+                    }
+                  } catch (e) {
+                    if (context.mounted) notice(context, e);
+                  } finally {
+                    if (mounted) setState(() => loading = false);
+                  }
+                },
+          child: Text(
+            loading
+                ? tr(context, '正在加载…', 'Loading…')
+                : tr(context, '加载更早记录', 'Load earlier records'),
+          ),
+        );
+      },
+    );
+  }
+
   String _key(Activity item) =>
-      '${item.$1.address}|${item.$2}|${item.$3["eventId"]}';
+      '${item.$1.nodeKey}|${item.$1.address}|${item.$2}|${item.$3["eventId"]}';
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -72,60 +143,96 @@ class LinkInboxPage extends StatelessWidget {
       return Scaffold(
         appBar: AppBar(
           title: const LocalizedText('Link 收件箱', english: 'Link Inbox'),
+          bottom: PreferredSize(
+            preferredSize: const Size.fromHeight(48),
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: SegmentedButton<int>(
+                showSelectedIcon: false,
+                segments: [
+                  ButtonSegment(
+                    value: 0,
+                    label: Text(tr(context, '动态', 'Activity')),
+                  ),
+                  ButtonSegment(
+                    value: 1,
+                    label: Text(tr(context, '全部记录', 'History')),
+                  ),
+                  ButtonSegment(
+                    value: 2,
+                    label: Text(tr(context, '附件', 'Files')),
+                  ),
+                ],
+                selected: {mode},
+                onSelectionChanged: (s) => setState(() => mode = s.single),
+              ),
+            ),
+          ),
         ),
         body: SafeArea(
-          child: PageList(
-            children: [
-              if (inbox.newCount > 0)
-                Row(
+          child: mode != 0
+              ? history(context)
+              : PageList(
                   children: [
-                    Expanded(
-                      child: Text(
+                    if (inbox.newCount > 0)
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              tr(
+                                context,
+                                '${inbox.newCount} 条未读',
+                                '${inbox.newCount} unread',
+                              ),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          TextButton.icon(
+                            onPressed: inbox.markAll,
+                            icon: const Icon(Icons.done_all, size: 18),
+                            label: const LocalizedText(
+                              '全部已读',
+                              english: 'Mark all read',
+                            ),
+                          ),
+                        ],
+                      ),
+                    if (attention.isNotEmpty) ...[
+                      Section(tr(context, '需要核对', 'Needs review')),
+                      for (final item in attention)
+                        ActivityCard(
+                          item.$1,
+                          item.$2,
+                          item.$3,
+                          dismissible: true,
+                        ),
+                    ],
+                    if (unread.isNotEmpty) ...[
+                      Section(tr(context, '未读动态', 'Unread activity')),
+                      for (final item in unread)
+                        ActivityCard(item.$1, item.$2, item.$3),
+                    ],
+                    if (recent.isNotEmpty) ...[
+                      Section(tr(context, '最近动态', 'Recent activity')),
+                      for (final item in recent)
+                        ActivityCard(item.$1, item.$2, item.$3),
+                    ],
+                    if (inbox.newCount == 0 &&
+                        recent.isEmpty &&
+                        attention.isEmpty)
+                      Hint(
+                        Icons.inbox_outlined,
+                        tr(context, '收件箱为空', 'Inbox is empty'),
                         tr(
                           context,
-                          '${inbox.newCount} 条未读',
-                          '${inbox.newCount} unread',
+                          '新的 Link 消息会在这里出现。',
+                          'New Link messages will appear here.',
                         ),
-                        style: const TextStyle(fontWeight: FontWeight.w700),
                       ),
-                    ),
-                    TextButton.icon(
-                      onPressed: inbox.markAll,
-                      icon: const Icon(Icons.done_all, size: 18),
-                      label: const LocalizedText(
-                        '全部已读',
-                        english: 'Mark all read',
-                      ),
-                    ),
                   ],
                 ),
-              if (attention.isNotEmpty) ...[
-                Section(tr(context, '需要核对', 'Needs review')),
-                for (final item in attention)
-                  ActivityCard(item.$1, item.$2, item.$3),
-              ],
-              if (unread.isNotEmpty) ...[
-                Section(tr(context, '未读动态', 'Unread activity')),
-                for (final item in unread)
-                  ActivityCard(item.$1, item.$2, item.$3),
-              ],
-              if (recent.isNotEmpty) ...[
-                Section(tr(context, '最近动态', 'Recent activity')),
-                for (final item in recent)
-                  ActivityCard(item.$1, item.$2, item.$3),
-              ],
-              if (inbox.newCount == 0 && recent.isEmpty && attention.isEmpty)
-                Hint(
-                  Icons.inbox_outlined,
-                  tr(context, '收件箱为空', 'Inbox is empty'),
-                  tr(
-                    context,
-                    '新的 Link 消息会在这里出现。',
-                    'New Link messages will appear here.',
-                  ),
-                ),
-            ],
-          ),
         ),
       );
     },
@@ -133,7 +240,14 @@ class LinkInboxPage extends StatelessWidget {
 }
 
 class ActivityCard extends StatelessWidget {
-  const ActivityCard(this.session, this.peer, this.event, {super.key});
+  const ActivityCard(
+    this.session,
+    this.peer,
+    this.event, {
+    this.dismissible = false,
+    super.key,
+  });
+  final bool dismissible;
   final NodeSession session;
   final String peer;
   final Json event;
@@ -169,6 +283,12 @@ class ActivityCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(event['text'], maxLines: 2, overflow: TextOverflow.ellipsis),
+              if (attachments.isNotEmpty)
+                Text(
+                  attachments.map((a) => a['name']).join(' · '),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               if (attachments.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(top: 5),
@@ -206,7 +326,19 @@ class ActivityCard extends StatelessWidget {
             ],
           ),
         ),
-        trailing: const Icon(Icons.chevron_right),
+        trailing: dismissible && session.cache != null
+            ? PopupMenuButton<String>(
+                tooltip: tr(context, '处理提醒', 'Review reminder'),
+                onSelected: (_) =>
+                    session.markRead(peer, [event], dismiss: true),
+                itemBuilder: (_) => [
+                  PopupMenuItem(
+                    value: 'dismiss',
+                    child: Text(tr(context, '忽略此提醒', 'Dismiss reminder')),
+                  ),
+                ],
+              )
+            : const Icon(Icons.chevron_right),
         onTap: () => openConversation(context, session, peer, focus: event),
       ),
     );

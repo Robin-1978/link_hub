@@ -1,11 +1,13 @@
 """Device sessions. Only locally issued admin bindings may act across identities."""
 
-import hashlib
+import asyncio
 import base64
+import hashlib
 import json
 
 from . import _protocol as rpc
 from . import development, projects
+from .attachment_store import AttachmentCapacityError
 from .catalog import Catalog
 from .config import DEFAULT_STUN
 from .model import Model
@@ -71,7 +73,9 @@ class Session:
             if self.binding["writable"]:
                 if routes := self.node.store.collaborations.list():
                     view["admin"]["collaborations"] = routes
-                granted = projects.shares(self.node.store.db, self.binding["id"])
+                granted = projects.shares(
+                    self.node.store.db, self.binding["id"], self.node.requests.pending
+                )
                 view["admin"]["developmentSources"] = development.sources(
                     self.node.store.db, self.binding["id"]
                 )
@@ -130,9 +134,7 @@ class Session:
             # management, membership and Agent state changes.
             prior_meta = (
                 previous[0][0][1:]
-                if previous
-                and isinstance(previous[0], tuple)
-                and isinstance(previous[0][0], tuple)
+                if previous and isinstance(previous[0], tuple) and isinstance(previous[0][0], tuple)
                 else None
             )
             current_meta = (
@@ -187,7 +189,9 @@ class Session:
                 )
             if method == rpc.ATTACHMENT_READ:
                 query = operations[method].model_validate(args)
-                return await self.node.read_attachment(self.address, query.id, query.offset, query.limit)
+                return await self.node.read_attachment(
+                    self.address, query.id, query.offset, query.limit
+                )
             if not self.admin or not self.binding["writable"]:
                 raise PermissionError()
             query = operations[method].model_validate(args)
@@ -288,7 +292,11 @@ class Session:
             return error(req.id, rpc.METHOD_NOT_FOUND)
         except PermissionError:
             return error(req.id, rpc.READ_ONLY)
-        except (ValueError, TypeError, KeyError):
+        except AttachmentCapacityError:
+            return error(req.id, rpc.ATTACHMENT_CAPACITY)
+        except (ValueError, TypeError, KeyError, OSError, asyncio.TimeoutError):
+            if req.method == rpc.ATTACHMENT_READ:
+                return error(req.id, rpc.ATTACHMENT_UNAVAILABLE)
             return error(req.id, rpc.INVALID_PARAMS)
 
     async def run(self, routes):

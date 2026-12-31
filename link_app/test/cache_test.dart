@@ -254,54 +254,59 @@ void main() {
     },
   );
 
-  test('read items disappear, approvals only leave after a decision', () async {
-    final s = session(SyncNode(), cache());
-    await s.start();
-    s.admin = {
-      'pairing': <String, dynamic>{'status': 'confirm'},
-    };
-    final inbox = Inbox([s]);
-    expect(inbox.pending, 2);
-    inbox.markAll();
-    expect(Inbox([s]).pending, 1);
-    s.admin = {
-      'pairing': <String, dynamic>{'status': 'paired'},
-    };
-    expect(Inbox([s]).pending, 0);
-    final known = s.history[peer]!.events.single;
-    s.history[peer] = History([
-      known,
-      {...known, 'eventId': 'q2'},
-      {
-        ...known,
-        'eventId': 'r2',
-        'replyTo': 'q2',
-        'sender': s.address,
-        'kind': 'message',
-        'work': {
-          'id': 'r2',
-          'type': 'message',
-          'state': 'received',
-          'threadId': 'th1',
-          'taskId': null,
+  test(
+    'read leaves open questions pending until dismissal or resolution',
+    () async {
+      final s = session(SyncNode(), cache());
+      await s.start();
+      s.admin = {
+        'pairing': <String, dynamic>{'status': 'confirm'},
+      };
+      final inbox = Inbox([s]);
+      expect(inbox.pending, 2);
+      inbox.markAll();
+      expect(Inbox([s]).pending, 2);
+      s.markRead(peer, s.history[peer]!.events, dismiss: true);
+      expect(Inbox([s]).pending, 1);
+      s.admin = {
+        'pairing': <String, dynamic>{'status': 'paired'},
+      };
+      expect(Inbox([s]).pending, 0);
+      final known = s.history[peer]!.events.single;
+      s.history[peer] = History([
+        known,
+        {...known, 'eventId': 'q2'},
+        {
+          ...known,
+          'eventId': 'r2',
+          'replyTo': 'q2',
+          'sender': s.address,
+          'kind': 'message',
+          'work': {
+            'id': 'r2',
+            'type': 'message',
+            'state': 'received',
+            'threadId': 'th1',
+            'taskId': null,
+          },
         },
-      },
-      {
-        ...known,
-        'eventId': 't1',
-        'kind': 'request_task',
-        'work': {
-          'id': 't1',
-          'type': 'task',
-          'state': 'completed',
-          'threadId': 'th1',
-          'taskId': 'case1',
+        {
+          ...known,
+          'eventId': 't1',
+          'kind': 'request_task',
+          'work': {
+            'id': 't1',
+            'type': 'task',
+            'state': 'completed',
+            'threadId': 'th1',
+            'taskId': 'case1',
+          },
         },
-      },
-    ], null);
-    expect(Inbox([s]).pending, 0);
-    expect(Inbox([s]).unread, isEmpty);
-  });
+      ], null);
+      expect(Inbox([s]).pending, 0);
+      expect(Inbox([s]).unread, isEmpty);
+    },
+  );
 
   test(
     'read activity remains available as a recent conversation entry',
@@ -313,7 +318,7 @@ void main() {
       expect(first.newCount, 1);
       first.markAll();
       final afterRead = Inbox([s]);
-      expect(afterRead.attention, isEmpty);
+      expect(afterRead.attention, hasLength(1));
       expect(afterRead.unread, isEmpty);
       expect(afterRead.newCount, 0);
       expect(afterRead.recent, hasLength(1));

@@ -99,7 +99,7 @@ class Node:
         end = loop.time() + timeout
         while True:
             status = self.call(token, "wait_reply", {"eventId": eventId})
-            if status["state"] not in {"queued", "delivered", "running"}:
+            if status["state"] not in {"queued", "delivered", "waiting_approval", "ready", "running"}:
                 return status | {"timedOut": False}
             remaining = end - loop.time()
             if remaining <= 0:

@@ -398,8 +398,8 @@ class NodeSession extends ChangeNotifier {
 
   bool seen(String peer, Json event) =>
       cache?.seen(address, peer, event) ?? false;
-  void markRead(String peer, Iterable<Json> events) {
-    final saved = cache?.mark(address, peer, events);
+  void markRead(String peer, Iterable<Json> events, {bool dismiss = false}) {
+    final saved = cache?.mark(address, peer, events, dismiss: dismiss);
     if (saved == null) return;
     _notify();
     saved.catchError((Object _) {

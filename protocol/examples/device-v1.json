@@ -336,12 +336,19 @@
         "jsonrpc": "2.0",
         "id": "audit1",
         "method": "audit.list",
-        "params": {"after": 0, "limit": 50}
+        "params": {
+          "after": 0,
+          "limit": 50
+        }
       },
       "response": {
         "jsonrpc": "2.0",
         "id": "audit1",
-        "result": {"entries": [], "nextCursor": 0, "more": false}
+        "result": {
+          "entries": [],
+          "nextCursor": 0,
+          "more": false
+        }
       }
     },
     {
@@ -660,6 +667,22 @@
       "error": {
         "code": -32003,
         "message": "read-only device"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": "x4",
+      "error": {
+        "code": -32004,
+        "message": "attachment unavailable"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": "x5",
+      "error": {
+        "code": -32005,
+        "message": "attachment storage full"
       }
     }
   ]

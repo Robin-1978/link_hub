@@ -58,7 +58,9 @@ def test_only_new_contacts_get_chat_and_never_task_access(machine, tmp_path):
     assert peer not in agent.chatFrom and agent.contacts[peer] == ["review"]
 
 
-def test_node_admin_binding_gets_native_sources_without_extra_phone_permission(machine, monkeypatch, tmp_path):
+def test_node_admin_binding_gets_native_sources_without_extra_phone_permission(
+    machine, monkeypatch, tmp_path
+):
     executable = tmp_path / "codex"
     executable.touch()
     machine.cfg.agents["bot"].runner = Runner(kind="acp", adapter="codex")
@@ -165,12 +167,8 @@ def test_native_user_projection_keeps_request_id_for_reconciliation():
 
 
 def test_native_assistant_projection_has_a_stable_playback_id():
-    first = codex_display(
-        {"type": "agentMessage", "id": "item-42", "text": "完成"}
-    )
-    second = codex_display(
-        {"type": "agentMessage", "id": "item-42", "text": "完成"}
-    )
+    first = codex_display({"type": "agentMessage", "id": "item-42", "text": "完成"})
+    second = codex_display({"type": "agentMessage", "id": "item-42", "text": "完成"})
     assert first == second
     assert first[0][0:2] == ("assistant", "完成")
     assert first[0][2]["entryId"].startswith("codex:")
@@ -181,9 +179,7 @@ def test_progress_keeps_the_stable_playback_id():
         "idle",
         [("assistant", "完成", {"entryId": "codex:stable-1"})],
     )
-    assert page["messages"] == [
-        {"role": "assistant", "text": "完成", "entryId": "codex:stable-1"}
-    ]
+    assert page["messages"] == [{"role": "assistant", "text": "完成", "entryId": "codex:stable-1"}]
 
 
 def test_progress_keeps_recent_user_inputs_before_filling_latest_output():
@@ -351,7 +347,7 @@ async def test_opencode_effort_only_updates_the_current_model(tmp_path):
         if path == client.path:
             return {
                 "id": client.ident,
-                    "location": {"directory": str(project)},
+                "location": {"directory": str(project)},
                 "model": {"providerID": "openai", "id": "gpt-test", "variant": "low"},
             }
         if path == "/api/model":
@@ -514,9 +510,10 @@ async def test_scope_receipts_and_revocation(machine, shared, remove_binding):
     share, calls = shared
     phone = device(machine, "phone")
     other = device(machine, "other")
-    assert phone.version()[1]["admin"]["development"] == [
-        dict(id=share, agent="bot", provider="codex", title="My project")
-    ]
+    (summary,) = phone.version()[1]["admin"]["development"]
+    assert summary.pop("updatedAt") > 0
+    assert summary.pop("project") == machine.home.parent.name
+    assert summary == {"id": share, "agent": "bot", "provider": "codex", "title": "My project"}
     assert "development" not in other.version()[1]["admin"]
     req = rpc.Request(
         jsonrpc="2.0",
@@ -954,6 +951,7 @@ async def test_codex_active_send_steers_and_only_returns_visible_text():
         }
 
     client.rpc = rpc_call
+
     async def steer_native(text, key, turn_id):
         calls.append(("codex steer", text, key, turn_id))
 
@@ -1058,9 +1056,7 @@ async def test_codex_read_expands_the_active_turn_for_live_agent_output():
 async def test_codex_queue_change_wakes_the_native_projection():
     client = Codex(dict(native="native"))
     before = client.live_revision
-    client.event(
-        dict(method="thread/queue/changed", params={"threadId": "native"})
-    )
+    client.event(dict(method="thread/queue/changed", params={"threadId": "native"}))
     assert client.live_revision == before + 1
 
 
@@ -1151,9 +1147,7 @@ async def test_development_attachment_is_materialized_for_native_tools(machine, 
         "size": 11,
         "sha256": hashlib.sha256(b"hello world").hexdigest(),
     }
-    machine.store.attachments.stage(
-        "east/owner", metadata, 0, b"hello world", complete=True
-    )
+    machine.store.attachments.stage("east/owner", metadata, 0, b"hello world", complete=True)
     project = tmp_path / "project"
     project.mkdir()
     paths = await materialize_attachments(
@@ -1325,3 +1319,72 @@ async def test_workspace_rejects_replaced_directories(machine, client, tmp_path)
     assert "workspace" not in fresh
     with pytest.raises(PermissionError):
         await phone.dispatch(browse(fresh["id"], "folders"))
+
+
+@pytest.mark.parametrize("restore", [False, True])
+async def test_generic_acp_sessions_outlive_recent_window_and_processes(
+    machine, tmp_path, monkeypatch, restore, request
+):
+    import sys
+
+    # This client has no access to the network, a model or any real login.
+    stub = r"""
+import sys,json
+def emit(**packet):
+ print(json.dumps(packet),flush=True)
+msg=json.loads(input())
+can_resume = sys.argv[1]=="True"
+emit(id=msg["id"],result={"protocolVersion":1,"agentCapabilities":{"loadSession":can_resume}})
+setup=json.loads(input())
+if setup["method"]=="session/load":
+ assert can_resume
+ sid=setup["params"]["sessionId"]
+ emit(id=setup["id"],result=None)
+else:
+ assert setup["method"]=="session/new"
+ import uuid
+ sid=uuid.uuid4().hex
+ emit(id=setup["id"],result={"sessionId":sid})
+msg=json.loads(input())
+assert msg["params"]["sessionId"]==sid
+emit(method="session/update",params={"sessionId":sid,"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"ok"}}})
+emit(id=msg["id"],result={"stopReason":"end_turn"})
+"""
+    monkeypatch.setattr(
+        ACPProject, "_command", lambda self: [sys.executable, "-c", stub, str(restore)]
+    )
+    machine.cfg.agents["bot"].runner = Runner(kind="acp", adapter="pi")
+    monkeypatch.setattr(development, "native_client", lambda *_: sys.executable)
+    root = tmp_path / "work"
+    root.mkdir()
+    development.configure(machine, "phone", True, str(root))
+    phone = device(machine, "phone")
+    source = phone.version()[1]["admin"]["developmentSources"][0]["id"]
+    project = (await phone.dispatch(browse(source)))["items"][0]["id"]
+
+    async def create(n):
+        return await phone.dispatch(
+            browse(source, "create", project=project, clientRequestId=f"req{n}", text=f"hello{n}")
+        )
+
+    shares = [(await create(n))["share"] for n in range(5)]
+    visible = phone.version()[1]["admin"]["development"]
+    assert len(visible) == 4 and shares[0] not in [item["id"] for item in visible]
+    assert visible[0].get("historyOnly", False) != restore
+    (machine.home / "node.json").write_text(machine.cfg.model_dump_json())
+    machine.store.db.close()
+    machine = Node(machine.home)
+    request.addfinalizer(machine.store.db.close)
+    phone = device(machine, "phone")
+    sessions = await phone.dispatch(browse(source, project=project))
+    assert len(sessions["items"]) == 5
+    assert (await create(0))["share"] == shares[0]
+    assert phone.version()[1]["admin"]["development"][0]["id"] == shares[0]
+    sent = await projects.dispatch(
+        machine,
+        "phone",
+        rpc.DevelopmentSend(share=shares[0], text="hello again", clientRequestId="another"),
+    )
+    assert sent["state"] == "accepted"
+    page = await projects.dispatch(machine, "phone", rpc.DevelopmentRead(share=shares[0]))
+    assert [m["text"] for m in page["messages"]] == ["hello0", "ok", "hello again", "ok"]

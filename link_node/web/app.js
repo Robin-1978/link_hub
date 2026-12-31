@@ -20,6 +20,8 @@ const kind = {
   message: "消息",
   request_task: "任务",
   question: "提问",
+  waiting_approval: "等待审批",
+  ready: "等待接手",
   started: "已领取",
   skipped: "已处理，未回复",
   result: "结果",

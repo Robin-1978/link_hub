@@ -5,6 +5,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'identity.dart';
+import 'timeline.dart';
 
 const retentionOptions = [7, 30, 90, 0];
 const retentionKey = 'link.retention';
@@ -100,88 +101,15 @@ class DeviceCache {
         _developmentMessage(item),
   ];
 
-  bool _sameMessage(Json a, Json b) {
-    if (a['entryId'] is String && b['entryId'] is String) {
-      return a['entryId'] == b['entryId'];
-    }
-    if (a['clientRequestId'] is String && b['clientRequestId'] is String) {
-      return a['clientRequestId'] == b['clientRequestId'] &&
-          a['role'] == b['role'] &&
-          a['text'] == b['text'] &&
-          a['kind'] == b['kind'];
-    }
-    return a['role'] == b['role'] &&
-        a['text'] == b['text'] &&
-        a['kind'] == b['kind'];
-  }
-
-  List<Json> _mergeDevelopment(List<Json> old, List<Json> incoming) {
-    old = _deduplicateDevelopment(old);
-    incoming = _deduplicateDevelopment(incoming);
-    if (old.isEmpty) return incoming;
-    if (incoming.isEmpty) return old;
-    // Merge by the provider's stable entry id. A short native snapshot may
-    // omit older assistant rows, so it must never replace the richer local
-    // timeline. Existing rows are updated in place and new rows are appended.
-    final result = [...old];
-    for (final item in incoming) {
-      final index = result.indexWhere((row) {
-        if (_sameMessage(row, item)) return true;
-        if (row['entryId'] is String || item['entryId'] is String) return false;
-        return row['role'] == item['role'] &&
-            row['text'] is String &&
-            item['text'] is String &&
-            (row['text'] as String).startsWith(item['text'] as String);
-      });
-      if (index >= 0) {
-        final current = result[index];
-        if (current['entryId'] is String ||
-            item['entryId'] is String ||
-            current['text'] is! String ||
-            item['text'] is! String ||
-            !(current['text'] as String).startsWith(item['text'] as String)) {
-          result[index] = item;
-        }
-      } else {
-        result.add(item);
-      }
-    }
-    return result;
-  }
-
-  List<Json> _deduplicateDevelopment(List<Json> messages) {
-    final result = <Json>[];
-    for (final message in messages) {
-      final id = message['clientRequestId'];
-      if (message['role'] != 'user') {
-        result.add(message);
-        continue;
-      }
-      final index = result.indexWhere(
-        (item) =>
-            item['role'] == 'user' &&
-            ((id is String && id.isNotEmpty && item['clientRequestId'] == id) ||
-                (item['origin'] != message['origin'] &&
-                    item['text'] == message['text'])),
-      );
-      if (index < 0) {
-        result.add(message);
-      } else {
-        result[index] = message;
-      }
-    }
-    return result;
-  }
-
   Future<void> mergeDevelopment(String share, Json page) => _enqueue(() async {
     if (_removed) return;
     final incoming = _developmentMessages(page['messages']);
     final previous = developments[share];
     final old = _developmentMessages(previous?['messages']);
-    final messages = _mergeDevelopment(old, incoming);
-    while (messages.length > 120) {
-      messages.removeAt(0);
-    }
+    final messages = TimelineMerge.merge(
+      TimelineMerge.deduplicateMessages(old),
+      TimelineMerge.deduplicateMessages(incoming),
+    );
     final row = <String, dynamic>{
       'share': share,
       'state': page['state'],
@@ -205,11 +133,21 @@ class DeviceCache {
 
   bool seen(String actor, String peer, Json e) =>
       _seen.contains(_readKey(actor, peer, e));
-  Future<void>? mark(String actor, String peer, Iterable<Json> events) {
+  bool dismissed(String actor, String peer, Json event) =>
+      _seen.contains('dismissed:${_readKey(actor, peer, event)}');
+
+  Future<void>? mark(
+    String actor,
+    String peer,
+    Iterable<Json> events, {
+    bool dismiss = false,
+  }) {
     if (_removed) return null;
     final previous = _seen.length;
     for (final e in events) {
-      _seen.add(_readKey(actor, peer, e));
+      final key = _readKey(actor, peer, e);
+      _seen.add(key);
+      if (dismiss) _seen.add('dismissed:$key');
     }
     if (previous == _seen.length) return null;
     while (_seen.length > 2048) {

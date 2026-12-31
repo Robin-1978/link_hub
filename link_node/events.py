@@ -94,7 +94,8 @@ class Event(Model):
         elif self.capability is not None or self.expiresAt is not None:
             raise ValueError("unexpected task fields")
         if (
-            self.kind in {"started", "skipped", "result", "blocked", "canceled"}
+            self.kind
+            in {"waiting_approval", "ready", "started", "skipped", "result", "blocked", "canceled"}
             and not self.replyTo
         ):
             raise ValueError("missing original request")

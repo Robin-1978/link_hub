@@ -304,6 +304,7 @@ class Requests:
         share = grant["id"]
         if share not in self.jobs:
             self.jobs[share] = asyncio.create_task(self.watch(grant))
+
         async def wait_for_runtime():
             while True:
                 client = self.clients.get(share)
@@ -327,24 +328,27 @@ class Requests:
         return client
 
     async def run(self):
+        from .projects import recent_sessions
+
         jobs = self.jobs
         try:
             while True:
-                grants = {
-                    row["id"]: row
-                    for row in self.node.store.db.execute(
-                        """SELECT s.* FROM development_grants s JOIN devices d ON d.id=s.device
-                        WHERE d.admin=1 AND d.writable=1"""
-                    )
-                    if row["id"] in jobs
-                }
-                for key in jobs.keys() - grants.keys():
-                    job = jobs.pop(key)
-                    job.cancel()
-                    await asyncio.gather(job, return_exceptions=True)
-                    self.locks.pop(key, None)
-                for key in grants.keys() - jobs.keys():
-                    jobs[key] = asyncio.create_task(self.watch(grants[key]))
+                if jobs:
+                    db = self.node.store.db
+                    active = {
+                        row["id"]
+                        for (device,) in db.execute(
+                            "SELECT id FROM devices WHERE admin=1 AND writable=1"
+                        )
+                        for row in recent_sessions(db, device, self.pending)
+                    }
+                    for key in jobs.keys() - active:
+                        if key in self.locks and self.locks[key].locked():
+                            continue
+                        job = jobs.pop(key)
+                        job.cancel()
+                        await asyncio.gather(job, return_exceptions=True)
+                        self.locks.pop(key, None)
                 self.update_revision()
                 await asyncio.sleep(1)
         finally:

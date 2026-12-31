@@ -34,6 +34,8 @@ abstract final class Wire {
   static const methodNotFound = -32601;
   static const invalidParams = -32602;
   static const readOnly = -32003;
+  static const attachmentUnavailable = -32004;
+  static const attachmentCapacity = -32005;
   static final name = RegExp(r'^[a-z][a-z0-9-]{0,62}$');
   static final address = RegExp(r'^[a-z][a-z0-9-]{0,62}/[a-z][a-z0-9-]{0,62}$');
   static final skill = RegExp(r'^[a-zA-Z][a-zA-Z0-9_.-]{0,79}$');

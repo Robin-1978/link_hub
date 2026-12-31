@@ -241,6 +241,8 @@ class LinkChannel implements Channel {
           call.completeError(
             LinkError(switch (error['code']) {
               Wire.readOnly => '设备只有查看权限',
+              Wire.attachmentUnavailable => '附件暂不可用。请检查发送节点是否在线，文件已清理时请重新发送。',
+              Wire.attachmentCapacity => '节点附件空间不足。请先清理文件或等待队列完成。',
               Wire.invalidParams => '参数或权限不符合节点要求，请检查联系人和任务能力',
               _ => '节点无法处理该请求',
             }),

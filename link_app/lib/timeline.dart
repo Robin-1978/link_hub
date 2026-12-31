@@ -57,6 +57,20 @@ abstract final class TimelineMerge {
     for (final row in incoming) {
       final index = old.indexWhere((item) => same(item, row), start);
       if (index < 0) {
+        // A short read may contain just the beginning of the previous
+        // assistant answer. Never use prefix matching for user commands.
+        if (start < old.length &&
+            row['role'] == 'assistant' &&
+            old[start]['role'] == 'assistant' &&
+            entryId(row) == null &&
+            entryId(old[start]) == null &&
+            requestId(row) == null &&
+            requestId(old[start]) == null &&
+            messageText(row) != null &&
+            (messageText(old[start])?.startsWith(messageText(row)!) ?? false)) {
+          start++;
+          continue;
+        }
         result.add(row);
       } else {
         start = index + 1;

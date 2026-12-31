@@ -303,6 +303,37 @@ class _DevelopmentState extends State<DevelopmentPage>
     if (work.attaching || !work.known || !node.canSend) return;
     final text = draft.text.trim();
     if (text.isEmpty) return;
+    if (widget.share['historyOnly'] == true) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(tr(context, '用新上下文发送？', 'Send in a new context?')),
+          content: Text(
+            tr(
+              context,
+              '这个客户端无法恢复上次的模型上下文。历史记录仍可查看，请在指令中写明必要背景。',
+              'This client cannot resume its model context. History stays visible. Include any relevant details in this instruction.',
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(tr(context, '返回', 'Back')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(tr(context, '发送', 'Send')),
+            ),
+          ],
+        ),
+      );
+      if (!mounted ||
+          ok != true ||
+          !work.available ||
+          text != draft.text.trim()) {
+        return;
+      }
+    }
     final attachments = List<Json>.from(work.pendingAttachments);
     draft.clear();
     try {

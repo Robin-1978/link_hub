@@ -46,6 +46,8 @@ INVALID_REQUEST = {'code': -32600, 'message': 'invalid request'}
 METHOD_NOT_FOUND = {'code': -32601, 'message': 'method not found'}
 INVALID_PARAMS = {'code': -32602, 'message': 'invalid parameters or policy'}
 READ_ONLY = {'code': -32003, 'message': 'read-only device'}
+ATTACHMENT_UNAVAILABLE = {'code': -32004, 'message': 'attachment unavailable'}
+ATTACHMENT_CAPACITY = {'code': -32005, 'message': 'attachment storage full'}
 TASK_STATES = {
     'approval': 'TASK_STATE_SUBMITTED',
     'ready': 'TASK_STATE_SUBMITTED',
@@ -69,7 +71,7 @@ ResponsePolicy = Literal['required', 'optional', 'none']
 Text = Annotated[str, Field(pattern='\\S', min_length=1, max_length=8192)]
 AttachmentId = Annotated[str, Field(pattern='^[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}$')]
 Attachment = dict
-Kind = Literal['message', 'question', 'evidence', 'proposal', 'request_task', 'started', 'skipped', 'result', 'blocked', 'canceled']
+Kind = Literal['message', 'question', 'evidence', 'proposal', 'request_task', 'waiting_approval', 'ready', 'started', 'skipped', 'result', 'blocked', 'canceled']
 TaskStatus = Literal['approval', 'ready', 'running', 'completed', 'canceled', 'blocked', 'waiting', 'waiting_children', 'expired']
 Token = Annotated[str, Field(pattern='^[a-zA-Z0-9_-]{43}$')]
 

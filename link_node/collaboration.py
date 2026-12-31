@@ -184,4 +184,6 @@ class Collaborations:
                                   WHERE id=?""",
                     (auto, job["id"]),
                 )
+                if not req.replyTo:
+                    self.store._report(req, "ready", "已批准，等待接手")
         return []

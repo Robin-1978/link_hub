@@ -659,9 +659,9 @@ class _AdminPageState extends State<AdminPage> {
                             english: 'Clear local attachments',
                           ),
                           subtitle: const LocalizedText(
-                            '只删除这个 Node 保存的附件文件，聊天记录和远端附件记录仍保留。',
+                            '保留待投递文件。手机和工作区中的副本需单独清理。',
                             english:
-                                'Deletes files stored by this Node. Chat history and remote attachment records remain.',
+                                'Pending files are protected. Phone and workspace copies are separate.',
                           ),
                           trailing: TextButton(
                             onPressed: ready
@@ -675,8 +675,8 @@ class _AdminPageState extends State<AdminPage> {
                                       ),
                                       tr(
                                         context,
-                                        '会删除这个 Node 保存的本地附件文件，聊天记录仍保留，但这些附件不能再次下载。远端附件记录不会删除。',
-                                        'This deletes attachment files stored by this Node. Chat history remains, but these files cannot be downloaded again. Remote attachment records are not deleted.',
+                                        '清理后，已删除的文件无法从本节点重新下载。待投递文件、消息和其他位置的副本会保留。工作区副本在下次接收附件时清理七天前的文件。',
+                                        'Removed files can no longer be downloaded from this Node. Pending files and messages stay. Workspace copies older than seven days are cleared on the next upload.',
                                       ),
                                     )) {
                                       return;

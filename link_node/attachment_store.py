@@ -15,6 +15,10 @@ MAX_STORAGE = 512 * 1024 * 1024
 MIN_FREE = 128 * 1024 * 1024
 
 
+class AttachmentCapacityError(ValueError):
+    """Existing deliveries must remain readable when an upload cannot fit."""
+
+
 class AttachmentStore:
     def __init__(self, db, home: Path):
         self.db = db
@@ -58,7 +62,11 @@ class AttachmentStore:
                     raise ValueError("attachment metadata does not match")
                 if row["state"] == "ready":
                     if offset == meta.size and not data:
-                        return {"attachment": meta.model_dump(), "nextOffset": meta.size, "complete": True}
+                        return {
+                            "attachment": meta.model_dump(),
+                            "nextOffset": meta.size,
+                            "complete": True,
+                        }
                     raise ValueError("attachment is already complete")
             else:
                 self._ensure_capacity(meta.size)
@@ -158,7 +166,9 @@ class AttachmentStore:
     def purge_local(self):
         """Delete locally retained blobs while keeping history metadata visible."""
         rows = self.db.execute(
-            "SELECT id,path,size,state FROM attachments WHERE state IN ('ready','staged')"
+            """SELECT id,path,size,state FROM attachments a WHERE state IN ('ready','staged')
+               AND NOT EXISTS (SELECT 1 FROM events e WHERE e.owner=a.owner
+                   AND e.id=a.event_id AND e.state IN ('queued','unknown'))"""
         ).fetchall()
         removed = 0
         bytes_removed = 0
@@ -180,11 +190,15 @@ class AttachmentStore:
         ).fetchone()[0]
         if usage + required > MAX_STORAGE:
             rows = self.db.execute(
-                """SELECT id,path,size FROM attachments
+                """SELECT id,path,size FROM attachments a
                    WHERE state='ready' AND id IS NOT ?
+                   AND NOT EXISTS (SELECT 1 FROM events e WHERE e.owner=a.owner
+                       AND e.id=a.event_id AND e.state IN ('queued','unknown'))
                    ORDER BY accessed ASC,created ASC""",
                 (exclude,),
             ).fetchall()
+            if usage + required - sum(row["size"] for row in rows) > MAX_STORAGE:
+                raise AttachmentCapacityError("attachment storage full, queued files are protected")
             for row in rows:
                 Path(row["path"]).unlink(missing_ok=True)
                 self.db.execute(
@@ -194,14 +208,12 @@ class AttachmentStore:
                 usage -= row["size"]
                 if usage + required <= MAX_STORAGE:
                     break
-        if usage + required > MAX_STORAGE:
-            raise ValueError("attachment storage quota exceeded")
         try:
             free = shutil.disk_usage(self.root).free
         except OSError:
             free = None
         if free is not None and free - required < MIN_FREE:
-            raise ValueError("not enough disk space for attachment")
+            raise AttachmentCapacityError("not enough disk space for attachment")
 
     def bind_outgoing(self, owner, recipient, attachments, event_id):
         for value in attachments or []:

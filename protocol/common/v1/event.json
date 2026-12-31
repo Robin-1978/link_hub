@@ -54,7 +54,7 @@
       "else": {"properties": {"origin": false, "capability": false, "expiresAt": false}}
     },
     {
-      "if": {"properties": {"kind": {"type": "string", "enum": ["started", "skipped", "result", "blocked", "canceled"]}}},
+      "if": {"properties": {"kind": {"type": "string", "enum": ["waiting_approval", "ready", "started", "skipped", "result", "blocked", "canceled"]}}},
       "then": {"properties": {"replyTo": true}, "required": ["replyTo"]}
     },
     {

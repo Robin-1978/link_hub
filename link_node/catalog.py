@@ -13,7 +13,6 @@ from .project_registry import PROVIDERS
 from .projects import UNAVAILABLE
 
 PAGE = 80
-RECENT = 4
 
 
 def handle(*parts):
@@ -195,18 +194,6 @@ class Catalog:
                 raise ValueError("session moved")
             share = existing["id"]
         else:
-            recent = [
-                r[0]
-                for r in db.execute(
-                    "SELECT id FROM development_sessions WHERE source=? ORDER BY touched",
-                    (grant["id"],),
-                )
-            ]
-            if len(recent) >= RECENT:
-                oldest = next((key for key in recent if not self.node.requests.get(key)), None)
-                if not oldest:
-                    raise ValueError("resolve pending prompts first")
-                db.execute("DELETE FROM development_sessions WHERE id=?", (oldest,))
             share = new_id()
             db.execute(
                 """INSERT INTO development_sessions
@@ -230,10 +217,18 @@ class Catalog:
             if found:
                 if found["digest"] != digest:
                     raise ValueError("request id already used")
-                if found["session"] and db.execute(
-                    "SELECT 1 FROM development_sessions WHERE source=? AND id=?",
-                    (key, found["session"]),
-                ).fetchone():
+                if (
+                    found["session"]
+                    and db.execute(
+                        "SELECT 1 FROM development_sessions WHERE source=? AND id=?",
+                        (key, found["session"]),
+                    ).fetchone()
+                ):
+                    with db:
+                        db.execute(
+                            "UPDATE development_sessions SET touched=? WHERE id=?",
+                            (time.time_ns(), found["session"]),
+                        )
                     return dict(state="opened", share=found["session"])
                 return dict(state="unknown")
         folder = self.folders.get(key, {}).get(query.project) if create else None

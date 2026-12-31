@@ -423,3 +423,71 @@ async def test_inbox_cursor_tracks_receipt_and_revocation(pair):
     east.store.changed.set()
     with pytest.raises(ValueError, match="unknown direct"):
         await waiting
+
+
+async def test_approval_progress_question_and_reconnect_use_one_request(pair):
+    east, west = pair
+    west.cfg.agents["agent"].project = "receiver"
+    token = east.cfg.agents["agent"].token
+    ref = east.call(
+        token, "send", {"to": B, "text": "verify", "work": {}, "clientSession": "c" * 64}
+    )
+    event = ref["eventId"]
+    transfer(east, west)
+    transfer(west, east)
+    assert (await east.wait_reply(token, event, 0))["state"] == "waiting_approval"
+    (grant,) = west.store.collaborations.list()
+    west.store.collaborations.decide(grant["id"], "approve")
+    transfer(west, east)
+    restart(east)
+    assert (await east.wait_reply(token, event, 0))["state"] == "ready"
+    job = west.store.claim(B, event, west.store.task(B, event)["version"])
+    transfer(west, east)
+    assert (await east.wait_reply(token, event, 0))["state"] == "running"
+    west.store.finish(B, event, job["claim"], "which branch?", status="waiting")
+    transfer(west, east)
+    outcome = await east.wait_reply(token, event, 0)
+    assert outcome["state"] == "input_required"
+    east.call(
+        token,
+        "send",
+        {
+            "to": B,
+            "replyTo": outcome["reply"]["eventId"],
+            "text": "main",
+            "clientSession": "c" * 64,
+        },
+    )
+    transfer(east, west)
+    job = west.store.claim(B, event, west.store.task(B, event)["version"])
+    west.store.finish(B, event, job["claim"], "verified")
+    transfer(west, east)
+    done = await east.wait_reply(token, event, 0)
+    assert done["state"] == "completed" and done["reply"]["text"] == "verified"
+    assert len([e for e in west.store.recent(B, A) if e["kind"] == "request_task"]) == 1
+
+
+def test_pending_file_survives_capacity_pressure_and_manual_cleanup(pair, monkeypatch):
+    from link_node import attachment_store
+
+    east, west = pair
+    monkeypatch.setattr(attachment_store, "MAX_STORAGE", 10)
+    data = b"1234567"
+    meta = {
+        "id": "first",
+        "name": "first.txt",
+        "size": len(data),
+        "mime": "text/plain",
+        "sha256": hashlib.sha256(data).hexdigest(),
+    }
+    files = east.store.attachments
+    files.stage(A, meta, 0, data, complete=True)
+    east.store.send(A, B, "see file", "message", attachments=[meta])
+    with pytest.raises(attachment_store.AttachmentCapacityError):
+        files.stage(A, meta | {"id": "second"}, 0, data, complete=True)
+    assert files.purge_local()["removed"] == 0
+    assert files.read_local(A, "first")["data"] == data
+    transfer(east, west)
+    assert files.read_for_peer("west", "first", 0, 20)["data"] == data
+    files.stage(A, meta | {"id": "second"}, 0, data, complete=True)
+    assert files.row(A, "first")["state"] == "evicted"

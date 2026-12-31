@@ -207,7 +207,7 @@ class Store:
             task = req and req.kind == "request_task"
             if e.kind not in CHAT_KINDS:
                 if task:
-                    valid = e.kind in {"started", "result", "blocked", "canceled"}
+                    valid = e.kind in {"waiting_approval", "ready", "started", "result", "blocked", "canceled"}
                 elif req and req.kind in CHAT_KINDS and req.responsePolicy != "none":
                     valid = e.kind in {"started", "blocked"} or (
                         e.kind == "skipped" and req.responsePolicy == "optional"
@@ -253,6 +253,11 @@ class Store:
         inserted = self._insert(e.to, e.sender, e, "received")
         for attachment in e.attachments or []:
             self.attachments.register_remote(e.to, e.sender, attachment.model_dump(), e.eventId)
+        if e.kind == "request_task" and grant and not e.replyTo:
+            if ready:
+                self._report(e, "ready", "等待接手")
+            else:
+                self._report(e, "waiting_approval", "等待接收节点的管理员批准")
         if self.can_chat(e):
             self.db.execute("UPDATE events SET chat='ready' WHERE seq=?", (inserted.lastrowid,))
         # A reply wakes only the matching task from the same requester and context.
@@ -650,8 +655,8 @@ class Store:
                AND state='received' AND json_extract(body,'$.room') IS NULL
                AND json_extract(body,'$.caseId') IS ?
                AND json_extract(body,'$.replyTo')=?
-               AND json_extract(body,'$.kind') IN ('started','question','blocked','canceled','skipped',?)
-               ORDER BY json_extract(body,'$.kind')='started', seq DESC LIMIT 1""",
+               AND json_extract(body,'$.kind') IN ('waiting_approval','ready','started','question','blocked','canceled','skipped',?)
+               ORDER BY json_extract(body,'$.kind') IN ('result','canceled') DESC, seq DESC LIMIT 1""",
             (
                 owner,
                 request.to,
@@ -665,7 +670,9 @@ class Store:
             return result
         reply = json.loads(latest["body"])
         kind = reply["kind"]
-        if kind == "started" or (
+        if kind in {"waiting_approval", "ready"}:
+            result["state"] = kind
+        elif kind == "started" or (
             kind == "question"
             and self.db.execute(
                 """SELECT 1 FROM events WHERE owner=? AND peer=? AND thread=?

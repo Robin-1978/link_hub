@@ -1,6 +1,6 @@
 # 用 Link MCP 连续协作
 
-适用于 Link MCP 0.11.1 和 Node 0.26.0。IDE 初始化只加载[短说明](../link_mcp/agent_contract.py)。完整工具参数以 [MCP 服务声明](../link_mcp/__main__.py)为准。
+适用于 Link MCP 0.11.1 和 Node 0.27.0。IDE 初始化只加载[短说明](../link_mcp/agent_contract.py)。完整工具参数以 [MCP 服务声明](../link_mcp/__main__.py)为准。
 
 ## 问一句，再接着做
 
@@ -27,7 +27,8 @@ outcome = wait_reply(eventId=job["eventId"])
 
 | state | 含义 |
 |---|---|
-| `queued`、`delivered`、`running` | 本机排队、已投递、对方已接手。等待窗口用尽时返回当前进度 |
+| `queued`、`delivered` | 本机排队或对端已收件 |
+| `waiting_approval`、`ready`、`running` | 等接收节点管理员批准、已获准等待接手、已接手。窗口用尽时返回进度，工作仍然有效 |
 | `input_required` | `reply` 中有需要回答的问题。核对后引用问题编号回答 |
 | `replied`、`completed` | `reply` 中有普通答复或工作结果。仍需根据内容验收 |
 | `notified`、`skipped` | 仅通知已送达，或允许不答且对方已结束处理 |

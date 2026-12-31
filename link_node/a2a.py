@@ -26,6 +26,8 @@ WORK_TYPES = {
     "proposal": "message",
     "evidence": "artifact",
     "request_task": "task",
+    "waiting_approval": "progress",
+    "ready": "progress",
     "started": "progress",
     "skipped": "progress",
     "result": "result",
@@ -169,7 +171,7 @@ def _metadata(event: Event, **extra):
 def _task_id(event: Event):
     if event.kind == "request_task":
         return event.eventId
-    if event.caseId and event.kind in {"question", "started", "blocked", "result", "canceled"}:
+    if event.caseId and event.kind in {"question", "started", "ready", "waiting_approval", "blocked", "result", "canceled"}:
         return event.replyTo
     return None
 
@@ -234,7 +236,11 @@ def work_projection(event: Event, delivery: str, task_state: str | None = None):
             "unknown": "unknown",
             "revoked": "failed",
         }.get(delivery, "received")
-    if event.kind == "started":
+    if event.kind == "waiting_approval":
+        state = "waiting_approval"
+    elif event.kind == "ready":
+        state = "queued"
+    elif event.kind == "started":
         state = "running"
     elif event.kind in {"result", "skipped"}:
         state = "completed"

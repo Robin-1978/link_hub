@@ -20,6 +20,7 @@ from ._protocol import (
     DevelopmentSend,
 )
 from .project_common import queued_details
+from .project_adapters import ACPProject
 from .project_registry import PROVIDERS  # noqa: F401  # re-exported for local test adapters
 
 log = logging.getLogger(__name__)
@@ -37,14 +38,29 @@ UNAVAILABLE = (
 )
 
 
-def shares(db, device):
-    return [
-        dict(r)
-        for r in db.execute(
-            "SELECT id,agent,provider,title FROM development_grants WHERE device=? ORDER BY touched DESC",
-            (device,),
-        )
-    ]
+def recent_sessions(db, device, pending):
+    """Limit subscriptions and snapshots, never delete history to close a watcher."""
+    rows = db.execute(
+        """SELECT id,agent,provider,title,directory,native,touched,
+                  row_number() OVER (PARTITION BY source ORDER BY touched DESC) AS position
+           FROM development_grants WHERE device=? ORDER BY touched DESC""",
+        (device,),
+    )
+    for row in rows:
+        if row["position"] <= 4 or pending.get(row["id"]):
+            yield row
+
+
+def shares(db, device, pending):
+    result = []
+    for row in recent_sessions(db, device, pending):
+        item = {key: row[key] for key in ("id", "agent", "provider", "title")}
+        item["project"] = Path(row["directory"]).name[:80]
+        item["updatedAt"] = row["touched"] // 1_000_000_000
+        if PROVIDERS[row["provider"]] is ACPProject and ACPProject.local_only(row["native"]):
+            item["historyOnly"] = True
+        result.append(item)
+    return result
 
 
 def _device(db, device):
@@ -259,7 +275,11 @@ async def materialize_attachments(node, device, grant, attachments):
     cutoff = time.time() - 7 * 86400
     for old in root.iterdir():
         try:
-            if old.is_file() and old.stat().st_mtime < cutoff:
+            if (
+                re.match(r"^[a-f0-9]{32}-", old.name)
+                and old.is_file()
+                and old.stat().st_mtime < cutoff
+            ):
                 old.unlink()
         except OSError:
             continue
@@ -391,6 +411,9 @@ async def dispatch(node, device, query):
             )
         check()
         with db:
+            db.execute(
+                "UPDATE development_sessions SET touched=? WHERE id=?", (time.time_ns(), share)
+            )
             db.execute(
                 "UPDATE project_receipts SET state=? WHERE share=? AND request=?",
                 (result, share, key),
