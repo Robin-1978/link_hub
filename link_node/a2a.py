@@ -166,6 +166,14 @@ def _metadata(event: Event, **extra):
     return value
 
 
+def _task_id(event: Event):
+    if event.kind == "request_task":
+        return event.eventId
+    if event.caseId and event.kind in {"question", "started", "blocked", "result", "canceled"}:
+        return event.replyTo
+    return None
+
+
 def event_to_message(event: Event, *, role: Literal["user", "agent"] | None = None) -> A2AMessage:
     """Project a Link event into a standard A2A Message."""
 
@@ -175,7 +183,7 @@ def event_to_message(event: Event, *, role: Literal["user", "agent"] | None = No
         role=role or ("user" if event.kind in {"message", "question", "proposal", "evidence", "request_task"} else "agent"),
         parts=parts,
         contextId=event.threadId,
-        taskId=event.caseId,
+        taskId=_task_id(event),
         metadata=_metadata(event, **{"link.kind": event.kind, "link.replyTo": event.replyTo}),
     )
 
@@ -241,5 +249,5 @@ def work_projection(event: Event, delivery: str, task_state: str | None = None):
         type=WORK_TYPES.get(event.kind, "message"),
         state=state,
         threadId=event.threadId,
-        taskId=event.caseId,
+        taskId=_task_id(event),
     ).model_dump(exclude_none=False)

@@ -356,11 +356,23 @@ class _ConversationState extends State<Conversation> {
     try {
       await node.manage('task', {
         'name': node.actor,
+        'taskId': task['taskId'],
+        'version': task['version'],
         'action': complete ? 'complete' : 'cancel',
         if (complete) 'text': text,
       });
     } catch (e) {
-      if (mounted) notice(context, e);
+      if (mounted) {
+        notice(
+          context,
+          tr(
+            context,
+            '操作未确认，请刷新核对任务状态',
+            'Action not confirmed. Refresh to check the task.',
+          ),
+        );
+        await refreshConversation();
+      }
     }
   }
 
@@ -975,13 +987,14 @@ class _ConversationState extends State<Conversation> {
                                           event['sender'] != identity &&
                                           !sending &&
                                           (workTypeOf(event) != 'message' ||
-                                              workTaskId(event) != null ||
+                                              event['caseId'] != null ||
                                               peer.startsWith('#'))
                                       ? () => answer(event)
                                       : null,
-                                  onCase: workTaskId(event) == null
+                                  onCase: event['caseId'] == null
                                       ? null
-                                      : () => showCase(workTaskId(event)!),
+                                      : () =>
+                                            showCase(event['caseId'] as String),
                                   onAttachment: downloadAttachment,
                                   onOpenAttachment: openAttachment,
                                   onPreviewAttachment: previewAttachment,

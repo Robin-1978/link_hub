@@ -573,7 +573,7 @@
                 "type": "task",
                 "state": "queued",
                 "threadId": "thread-2",
-                "taskId": "case-42"
+                "taskId": "t-2"
               }
             }
           ],
@@ -613,7 +613,7 @@
                 "type": "task",
                 "state": "queued",
                 "threadId": "thread-2",
-                "taskId": "case-42"
+                "taskId": "t-2"
               }
             }
           ],

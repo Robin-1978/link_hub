@@ -38,7 +38,7 @@ def test_task_and_artifact_states_are_projected_without_http_transport():
     work = Work.model_validate(work_projection(current, "queued", "ready"))
     assert work.type == "task"
     assert work.state == "queued"
-    assert work.taskId == "case-1"
+    assert work.taskId == current.eventId != current.caseId
 
     artifact = A2AArtifact(
         artifactId="artifact-1",

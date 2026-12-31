@@ -138,56 +138,12 @@ class WorkController extends ChangeNotifier {
     return [...entries, ...liveEntries];
   }
 
-  List<Json> waitingEntries() {
-    final messageIds = {
-      for (final item in entries)
-        if (TimelineMerge.requestId(item) case final id) id,
-    };
-    final serverIds = {
-      for (final item in queue)
-        if (TimelineMerge.requestId(item) case final id) id,
-    };
-    final messageTexts = <String, int>{};
-    for (final item in entries) {
-      final text = TimelineMerge.messageText(item);
-      if (text != null) messageTexts[text] = (messageTexts[text] ?? 0) + 1;
-    }
-    final serverTexts = <String, int>{};
-    for (final item in queue) {
-      final text = TimelineMerge.messageText(item);
-      if (text != null) serverTexts[text] = (serverTexts[text] ?? 0) + 1;
-    }
-    final result = <Json>[];
-    for (final item in pending) {
-      final id = TimelineMerge.requestId(item);
-      final text = TimelineMerge.messageText(item);
-      if (id != null && (serverIds.contains(id) || messageIds.contains(id))) {
-        continue;
-      }
-      if (text != null &&
-          ((serverTexts[text] ?? 0) > 0 || (messageTexts[text] ?? 0) > 0)) {
-        if ((serverTexts[text] ?? 0) > 0) {
-          serverTexts[text] = serverTexts[text]! - 1;
-        } else {
-          messageTexts[text] = messageTexts[text]! - 1;
-        }
-        continue;
-      }
-      result.add(item);
-    }
-    for (final item in queue) {
-      final id = TimelineMerge.requestId(item);
-      if (id == null || !messageIds.contains(id)) {
-        final text = TimelineMerge.messageText(item);
-        if (text != null && (messageTexts[text] ?? 0) > 0) {
-          messageTexts[text] = messageTexts[text]! - 1;
-          continue;
-        }
-        result.add(item);
-      }
-    }
-    return result;
-  }
+  List<Json> waitingEntries() => [
+    ...queue,
+    ...TimelineMerge.withoutConfirmedQueue(pending, [
+      for (final item in queue) {...item, 'role': 'user'},
+    ]),
+  ];
 
   Future<void> refresh({bool force = false, bool hard = false}) {
     if (_disposed || (!foreground && !force)) return Future<void>.value();
@@ -252,12 +208,24 @@ class WorkController extends ChangeNotifier {
       final rawQueue = (reply['queue'] as List? ?? const [])
           .whereType<Json>()
           .toList();
-      final nextQueue = TimelineMerge.withoutConfirmedQueue(rawQueue, next);
+      final nextQueue = TimelineMerge.withoutConfirmedQueue(
+        rawQueue,
+        fetched,
+        previous: previous,
+      );
       final nextPrompt =
           (reply['prompt'] as Json?)?['id'] == node.pendingPrompt(share)
           ? reply['prompt'] as Json?
           : null;
-      final nextPending = TimelineMerge.withoutConfirmed(pending, fetched);
+      final confirmed = fetched
+          .where((m) => m['role'] == 'user')
+          .map(TimelineMerge.requestId)
+          .whereType<String>()
+          .toSet();
+      final nextPending = pending
+          .where((p) => !confirmed.contains(TimelineMerge.requestId(p)))
+          .toList();
+      if (confirmed.contains(uncertain)) uncertain = null;
       final changed =
           state != nextState ||
           unavailableReason != nextReason ||

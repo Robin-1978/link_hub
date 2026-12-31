@@ -23,7 +23,7 @@ select_release() {
 }
 release=$(mktemp -d "$root/releases/node.XXXXXXXX")
 python3 -m venv "$release"
-"$release/bin/python" -m pip install --no-index --find-links="$PWD" link-node
+"$release/bin/python" -m pip install --no-index --find-links="$PWD" link-node link-mcp
 "$release/bin/python" -m pip check
 if [[ ! -f "$config" ]]; then
     read -r -a agents <<< "${LINK_NODE_AGENTS:-}"
@@ -44,13 +44,24 @@ select_release "$release" current
 sed "s|%h/.link/node|$home|g" link-node.service \
     >"$HOME/.config/systemd/user/link-node.service"
 systemctl --user daemon-reload
-systemctl --user enable --now link-node.service
-for _ in {1..60}; do
-    if [[ -f "$home/node.lock" && -f "$home/node.sock" ]]; then
-        echo "Link Node service is running for $home on localhost:8787."
-        exit 0
-    fi
-    sleep 0.5
-done
+systemctl --user enable link-node.service
+version=$("$release/bin/python" -I -c 'from link_node.version import NODE_VERSION; print(NODE_VERSION)')
+if systemctl --user restart link-node.service; then
+    for _ in {1..60}; do
+        if [[ -S "$home/node.sock" ]] &&
+            "$release/bin/link_node" console "$home" >/dev/null 2>&1 &&
+            "$release/bin/link_node" status "$home" --expect-version "$version" >/dev/null 2>&1; then
+            echo "Link Node $version is ready for $home on localhost:8787."
+            echo "To configure an IDE, run $root/current/bin/link_node install-mcp $home AGENT --client CLIENT"
+            exit 0
+        fi
+        sleep 0.5
+    done
+fi
+if [[ -L "$root/previous" ]]; then
+    select_release "$(readlink -e "$root/previous")" current
+    systemctl --user restart link-node.service
+    echo "Restored the previous Node release." >&2
+fi
 echo "Link Node did not become ready. Check: journalctl --user -u link-node.service" >&2
 exit 1

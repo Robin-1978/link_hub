@@ -5,7 +5,10 @@ import shutil
 from pathlib import Path
 
 from .adapters import adapter_spec
+from .config import Config, Runner
+from .contacts import editable, prune_collaborations
 from .events import new_id
+from .local import save
 from .projects import _device
 
 
@@ -34,13 +37,15 @@ def native_client(kind, runner):
     # An ACP wrapper is not a general-purpose native CLI. Windows installations may
     # have both a GUI opencode.exe and an explicitly configured opencode-cli.exe.
     command = runner.command()[0]
-    if runner.adapter:
+    if runner.adapter and kind != "codex":
         path = Path(command)
         if path.is_absolute() and path.is_file():
             return str(path)
         resolved = shutil.which(command)
         if resolved:
             return resolved
+        if kind != "opencode":
+            return shutil.which(str(Path.home() / ".local/bin" / path.name))
     if Path(command).stem.lower() in (kind, kind + "-cli"):
         if Path(command).is_absolute() and Path(command).is_file():
             return command
@@ -49,10 +54,51 @@ def native_client(kind, runner):
     )
     if kind == "opencode" and os.name != "nt":
         names.append(str(Path.home() / ".opencode/bin/opencode"))
+    if os.name != "nt":
+        names.extend(
+            str(Path.home() / ".local/bin" / name)
+            for name in list(names)
+            if not Path(name).is_absolute()
+        )
     for name in names:
         executable = shutil.which(name)
         if executable and Path(executable).is_absolute():
             return executable
+
+
+def connect_client(node, name, kind):
+    """Opt in a local MCP-only identity. Never overwrite a configured runner."""
+    path, config = editable(node)
+    agent = config.agents.get(name)
+    if not agent or agent.human or agent.runner:
+        raise ValueError("请选择尚未接入客户端的 Agent")
+    if kind in agents(config):
+        raise ValueError(f"此客户端已由 {agents(config)[kind]} 提供工作区，请使用该 Agent")
+    runner = (
+        Runner(kind="codex", argv=["codex"])
+        if kind == "codex"
+        else Runner(kind="acp", adapter=kind)
+    )
+    executable = native_client(kind, runner)
+    if not executable:
+        raise ValueError(f"未找到 {kind} 客户端，请先安装并确认 Node 服务能访问它")
+    if kind == "codex":
+        runner.argv = [executable]
+    else:
+        runner.executable = executable
+    agent.runner = runner
+    config = Config.model_validate(config.model_dump())
+    save(path, (config.model_dump_json(indent=2) + "\n").encode())
+    node.cfg.agents[name].runner = runner
+    prune_collaborations(node)
+    # Include the new client on phones that already have a workspace.
+    with node.store.db as db:
+        db.execute(
+            """INSERT OR IGNORE INTO development_sources
+               SELECT lower(hex(randomblob(16))),device,?,?,?,max(workspace)
+               FROM development_sources GROUP BY device""",
+            (name, kind, executable),
+        )
 
 
 def agents(cfg):
@@ -108,18 +154,14 @@ def ensure_admin_sources(node, device):
     Codex and OpenCode clients with the default workspace policy.
     """
     db = node.store.db
-    if db.execute(
-        "SELECT 1 FROM development_sources WHERE device=? LIMIT 1", (device,)
-    ).fetchone():
+    if db.execute("SELECT 1 FROM development_sources WHERE device=? LIMIT 1", (device,)).fetchone():
         return True
     try:
         configure(node, device, True)
     except (OSError, ValueError):
         return False
     return bool(
-        db.execute(
-            "SELECT 1 FROM development_sources WHERE device=? LIMIT 1", (device,)
-        ).fetchone()
+        db.execute("SELECT 1 FROM development_sources WHERE device=? LIMIT 1", (device,)).fetchone()
     )
 
 

@@ -192,35 +192,44 @@ class _AgentCard extends StatefulWidget {
 class _AgentCardState extends State<_AgentCard> {
   bool opening = false;
   NodeSession get node => widget.node;
-  Json? get recentSession => node.projects
-      .where((item) => item['agent'] == widget.name)
-      .firstOrNull;
+  Json? get recentSession =>
+      node.projects.where((item) => item['agent'] == widget.name).firstOrNull;
 
   Future<void> develop() async {
     if (opening) return;
     setState(() => opening = true);
     try {
-      if (!node.canSend) {
-        notice(
-          context,
-          tr(
-            context,
-            '节点离线，暂时无法打开工作区',
-            'The Node is offline. The workspace cannot be opened yet.',
-          ),
-        );
-        return;
-      }
       final source = widget.source;
-      if (source == null) {
-        notice(
-          context,
-          tr(
-            context,
-            '请先在 ${node.label} 所在电脑配置并启动本机 Agent 客户端',
-            'Configure and start a native Agent client on ${node.label} first.',
-          ),
-        );
+      if (!node.canSend || source == null) {
+        final primary = node.sources
+            .where((s) => s['provider'] == widget.agent['provider'])
+            .firstOrNull?['agent'];
+        final reason = !node.online
+            ? tr(
+                context,
+                '节点离线，连接后再打开工作区',
+                'Reconnect the Node to open a workspace.',
+              )
+            : !node.writable
+            ? tr(context, '当前设备只读', 'This device has read-only access.')
+            : primary != null
+            ? tr(
+                context,
+                '请从 $primary 打开该客户端的工作区',
+                'Open this client through $primary.',
+              )
+            : widget.agent['runner'] == null
+            ? tr(
+                context,
+                '在 ${node.label} 电脑打开 Node 网页，选择 ${widget.name}，点击「接入客户端」。',
+                'On ${node.label}, open the Node console, select ${widget.name} and choose Connect client.',
+              )
+            : tr(
+                context,
+                '请在 ${node.label} 检查客户端安装路径和登录状态。',
+                'Check the client path and sign-in on ${node.label}.',
+              );
+        notice(context, reason);
         return;
       }
       if (mounted) {
@@ -264,7 +273,7 @@ class _AgentCardState extends State<_AgentCard> {
     final source = widget.source;
     final String? provider = source?['provider'] ?? widget.agent['provider'];
     final isOpenCode = (provider ?? widget.name) == 'opencode';
-    final canDevelop = !opening && node.canSend && provider != null;
+    final canDevelop = !opening && node.canSend && source != null;
     final running = widget.agent['state'] == 'running';
     final agentState = running
         ? tr(context, '运行中', 'Working')
@@ -314,14 +323,19 @@ class _AgentCardState extends State<_AgentCard> {
             ),
             subtitle: Text(
               [
-                node.label,
+                if (node.online && source == null)
+                  widget.agent['runner'] == null
+                      ? tr(context, '待接入客户端', 'Connect client')
+                      : tr(context, '工作区不可用', 'Workspace unavailable')
+                else
+                  node.label,
                 if (provider != null && provider != widget.name)
                   agentName(provider),
               ].join(' · '),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
-            onTap: canDevelop ? develop : null,
+            onTap: opening ? null : develop,
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -329,18 +343,20 @@ class _AgentCardState extends State<_AgentCard> {
                   message: linkLabel,
                   child: Semantics(
                     label: '$agentState · $linkLabel',
-                    child: Icon(Icons.circle, size: 11, color: linkColor),
+                    child: node.online && source == null
+                        ? Icon(
+                            Icons.info_outline,
+                            size: 19,
+                            color: scheme.onSurfaceVariant,
+                          )
+                        : Icon(Icons.circle, size: 11, color: linkColor),
                   ),
                 ),
                 if (recentSession != null)
                   IconButton(
                     onPressed: canDevelop ? resumeRecent : null,
                     icon: const Icon(Icons.play_arrow_rounded, size: 20),
-                    tooltip: tr(
-                      context,
-                      '继续最近会话',
-                      'Resume recent session',
-                    ),
+                    tooltip: tr(context, '继续最近会话', 'Resume recent session'),
                     visualDensity: VisualDensity.compact,
                     padding: const EdgeInsets.all(4),
                   ),

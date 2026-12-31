@@ -797,8 +797,8 @@ class _Welcome extends StatelessWidget {
             for (final (icon, title, english) in const [
               (
                 Icons.desktop_windows_outlined,
-                '打开本机网页「绑定 App」，或运行 link_node bind-app',
-                'Open the local “Bind App” page or run link_node bind-app',
+                '在电脑的 Node 网页选择「绑定 App」',
+                'On your computer, open Bind App in the Node console',
               ),
               (
                 Icons.qr_code_scanner,

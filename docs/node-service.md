@@ -4,7 +4,7 @@ Node 是本机长期运行的控制平面。它应当使用拥有 Codex 或 Open
 
 ## Linux
 
-把 Node 配置放在 `~/.link/node/node.json`，在包含 Node wheel 的发布包目录执行：
+把 Node 配置放在 `~/.link/node/node.json`，在解压的 Node 离线包目录执行：
 
 ```bash
 ./deploy/install-node.sh
@@ -52,6 +52,19 @@ python -m link_node bootstrap "$HOME\.link\node" june opencode
 ```
 
 `bootstrap` 只生成本机证书、Agent 凭据和本地 owner 联系人，不会输出令牌。入网失败会保留本地 Node，方便稍后用 `join-hub` 重试。
+
+## 让新 Agent 能工作
+
+创建身份后，先以 Node 服务账号安装并登录所用客户端。在本机网页选择 Agent，点击「接入客户端」并确认。也可在服务运行期间执行以下命令，最后一个参数可选 `codex`、`opencode`、`claude` 或 `pi`。Claude Code 和 Pi 需要本机的 ACP 适配器。
+
+```bash
+link_node connect-client "$HOME/.link/node" codex codex
+link_node status "$HOME/.link/node"
+```
+
+接入会立即启动接收端调度，沿用已有联系人的自动应答选择。每种客户端在一台电脑上只由一个 Agent 提供手机工作区。已有运行器的配置保持不变。可从管理员手机打开项目选择器验证。若选择器为空，请先在电脑创建一次原生会话，或使用 `enable-development` 指定工作区。电脑间协作需要先加入 Hub，再添加联系人。手机只需使用本机「绑定 App」的二维码。
+
+新版离线包同时包含 Node 和 MCP。Linux 安装后可用 `~/.local/share/link-node/current/bin/link_node` 执行上述命令和全局 MCP 配置。脚本会显式重启已有服务，通过本地控制通道核对运行版本，失败时尝试恢复上一个版本。请从服务以外的终端执行。
 
 ## 更新
 

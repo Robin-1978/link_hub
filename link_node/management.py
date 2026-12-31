@@ -11,6 +11,7 @@ from websockets.exceptions import WebSocketException
 from . import development
 from ._protocol import ID, Address, Name, Skill, Text
 from .contacts import add_identity, connect_local, fingerprint, update
+from .version import NODE_VERSION
 from .model import Model
 from .pairing import Pairing
 
@@ -22,6 +23,10 @@ class Actor(Model):
 class NewIdentity(Model):
     name: Name
     human: bool
+
+
+class ConnectClient(Actor):
+    client: Literal["codex", "opencode", "claude", "pi"]
 
 
 class Local(Actor):
@@ -174,6 +179,7 @@ class Management:
         identities = [self.identity(user) for user in cfg.agents]
         response = {
             "nodeId": cfg.nodeId,
+            "version": NODE_VERSION,
             "fingerprint": self.fingerprint,
             "hub": cfg.hub.url if cfg.hub else None,
             "membership": node.membership.state,
@@ -217,6 +223,19 @@ class Management:
         return self.node.devices.invite(name, True, admin=True)
 
     async def local_action(self, operation, payload):
+        if operation == "status":
+            Model.model_validate_json(payload)
+            status = self.node.node_status()
+            providers = {name: kind for kind, name in development.agents(self.node.cfg).items()}
+            for name, item in status["agents"].items():
+                item["client"] = providers.get(name)
+            return status
+        if operation == "connect-client":
+            data = ConnectClient.model_validate_json(payload)
+            development.connect_client(self.node, data.name, data.client)
+            self.node.start_worker(data.name)
+            self.revision += 1
+            return {"client": data.client}
         try:
             if operation == "join-hub":
                 data = JoinHub.model_validate_json(payload)

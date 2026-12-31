@@ -106,7 +106,7 @@ class Console:
 
     async def run(self, port):
         app = web.Application(middlewares=[self.guard], client_max_size=64 * 1024)
-        for path in ["/", "/app.js", "/app.css"]:
+        for path in ["/", "/app.js", "/app.css", "/link-hub-mark.svg"]:
             app.router.add_get(path, self.asset)
         app.router.add_get("/api/state", self.state)
         app.router.add_get("/api/threads", self.threads)

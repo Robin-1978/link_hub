@@ -922,7 +922,7 @@ class NodeSession extends ChangeNotifier {
       if (reply != null) ...{
         'replyTo': reply['eventId'],
         'threadId': workOf(reply)['threadId'],
-        if (workTaskId(reply) case final taskId) 'caseId': taskId,
+        if (reply['caseId'] case final String id) 'caseId': id,
       },
     };
     await _submit(peer, params);

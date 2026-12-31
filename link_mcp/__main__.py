@@ -92,7 +92,7 @@ async def open_local(path: Path):
 def build_server(profile: dict) -> MCPServer:
     server = MCPServer(
         "link_mcp",
-        version="0.11.0",
+        version="0.11.1",
         instructions=AGENT_INSTRUCTIONS,
     )
 
@@ -107,8 +107,7 @@ def build_server(profile: dict) -> MCPServer:
             if "error" in response:
                 raise ToolError(response["error"])
             result = response["result"]
-            # The App projection repeats the payload and names the case taskId.
-            # MCP uses the request eventId as the handle and caseId for grouping.
+            # Avoid sending the redundant display projection to the model.
             for event in result.get("events", []):
                 event.pop("work", None)
             return result

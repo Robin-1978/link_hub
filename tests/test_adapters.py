@@ -34,6 +34,7 @@ def test_native_mcp_config(client, tmp_path):
     elif client == "opencode":
         local = json.loads(snippet)["mcp"]["servers"]["link"]
         assert local["type"] == "local"
+        assert local["protocol"] == "2026-07-28"
         command, *args = local["command"]
         server = {"command": command, "args": args}
     else:

@@ -11,6 +11,8 @@ import qrcode
 from . import local
 
 COMMANDS = (
+    "status",
+    "connect-client",
     "bind-app",
     "apps",
     "revoke-app",
@@ -20,6 +22,8 @@ COMMANDS = (
     "disable-development",
 )
 OPERATIONS = {
+    "status",
+    "connect-client",
     "app-invite",
     "app-status",
     "device-decision",
@@ -103,7 +107,15 @@ async def bind(home):
 
 
 async def run(args, home):
-    if args.operation in {"enable-development", "disable-development"}:
+    if args.operation == "status":
+        info = await call(home, "status")
+        if args.expect_version and info["version"] != args.expect_version:
+            raise ValueError(f"unexpected Node version {info['version']}")
+        print(json.dumps(info, ensure_ascii=False))
+    elif args.operation == "connect-client":
+        result = await call(home, "connect-client", name=args.agent, client=args.client)
+        print(f"{args.agent} 已接入 {result['client']}")
+    elif args.operation in {"enable-development", "disable-development"}:
         workspace = getattr(args, "workspace", None)
         result = await call(
             home,

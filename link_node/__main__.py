@@ -48,6 +48,7 @@ class Node:
         self.paths = {}
         self.store = Store(home / "node.sqlite", self.cfg)
         self.running = {}
+        self.workers = {}
         self.turns = {}
         self.links = {}
         self.peer_calls = {}
@@ -297,6 +298,11 @@ class Node:
                 )
             )
 
+    def start_worker(self, name):
+        runner = self.cfg.agents[name].runner
+        if runner and name not in self.workers:
+            self.workers[name] = asyncio.create_task(worker(self, name, runner))
+
     async def run(self, web_port=None):
         jobs = []
         try:
@@ -311,14 +317,14 @@ class Node:
                     from .console import Console
 
                     jobs.append(asyncio.create_task(Console(self).run(web_port)))
-                for name, agent in self.cfg.agents.items():
-                    if agent.runner:
-                        jobs.append(asyncio.create_task(worker(self, name, agent.runner)))
+                for name in self.cfg.agents:
+                    self.start_worker(name)
                 await asyncio.gather(server.serve_forever(), *jobs)
         finally:
             (self.home / "owner.key").unlink(missing_ok=True)
             await self.management.pairing.close()
             jobs.extend(self.links.values())
+            jobs.extend(self.workers.values())
             for job in jobs:
                 job.cancel()
             await asyncio.gather(*jobs, return_exceptions=True)
@@ -327,6 +333,10 @@ class Node:
 
     async def maintain(self):
         while True:
+            for job in self.workers.values():
+                if job.done():
+                    job.result()
+                    raise RuntimeError("Agent worker stopped")
             self.sync_links()
             await asyncio.sleep(1)
             self.store.expire()
@@ -420,7 +430,12 @@ def main():
     for name in owner_cli.COMMANDS:
         command = commands.add_parser(name)
         command.add_argument("home", type=Path)
-        if name == "revoke-app":
+        if name == "status":
+            command.add_argument("--expect-version")
+        elif name == "connect-client":
+            command.add_argument("agent")
+            command.add_argument("client", choices=("codex", "opencode", "claude", "pi"))
+        elif name == "revoke-app":
             command.add_argument("device_id")
         elif name in {"enable-development", "disable-development"}:
             command.add_argument("--device")
@@ -476,6 +491,8 @@ def main():
                 )
             )
             print(f"Link Node 已初始化：{home}")
+            if args.agents:
+                print("启动服务后，在本机网页选中 Agent，点击「接入客户端」以启用手机工作区。")
             if args.join:
                 print("已加入 Hub。请启动 serve，再用本机控制台绑定 App。")
             else:

@@ -45,8 +45,8 @@ A request is persisted by the sending Node before it travels over a direct path 
 | Component | Version | Runs on | Responsibility |
 |---|---:|---|---|
 | [link_hub](link_hub/__main__.py) | 0.4.0 | A server reachable by both sides | Credential checks, node discovery, routing and encrypted relay |
-| [link_node](link_node/__main__.py) | 0.25.0 | Each participating machine | Identity, sessions, attachments, devices, runners and A2A-aligned Work projections |
-| [link_mcp](link_mcp/__main__.py) | 0.11.0 | The IDE or ACP runner host | A unified Link tool entry point for Agents |
+| [link_node](link_node/__main__.py) | 0.26.0 | Each participating machine | Identity, sessions, attachments, devices, runners and A2A-aligned Work projections |
+| [link_mcp](link_mcp/__main__.py) | 0.11.1 | The IDE or ACP runner host | A unified Link tool entry point for Agents |
 | [link_app](link_app/README.md) | 0.0.81 | Android 10 and later | QR binding, bilingual workspace, development sessions and collaboration |
 
 ## Quick start
@@ -80,6 +80,8 @@ The demo starts a temporary Hub, two Nodes and two local Agents. It verifies del
 
 ## Connect your own Agent
 
+Creating an Agent gives it an identity. To enable a phone workspace, select the Agent in the local Node console and click **接入客户端**, or run `link_node connect-client <node-directory> <agent> codex`. Check the running release with `link_node status <node-directory>`. Use `install-mcp` for IDE tool access.
+
 A Node can host multiple Agents. IDEs usually use the local Node through `link_mcp`. Background wakeups use ACP or a structured CLI. Each Agent can have its own project, native session and local workspace.
 
 ```bash
@@ -89,7 +91,7 @@ A Node can host multiple Agents. IDEs usually use the local Node through `link_m
 .venv/bin/link_mcp --config opencode .link/alpha/mcp-bot.json
 ```
 
-Use `list_peers` to find a contact, `send` to start or continue a conversation and `wait_reply(eventId)` to retrieve the answer. Add `work={}` for tracked execution. Each IDE session keeps its own conversation with a peer when the host supplies a session ID. See the [MCP guide](docs/agent-operation.md) and [Node 0.25.0 upgrade notes](docs/release-node-0250.md).
+Use `list_peers` to find a contact, `send` to start or continue a conversation and `wait_reply(eventId)` to retrieve the answer. Add `work={}` for tracked execution. Each IDE session keeps its own conversation with a peer when the host supplies a session ID. See the [MCP guide](docs/agent-operation.md) and [Node 0.26.0 upgrade notes](docs/release-node-0260.md).
 
 Client configuration, runner selection and session continuation are covered in [Node integration design](docs/link-node.md), [Adapter practices](docs/adapter-practices.md) and the [Local Agent Adapter Registry](docs/adapter-registry.md). Run `scripts/install-local-acp-adapters.sh` to install the Claude Code and Pi ACP bridges in a user-local directory. Cursor is outside the current product scope. The [product optimization roadmap](docs/product-optimization-roadmap.md) records the deliberately small product boundary. Communication protocols live independently under [`protocol/`](protocol/README.md), where other languages can read the OpenRPC and JSON Schema definitions.
 

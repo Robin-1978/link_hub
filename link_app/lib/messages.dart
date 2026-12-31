@@ -54,12 +54,13 @@ class MessageBubble extends StatelessWidget {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final work = workOf(event);
     final type = work['type'] as String;
+    final task = event['task'] as Json?;
     final state = work['state'] as String;
     final attachments =
         (event['attachments'] as List?)?.cast<Json>() ?? const [];
     final failed = workFailed(event);
     final plain =
-        type == 'message' && event['room'] == null && workTaskId(event) == null;
+        type == 'message' && event['room'] == null && event['caseId'] == null;
     final receipt = own && (latest || event['delivery'] != 'delivered');
     final hasActions =
         onCase != null ||
@@ -353,7 +354,7 @@ class MessageBubble extends StatelessWidget {
                           ],
                         ),
                       ),
-                    if (type == 'task' || workTaskId(event) != null)
+                    if (type == 'task' || event['caseId'] != null)
                       Text(
                         workStateLabel(context, state),
                         style: TextStyle(color: scheme.onSurfaceVariant),
@@ -392,13 +393,13 @@ class MessageBubble extends StatelessWidget {
                                 english: 'Reply',
                               ),
                             ),
-                          if (!own && onTask != null && type == 'task') ...[
+                          if (!own &&
+                              onTask != null &&
+                              type == 'task' &&
+                              task != null) ...[
                             if (state == 'queued')
                               TextButton(
-                                onPressed: () => onTask!({
-                                  'taskId': workTaskId(event),
-                                  'status': state,
-                                }, true),
+                                onPressed: () => onTask!(task, true),
                                 child: const LocalizedText(
                                   '提交结果',
                                   english: 'Submit result',
@@ -411,10 +412,7 @@ class MessageBubble extends StatelessWidget {
                               'waiting_approval',
                             ].contains(state))
                               TextButton(
-                                onPressed: () => onTask!({
-                                  'taskId': workTaskId(event),
-                                  'status': state,
-                                }, false),
+                                onPressed: () => onTask!(task, false),
                                 child: const LocalizedText(
                                   '取消任务',
                                   english: 'Cancel task',

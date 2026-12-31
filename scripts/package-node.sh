@@ -4,7 +4,14 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p dist
 stage=$(mktemp -d dist/node-build.XXXXXXXX)
-python3 -m pip wheel --wheel-dir "$stage" ./link_node
+trap 'rm -rf "$stage"' EXIT
+# Keep local build trees and bytecode out of both distribution wheels.
+for pkg in link_node link_mcp; do
+    mkdir "$stage/$pkg"
+    cp "$pkg"/*.py "$pkg/pyproject.toml" "$stage/$pkg/"
+done
+cp -r link_node/web "$stage/link_node/"
+python3 -m pip wheel --wheel-dir "$stage" "$stage/link_node" "$stage/link_mcp"
 cp deploy/{link-node.service,install-node.sh,install-node-windows.ps1,update-node-windows.ps1} "$stage"
 cp docs/internal-release.md "$stage/README.md"
 chmod +x "$stage/install-node.sh"

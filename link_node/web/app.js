@@ -206,13 +206,36 @@ function addressLabel(address) {
   if (local) return local.human ? node : node + " · " + local.name;
   return identity === "owner" ? node : node + " · " + identity;
 }
+function connectClient() {
+  const agent = active();
+  if (!agent) return addIdentity();
+  openDialog("client", agent.runner ? "客户端状态" : "接入客户端");
+  info("本机 Agent", agent.self);
+  if (agent.runner) {
+    info("运行器", agent.runner.toUpperCase());
+    explain("已配置。若手机无法打开工作区，请检查此服务账号的客户端路径和登录状态。");
+    return action("完成", closeDialog);
+  }
+  const client = field("本机已安装的客户端", "", "", "select");
+  for (const [id, label] of [["codex","Codex"],["opencode","OpenCode"],["claude","Claude Code"],["pi","Pi"]]) {
+    client.add(new Option(label, id));
+  }
+  if (["codex","opencode","claude","pi"].includes(agent.name)) client.value = agent.name;
+  explain("接入后，管理员手机可打开本机工作区。获准的私信和工作会使用该客户端的登录、原生工具和模型额度。每类客户端由一个 Agent 提供工作区。");
+  action("确认接入", async () => {
+    await modify("connect-client", {name: agent.name, client: client.value});
+    closeDialog();
+    notify("已接入。请在手机上打开该 Agent 选择工作区。");
+  });
+}
 function renderActors() {
+  $("client-label").textContent = active()?.runner ? "客户端状态" : "接入客户端";
   const actors = snapshot.identities.filter((i) => !i.human);
   $("actors").replaceChildren(
     ...actors.map((i) =>
       item(
         identityLabel(i),
-        i.runner ? "Agent · " + i.runner.toUpperCase() : "Agent · MCP",
+        i.runner ? "Agent · " + i.runner.toUpperCase() : "仅身份 · 待接入",
         "actor" + (i.name === name ? " selected" : ""),
         () => select(i.name, null),
       ),
@@ -724,7 +747,7 @@ function renderDevices() {
     content.append(card);
   }
   if (!snapshot.hub) return explain("添加设备前，请为节点配置 Hub。");
-  info("节点", snapshot.nodeId);
+  info("节点", snapshot.nodeId + " · Node " + snapshot.version);
   explain("用 Link App 扫码并核对指纹。绑定后手机可以管理整个 Node、使用所有 Agent 和开发会话。只在首次绑定时扫码。");
   action("生成 Node 绑定二维码", async () => {
     const issue = await (await request("app-invite", {})).json();
@@ -836,6 +859,7 @@ $("permissions").onclick = permissions;
 $("threads").onclick = () => showThreads().catch((e) => report(e.message));
 $("query").oninput = renderContacts;
 $("add").onclick = addIdentity;
+$("client-setup").onclick = connectClient;
 $("local-chat").onclick = localChat;
 $("new-chat").onclick = $("invitations").onclick = newPair;
 $("create").onclick = newPair;

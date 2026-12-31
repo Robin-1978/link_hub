@@ -51,11 +51,10 @@ function New-NodeRelease {
     $venvPython = Join-Path $release 'Scripts\python.exe'
     $wheel = Get-ChildItem -LiteralPath $PackageDir -Filter 'link_node-*.whl' -File -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($wheel) {
-        & $venvPython -m pip install --no-index --find-links $PackageDir link-node
+        & $venvPython -m pip install --no-index --find-links $PackageDir link-node link-mcp
     } elseif (Test-Path -LiteralPath (Join-Path $PackageDir 'link_node\pyproject.toml')) {
-        # A checked-out repository has source but no offline wheel. Keep this
-        # path local and reuse dependencies already installed on the machine.
-        & $venvPython -m pip install --no-deps (Join-Path $PackageDir 'link_node')
+        # The new venv needs both components and their dependencies.
+        & $venvPython -m pip install (Join-Path $PackageDir 'link_node') (Join-Path $PackageDir 'link_mcp')
     } else {
         throw "在 $PackageDir 中找不到 link_node wheel 或源代码"
     }

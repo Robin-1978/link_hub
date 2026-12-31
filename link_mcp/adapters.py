@@ -29,7 +29,11 @@ def client_config(client, profile):
         )
     server = {"command": command, "args": args}
     if client == "opencode":
-        local = {"type": "local", "command": [command, *args]}
+        local = {
+            "type": "local",
+            "command": [command, *args],
+            "protocol": "2026-07-28",
+        }
         config = {"mcp": {"servers": {"link": local}}}
     elif client in {"claude", "cursor"}:
         if client == "claude":

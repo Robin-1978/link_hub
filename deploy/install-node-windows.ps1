@@ -43,8 +43,10 @@ $release = Join-Path $root ('releases\node-' + (Get-Date -Format 'yyyyMMdd-HHmms
 New-Item -ItemType Directory -Force -Path $release | Out-Null
 & $Python -m venv $release
 $venvPython = Join-Path $release 'Scripts\python.exe'
-& $venvPython -m pip install --no-index --find-links $PSScriptRoot link-node
+& $venvPython -m pip install --no-index --find-links $PSScriptRoot link-node link-mcp
+if ($LASTEXITCODE -ne 0) { throw 'Node 和 MCP 安装失败' }
 & $venvPython -m pip check
+if ($LASTEXITCODE -ne 0) { throw 'Node 依赖检查失败' }
 $bootstrapArgs = @('-m', 'link_node', 'bootstrap', $NodeHome, $NodeId)
 if ($needsBootstrap) {
     if ($Agents) { $bootstrapArgs += $Agents }

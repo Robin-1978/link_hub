@@ -68,7 +68,7 @@
             "human": {"type": "boolean"},
             "sync": {"$ref": "#/properties/sync"},
             "runner": {"enum": [null, "acp", "json", "codex"]},
-            "provider": {"enum": ["codex", "opencode"]},
+            "provider": {"enum": ["codex", "opencode", "claude", "pi", "cursor", "grok-build"]},
             "automatic": {"type": "boolean"},
             "executionMode": {"enum": [null, "trusted", "restricted"]},
             "state": {"type": "string", "enum": ["idle", "running"]},
