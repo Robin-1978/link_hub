@@ -318,7 +318,9 @@ async def test_device_wire_contract(site, monkeypatch):
             await client.call(channel, "case.get", caseId=reply["result"]["caseId"])
             snapshot = (await client.call(channel, "sync.snapshot"))["result"]
             bot = next(x for x in snapshot["admin"]["identities"] if x["name"] == "bot")
-            work = bot["latestWork"]
+            work = bot["workSummary"]["item"]
+            work_page = await client.call(channel, "work.list", agent="bot")
+            assert work_page["result"]["items"][0]["eventId"] == work["eventId"]
             assert work["incoming"] and work["eventId"] == reply["result"]["eventId"]
             record = await client.call(channel, "case.get", caseId=work["caseId"], asIdentity="bot")
             assert record["result"]["events"][0]["eventId"] == work["eventId"]

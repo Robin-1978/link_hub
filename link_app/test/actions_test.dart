@@ -17,6 +17,33 @@ import 'package:link_app/work_controller.dart';
 import 'package:link_app/timeline.dart';
 import 'app_test.dart' show FakeNode, createSession, question, peer, ticket;
 
+class ParallelNode extends FakeNode {
+  final requests = <Json>[];
+  @override
+  Future<Json> call(String method, [Json params = const {}]) async {
+    if (method == Wire.developmentRead || method == Wire.workList) {
+      requests.add(params);
+    }
+    if (method == Wire.workList) {
+      final first = params['offset'] == 0;
+      return {
+        'items': <Json>[
+          {
+            'caseId': first ? 'a' : 'b',
+            'title': first ? '待答工作' : '已完成工作',
+            'state': first ? 'input_required' : 'completed',
+            'peer': peer,
+            'updatedAt': 10,
+            'incoming': false,
+          },
+        ],
+        'more': first,
+      };
+    }
+    return super.call(method, params);
+  }
+}
+
 class TaskNode extends FakeNode {
   @override
   Future<Json> call(String method, [Json params = const {}]) async {
@@ -51,6 +78,114 @@ class TaskNode extends FakeNode {
 }
 
 void main() {
+  testWidgets(
+    'Work picker lists waiting and completed requests only when opened',
+    (t) async {
+      final fake = ParallelNode()
+        ..admin = {
+          'identities': <Json>[
+            {
+              'name': 'codex',
+              'self': 'east/codex',
+              'human': false,
+              'workSummary': {
+                'total': 2,
+                'item': {
+                  'caseId': 'a',
+                  'peer': peer,
+                  'state': 'input_required',
+                  'incoming': false,
+                  'updatedAt': 12,
+                },
+              },
+            },
+          ],
+        };
+      final node = createSession(fake, admin: true);
+      await node.start();
+      await t.pumpWidget(
+        MaterialApp(
+          theme: linkTheme(),
+          home: Scaffold(body: ListView(children: agentCards(node))),
+        ),
+      );
+      expect(find.text('等本机答复'), findsOneWidget);
+      expect(fake.requests, isEmpty);
+      await t.tap(find.text('+1'));
+      await t.pumpAndSettle();
+      expect(fake.requests.single, {'agent': 'codex', 'offset': 0});
+      expect(find.text('待答工作'), findsOneWidget);
+      await t.tap(find.text('更多协作'));
+      await t.pumpAndSettle();
+      expect(fake.requests.last['offset'], 1);
+      await t.tap(find.text('已完成工作'));
+      await t.pumpAndSettle();
+      expect(fake.reads.last, {
+        'asIdentity': 'codex',
+        'caseId': 'b',
+        'cursor': 0,
+      });
+      expect(node.address, 'east/robin');
+      expect(fake.writes, isEmpty);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  for (final count in [1, 2]) {
+    testWidgets(
+      'Recent idle session and $count other active sessions open their own IDs',
+      (t) async {
+        final fake = ParallelNode()
+          ..admin = {
+            'identities': <Json>[
+              {
+                'name': 'codex',
+                'self': 'east/codex',
+                'human': false,
+                'state': 'idle',
+              },
+            ],
+            'developmentSources': <Json>[
+              {'agent': 'codex', 'id': 'src', 'provider': 'codex'},
+            ],
+            'development': <Json>[
+              for (int i = 0; i <= count; i++)
+                {
+                  'agent': 'codex',
+                  'provider': 'codex',
+                  'id': 's$i',
+                  'title': 'Session $i',
+                  'state': i == 0 ? 'idle' : 'running',
+                },
+            ],
+          };
+        final node = createSession(fake, admin: true);
+        await node.start();
+        await t.pumpWidget(
+          MaterialApp(
+            theme: linkTheme(),
+            home: Scaffold(body: ListView(children: agentCards(node))),
+          ),
+        );
+        expect(find.text('Session 0'), findsOneWidget);
+        expect(find.text('进行中'), findsNothing);
+        await t.tap(find.text('另有 $count 个运行中'));
+        await t.pumpAndSettle();
+        if (count > 1) {
+          await t.tap(find.text('Session 2'));
+          await t.pumpAndSettle();
+        }
+        expect(fake.requests.last['share'], 's$count');
+        await t.pageBack();
+        await t.pumpAndSettle();
+        await t.tap(find.byTooltip('继续最近会话'));
+        await t.pumpAndSettle();
+        expect(fake.requests.last['share'], 's0');
+        await t.pumpWidget(const SizedBox());
+      },
+    );
+  }
+
   for (final policy in ['required', 'optional', 'none', 'alreadyAnswered']) {
     testWidgets('Direct inbox focus links only the first answer for $policy', (
       t,
@@ -190,13 +325,16 @@ void main() {
               'human': false,
               'peers': <Json>[],
               'rooms': <String>[],
-              'latestWork': <String, dynamic>{
-                'caseId': 'case1',
-                'eventId': 'request',
-                'peer': peer,
-                'incoming': false,
-                'state': 'waiting_approval',
-                'updatedAt': 10,
+              'workSummary': <String, dynamic>{
+                'total': 1,
+                'item': <String, dynamic>{
+                  'caseId': 'case1',
+                  'eventId': 'request',
+                  'peer': peer,
+                  'incoming': false,
+                  'state': 'waiting_approval',
+                  'updatedAt': 10,
+                },
               },
             },
           ],
@@ -209,7 +347,7 @@ void main() {
           home: Scaffold(body: ListView(children: agentCards(node))),
         ),
       );
-      expect(find.text('等待确认'), findsOneWidget);
+      expect(find.text('等对方审批'), findsOneWidget);
       await t.tap(find.text('协作 · $peer'));
       await t.pumpAndSettle();
       expect(fake.reads.last, {

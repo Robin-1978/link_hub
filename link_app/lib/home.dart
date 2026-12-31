@@ -568,14 +568,15 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         inbox.attention.any((item) => _belongs(group, item.$1))) {
       return 3;
     }
-    if (group.sessions.any(
-      (s) =>
-          s.online &&
-          (s.projects.any((p) => p['state'] == 'running') ||
-              s.visibleIdentities.any((agent) => agent['state'] == 'running')),
-    )) {
-      return 2;
+    var priority = 0;
+    for (final session in group.sessions) {
+      for (final agent in session.visibleIdentities) {
+        final rank = agentPriority(session, agent);
+        if (rank == 2) return 3;
+        if (rank == 1) priority = 2;
+      }
     }
+    if (priority != 0) return priority;
     if (inbox.unread.any((item) => _belongs(group, item.$1))) return 1;
     return 0;
   }
@@ -590,7 +591,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     }
     for (final session in group.sessions) {
       for (final agent in session.identities) {
-        final updated = agent['latestWork']?['updatedAt'];
+        final updated = agent['workSummary']?['item']?['updatedAt'];
         if (updated is int && updated > latest) latest = updated;
       }
       for (final project in session.projects) {

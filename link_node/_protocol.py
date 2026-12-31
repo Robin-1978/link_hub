@@ -36,6 +36,7 @@ DEVELOPMENT_REPLY = 'development.reply'
 THREAD_LIST = 'thread.list'
 MESSAGE_SYNC = 'message.sync'
 MESSAGE_LIST = 'message.list'
+WORK_LIST = 'work.list'
 CASE_GET = 'case.get'
 MESSAGE_SEND = 'message.send'
 ATTACHMENT_PUT = 'attachment.put'
@@ -182,6 +183,12 @@ class MessageList(Model):
     threadId: ID = None
     limit: Annotated[int, Field(ge=1, le=50)] = 25
     before: Annotated[int, Field(ge=1, le=9223372036854775807)] | None = None
+
+
+class WorkList(Model):
+    agent: Name
+    offset: Annotated[int, Field(ge=0)] = 0
+    limit: Annotated[int, Field(ge=1, le=50)] = 25
 
 
 class CaseGet(Model):

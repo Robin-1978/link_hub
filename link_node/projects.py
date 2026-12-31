@@ -38,7 +38,7 @@ UNAVAILABLE = (
 )
 
 
-def recent_sessions(db, device, pending):
+def recent_sessions(db, device, requests):
     """Limit subscriptions and snapshots, never delete history to close a watcher."""
     rows = db.execute(
         """SELECT id,agent,provider,title,directory,native,touched,
@@ -47,14 +47,19 @@ def recent_sessions(db, device, pending):
         (device,),
     )
     for row in rows:
-        if row["position"] <= 4 or pending.get(row["id"]):
+        if row["position"] <= 4 or requests.get(row["id"]) or requests.active(row["id"]):
             yield row
 
 
-def shares(db, device, pending):
+def shares(db, device, requests):
     result = []
-    for row in recent_sessions(db, device, pending):
+    for row in recent_sessions(db, device, requests):
         item = {key: row[key] for key in ("id", "agent", "provider", "title")}
+        if prompt := requests.get(row["id"]):
+            item["pending"] = prompt.data["id"]
+            item["state"] = "waiting"
+        elif (active := requests.active(row["id"])) is not None:
+            item["state"] = "running" if active else "idle"
         item["project"] = Path(row["directory"]).name[:80]
         item["updatedAt"] = row["touched"] // 1_000_000_000
         if PROVIDERS[row["provider"]] is ACPProject and ACPProject.local_only(row["native"]):

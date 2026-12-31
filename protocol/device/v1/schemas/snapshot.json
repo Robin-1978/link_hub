@@ -72,16 +72,11 @@
             "automatic": {"type": "boolean"},
             "executionMode": {"enum": [null, "trusted", "restricted"]},
             "state": {"type": "string", "enum": ["idle", "running"]},
-            "latestWork": {
-              "type":"object", "additionalProperties":false,
-              "required":["peer","incoming","state","caseId","eventId","updatedAt"],
-              "properties":{
-                "peer":{"$ref":"../../../common/v1/types.json#/definitions/Address"},
-                "caseId":{"$ref":"../../../common/v1/types.json#/definitions/ID"},
-                "eventId":{"$ref":"../../../common/v1/types.json#/definitions/ID"},
-                "incoming":{"type":"boolean"},
-                "updatedAt":{"type":"integer","minimum":0},
-                "state":{"enum":["queued","delivered","waiting_approval","ready","running","waiting_input","input_required","completed","blocked","failed","canceled","cancelled","expired","rejected","unknown","revoked"]}
+            "workSummary": {
+              "type": "object", "additionalProperties": false, "required": ["item", "total"],
+              "properties": {
+                "item": {"$ref": "results.json#/definitions/WorkRef"},
+                "total": {"type": "integer", "minimum": 1}
               }
             },
             "peers": {"$ref": "#/properties/peers"},

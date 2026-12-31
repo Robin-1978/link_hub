@@ -589,6 +589,13 @@
       }
     },
     {
+      "request": {"jsonrpc": "2.0", "id": "work1", "method": "work.list", "params": {"agent": "bot"}},
+      "response": {"jsonrpc": "2.0", "id": "work1", "result": {"items": [{
+        "caseId": "case-42", "eventId": "t-2", "peer": "west/bot", "state": "running",
+        "title": "请复核发布清单", "incoming": false, "updatedAt": 1700000000
+      }], "more": false}}
+    },
+    {
       "request": {
         "jsonrpc": "2.0",
         "id": "c1",

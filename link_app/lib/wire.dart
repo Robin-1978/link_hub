@@ -23,6 +23,7 @@ abstract final class Wire {
   static const threadList = 'thread.list';
   static const messageSync = 'message.sync';
   static const messageList = 'message.list';
+  static const workList = 'work.list';
   static const caseGet = 'case.get';
   static const messageSend = 'message.send';
   static const attachmentPut = 'attachment.put';

@@ -505,6 +505,35 @@ def device(node, ident):
     )
 
 
+async def test_active_sessions_remain_discoverable_outside_recent_four(machine, shared):
+    share, _ = shared
+    db = machine.store.db
+    row = db.execute("SELECT * FROM development_sessions WHERE id=?", (share,)).fetchone()
+    with db:
+        for i in range(5):
+            db.execute(
+                "INSERT INTO development_sessions(id,source,title,directory,native,touched) "
+                "VALUES(?,?,?,?,?,?)",
+                (
+                    str(i),
+                    row["source"],
+                    str(i),
+                    row["directory"],
+                    f"turn{i}",
+                    row["touched"] + i + 1,
+                ),
+            )
+    requests = machine.requests
+    client = requests.clients[share] = SimpleNamespace(live_active=True)
+    requests.ready[share] = asyncio.Event()
+    requests.ready[share].set()
+    phone = device(machine, "phone")
+    cards = phone.version()[1]["admin"]["development"]
+    assert len(cards) == 5 and cards[-1]["id"] == share and cards[-1]["state"] == "running"
+    client.live_active = False
+    assert len(phone.version()[1]["admin"]["development"]) == 4
+
+
 async def test_share_state_only_reports_verified_activity_or_open_prompts(machine, shared):
     share, _ = shared
     phone = device(machine, "phone")

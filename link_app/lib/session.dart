@@ -850,6 +850,9 @@ class NodeSession extends ChangeNotifier {
     _scheduleConversationFallback();
   }
 
+  Future<Json> listWork(String agent, int offset) =>
+      _read(Wire.workList, {'agent': agent, 'offset': offset}, project: true);
+
   Future<Json> readCase(String caseId, int cursor, {String? agent}) => _read(
     Wire.caseGet,
     {'caseId': caseId, 'cursor': cursor, 'asIdentity': ?agent},

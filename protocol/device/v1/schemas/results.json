@@ -2,6 +2,26 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "History, case and submission results",
   "definitions": {
+    "WorkRef": {
+      "type": "object", "additionalProperties": false,
+      "required": ["peer", "incoming", "state", "caseId", "eventId", "updatedAt"],
+      "properties": {
+        "peer": {"$ref": "../../../common/v1/types.json#/definitions/Address"},
+        "caseId": {"$ref": "../../../common/v1/types.json#/definitions/ID"},
+        "eventId": {"$ref": "../../../common/v1/types.json#/definitions/ID"},
+        "incoming": {"type": "boolean"},
+        "title": {"type": "string", "maxLength": 80},
+        "updatedAt": {"type": "integer", "minimum": 0},
+        "state": {"enum": ["queued","delivered","waiting_approval","ready","running","waiting_input","input_required","completed","blocked","failed","canceled","cancelled","expired","rejected","unknown","revoked"]}
+      }
+    },
+    "WorkPage": {
+      "type": "object", "additionalProperties": false, "required": ["items", "more"],
+      "properties": {
+        "items": {"type": "array", "maxItems": 50, "items": {"$ref": "#/definitions/WorkRef"}},
+        "more": {"type": "boolean"}
+      }
+    },
     "Threads": {
       "type": "object",
       "additionalProperties": false,

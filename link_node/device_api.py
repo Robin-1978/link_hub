@@ -44,13 +44,6 @@ class Session:
         if self.admin and (kind := development.provider(cfg.agents[name])):
             view["provider"] = kind
         store = self.node.store
-        if (
-            self.admin
-            and self.binding["writable"]
-            and not cfg.agents[name].human
-            and (latest := store.latest_work(view["self"]))
-        ):
-            view["latestWork"] = latest
         source = store.db.execute("SELECT id FROM sync_source").fetchone()[0]
         # Discard stale device cursors after database replacement or ACL changes.
         scope = [
@@ -63,6 +56,17 @@ class Session:
             "scope": hashlib.sha256(json.dumps(scope, sort_keys=True).encode()).hexdigest(),
             "revision": store.device_revision(view["self"]),
         }
+        if self.admin and self.binding["writable"] and not view["human"]:
+            # Reuse the subscribed snapshot until this identity's messages or ACL change.
+            previous = self.previous[1]["admin"]["identities"] if self.previous else ()
+            old = next((i for i in previous if i["sync"] == view["sync"]), None)
+            if old is not None:
+                if "workSummary" in old:
+                    view["workSummary"] = old["workSummary"]
+            elif items := store.work_items(view["self"]):
+                focus = items[0]
+                focus.pop("title")
+                view["workSummary"] = {"item": focus, "total": len(items)}
         return view
 
     def version(self):
@@ -82,18 +86,11 @@ class Session:
                 if routes := self.node.store.collaborations.list():
                     view["admin"]["collaborations"] = routes
                 granted = projects.shares(
-                    self.node.store.db, self.binding["id"], self.node.requests.pending
+                    self.node.store.db, self.binding["id"], self.node.requests
                 )
                 view["admin"]["developmentSources"] = development.sources(
                     self.node.store.db, self.binding["id"]
                 )
-                for share in granted:
-                    key = share["id"]
-                    if prompt := self.node.requests.get(key):
-                        share["pending"] = prompt.data["id"]
-                        share["state"] = "waiting"
-                    elif (active := self.node.requests.active(key)) is not None:
-                        share["state"] = "running" if active else "idle"
                 if granted:
                     view["admin"]["development"] = granted
             identity_revisions = self._identity_revisions(view)
@@ -250,6 +247,16 @@ class Session:
                 raise PermissionError()
             query = rpc.AuditList.model_validate(args)
             return self.node.store.audit_log(after=query.after, limit=query.limit)
+        if method == rpc.WORK_LIST:
+            if not self.admin or not self.binding["writable"]:
+                raise PermissionError()
+            query = rpc.WorkList.model_validate(args)
+            agent = self.actor(query.agent)
+            if self.node.cfg.agents[agent].human:
+                raise PermissionError()
+            items = self.node.store.work_items(f"{self.node.cfg.nodeId}/{agent}")
+            end = query.offset + query.limit
+            return {"items": items[query.offset:end], "more": end < len(items)}
         if method == rpc.THREAD_LIST:
             query = rpc.ThreadList.model_validate(args)
             return management.threads(

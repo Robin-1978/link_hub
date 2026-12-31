@@ -44,12 +44,12 @@ def decide(node, item, action):
 
 def test_recent_work_is_scoped_to_admin_and_agrees_with_the_sender(local):
     phone = Session(local, {"owner": "owner", "admin": True, "writable": True})
-    assert "latestWork" not in phone.identity("codex")
+    assert "workSummary" not in phone.identity("codex")
     first = send(local)
 
     def check(sender, receiver):
-        outgoing = phone.identity("codex")["latestWork"]
-        incoming = phone.identity("bot")["latestWork"]
+        outgoing = phone.identity("codex")["workSummary"]["item"]
+        incoming = phone.identity("bot")["workSummary"]["item"]
         assert outgoing["state"] == local.store.reply_status("dev/codex", first)["state"] == sender
         assert incoming["state"] == receiver
         assert incoming["incoming"] and not outgoing["incoming"]
@@ -67,9 +67,76 @@ def test_recent_work_is_scoped_to_admin_and_agrees_with_the_sender(local):
     check("completed", "completed")
     for admin, writable in [(False, True), (True, False)]:
         device = Session(local, {"owner": "codex", "admin": admin, "writable": writable})
-        assert "latestWork" not in device.identity("codex")
+        assert "workSummary" not in device.identity("codex")
     del local.cfg.agents["codex"].contacts["dev/bot"]
-    assert "latestWork" not in phone.identity("codex")
+    assert "workSummary" not in phone.identity("codex")
+
+
+async def test_work_summary_keeps_an_older_question_ahead_of_completed_work(local):
+    phone = Session(local, {"owner": "owner", "admin": True, "writable": True})
+    a = send(local, "codex", "opencode")
+    first = local.store.claim("dev/opencode", a, 1)
+    b = send(local, "codex", "opencode")
+    second = local.store.claim("dev/opencode", b, 1)
+    local.store.finish("dev/opencode", b, second["claim"], "second done")
+    local.store.finish("dev/opencode", a, first["claim"], "which branch?", "waiting")
+    for name, state in [("codex", "input_required"), ("opencode", "waiting_input")]:
+        summary = phone.identity(name)["workSummary"]
+        assert summary["total"] == 2 and summary["item"]["eventId"] == a
+        assert summary["item"]["state"] == state
+        assert "run tests" not in json.dumps(summary)
+        req = {
+            "jsonrpc": "2.0",
+            "method": "work.list",
+            "id": "x",
+            "params": {"agent": name, "limit": 1},
+        }
+        page = (await phone.reply(req))["result"]
+        assert page["more"] and page["items"][0]["eventId"] == a
+        assert page["items"][0]["title"] == "run tests"
+        req["params"]["offset"] = 1
+        page = (await phone.reply(req))["result"]
+        assert not page["more"] and page["items"][0]["eventId"] == b
+    for admin, writable in [(True, False), (False, True)]:
+        tablet = Session(local, {"owner": "owner", "admin": admin, "writable": writable})
+        assert "error" in await tablet.reply(req)
+    assert not local.store.read("dev/owner")["events"]
+    question = local.store.reply_status("dev/codex", a)["reply"]
+    local.operate(
+        "codex",
+        "send",
+        {
+            "to": "dev/opencode",
+            "text": "main",
+            "replyTo": question["eventId"],
+            "threadId": question["threadId"],
+            "caseId": question["caseId"],
+        },
+    )
+    assert phone.identity("codex")["workSummary"]["item"]["state"] == "running"
+    assert phone.identity("opencode")["workSummary"]["item"]["state"] == "ready"
+
+
+def test_unchanged_snapshot_reuses_work_without_replaying_lost_access(local, monkeypatch):
+    phone = Session(local, {"owner": "owner", "admin": True, "writable": True})
+    send(local)
+    old = phone.identity("codex")
+    phone.previous = ((), {"admin": {"identities":[old]}})
+    called = []
+    original = local.store.work_items
+
+    def record(owner):
+        called.append(owner)
+        return original(owner)
+
+    monkeypatch.setattr(local.store, "work_items", record)
+    assert phone.identity("codex")["workSummary"] == old["workSummary"]
+    assert not called
+    decide(local, local.store.collaborations.list()[0], "approve")
+    assert phone.identity("codex")["workSummary"]["item"]["state"] == "ready"
+    assert called == ["dev/codex"]
+    del local.cfg.agents["codex"].contacts["dev/bot"]
+    assert "workSummary" not in phone.identity("codex")
 
 
 def test_approval_scope_and_revocation(local):

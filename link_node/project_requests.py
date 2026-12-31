@@ -346,7 +346,7 @@ class Requests:
                         for (device,) in db.execute(
                             "SELECT id FROM devices WHERE admin=1 AND writable=1"
                         )
-                        for row in recent_sessions(db, device, self.pending)
+                        for row in recent_sessions(db, device, self)
                     }
                     for key in jobs.keys() - active:
                         if key in self.locks and self.locks[key].locked():

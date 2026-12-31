@@ -284,6 +284,18 @@
       "errors": [{"$ref": "#/components/errors/InvalidParams"}]
     },
     {
+      "name": "work.list",
+      "summary": "管理员按 Agent 只读查看协作，待处理和进行中的工作优先。",
+      "paramStructure": "by-name",
+      "params": [
+        {"name": "agent", "required": true, "schema": {"$ref": "../../common/v1/types.json#/definitions/Name"}},
+        {"name": "offset", "required": false, "schema": {"type": "integer", "minimum": 0, "default": 0}},
+        {"name": "limit", "required": false, "schema": {"type": "integer", "minimum": 1, "maximum": 50, "default": 25}}
+      ],
+      "result": {"name": "work", "schema": {"$ref": "schemas/results.json#/definitions/WorkPage"}},
+      "errors": [{"$ref": "#/components/errors/ReadOnly"}, {"$ref": "#/components/errors/InvalidParams"}]
+    },
+    {
       "name": "case.get",
       "summary": "按游标读取当前用户可见的协作记录。",
       "paramStructure": "by-name",
