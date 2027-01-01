@@ -63,13 +63,26 @@ cd ..
 python -m pytest -q tests/test_app.py
 ```
 
-[Android CI](../.github/workflows/android.yml) 使用临时测试证书验证构建。正式分发包由持有发布密钥的构建机签名。
+[Android CI](../.github/workflows/android.yml) 在 GitHub Actions 编译一次 ARM64 Release，保留两份测试产物 14 天。均不会触发手机 OTA。
 
-### 签名和发布
+| Actions 产物 | 用途 |
+|---|---|
+| `link-android-unsigned-arm64` | 未签名 APK 和配套的 `.sha256`，供发布机签名 |
+| `link-android-test-only-arm64` | 同一构建使用一次性证书签名，仅用于干净的测试设备。无法覆盖正式版或其他临时签名版 |
 
-1. 准备 Android Build Tools 和 OpenSSL。签名属性文件含 `storeFile`、`storePassword`、`keyAlias` 和 `keyPassword`。用 `LINK_ANDROID_KEY_PROPERTIES` 指定属性文件，`LINK_ANDROID_CERT` 指向同一别名导出的公开 PEM 证书。密钥库和密码文件留在仓库外，限制访问并分别备份。
-2. 更新 `pubspec.yaml` 的版本和递增构建号，更新[发布记录](../CHANGELOG.md)，提交并推送。运行 `scripts/package-android.sh`，脚本校验签名、架构和 ZIP 对齐，生成 `dist/link-app-<versionCode>-arm64-v8a.apk`。
-3. 验收后将同签名 ARM64 包按原文件名上传到 `link-app-v<版本>` 正式 Release。核对摘要，从旧版检查更新并测试安装。需要回退功能时用更高版本码重新构建。模拟器包仅在本机测试。
+### 本机独立签名
+
+1. 确认产物来自受信任的仓库和审核过的工作流运行，使用对应版本的源码。下载未签名产物并解压，保持 APK 和摘要文件同目录。随包摘要只检查传输完整性。
+2. 发布机安装 JDK 17、Android SDK Build Tools 和 OpenSSL。将 `LINK_ANDROID_KEY_PROPERTIES` 指向包含 `storeFile`、`storePassword`、`keyAlias` 和 `keyPassword` 的私有配置，`LINK_ANDROID_CERT` 指向该别名导出的公开 PEM 证书。签名密钥及密码文件只留在发布机。
+3. 从仓库根目录执行以下命令，传入实际的 APK 路径。签名步骤不会运行 Flutter 或 Gradle。
+
+```bash
+scripts/package-android.sh --sign /path/to/link-app-2094-arm64-v8a-unsigned.apk
+```
+
+脚本核对包名、版本码、ABI、摘要和 ZIP 对齐，拒绝已签名的包。签名并核对证书后输出 `dist/link-app-<versionCode>-arm64-v8a.apk`。本机需要从源码构建时，`scripts/package-android.sh --unsigned` 只编译，`scripts/package-android.sh` 编译并签名。
+
+正式发布前递增 `pubspec.yaml` 中的版本与构建号，更新[发布记录](../CHANGELOG.md)。验收后将原证书签名的 ARM64 文件按原文件名放入 `link-app-v<版本>` 正式 Release，再从旧版验证更新。回退功能时以更高的版本码重新构建。测试包不上传至 Releases。
 
 ### 模拟器验收
 
