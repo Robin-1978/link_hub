@@ -1,12 +1,21 @@
-# 受信用户内测
+# 自建 Link Hub
 
-服务器使用 Hub 离线包，电脑安装 Node 和可选的 MCP，手机安装签名 APK。中继和所有者节点都需要在线。消息、任务、权限和设备记录保存在所属节点。手机在前台订阅更新，重启后重新同步。管理员可在手机上批准联系人申请。首次绑定手机需在 Node 本机批准。当前版本没有锁屏系统推送。
+服务器运行一个 Hub，每台电脑运行自己的 Node。手机从 Node 的二维码取得 Hub 地址。只用一台电脑和一部手机也可以使用。
 
-## 服务器
+| 你要做什么 | 在哪里操作 |
+|---|---|
+| 部署中继，登记第一台电脑 | 服务器配置 `hub.json`，在第一台电脑输入独立令牌 |
+| 邀请更多电脑 | 已入网且获授权的 Node 生成一次性链接，新 Node 在本机输入 |
+| 让两个 Agent 工作 | 在各自 Node 上配对具体的 Agent |
+| 让手机管理电脑 | 用手机扫描该 Node 的绑定码，在电脑上确认 |
 
-使用单独的 Linux 普通用户，有 Python 3.10 或更高版本、venv、systemd 用户会话和 curl。域名指向自己的服务器。示例使用 TCP 8765，只开放所选中继端口。准备手机和电脑都信任的域名证书、完整证书链及匹配的私钥。限制服务用户对私钥的访问，不向手机分发 TLS 私钥或节点令牌。
+## 安装中继
 
-在新目录解压 `link-hub-server-*.tar.gz`，先核对可信渠道下发的归档 SHA-256，然后在解压目录运行以下命令。
+使用独立的 Linux 普通用户。需要 Python 3.10+、venv、systemd 用户会话和 curl。准备电脑与手机都信任的域名证书、完整证书链和匹配的私钥。示例使用 `relay.example` 和 TCP 8765，请替换成自己的地址。
+
+从源码制作离线包时，在仓库根目录执行 `bash scripts/package-hub.sh`。将 `dist/link-hub-server-*.tar.gz` 及通过可信渠道获得的摘要交给服务器。已有离线包时，从这里开始。
+
+在新目录中核对归档摘要、解压并进入包含 `install-hub.sh` 的目录。
 
 ```bash
 sha256sum -c SHA256SUMS
@@ -14,12 +23,14 @@ umask 077
 mkdir -p "$HOME/.config/link-hub"
 cp -n hub.example.json "$HOME/.config/link-hub/hub.json"
 chmod 600 "$HOME/.config/link-hub/hub.json"
-python3 -c 'import secrets; print(secrets.token_urlsafe(32))'
 ```
 
-用编辑器填写 `~/.config/link-hub/hub.json` 的 `cert`、`key` 绝对路径，把 `east` 的占位符替换为刚生成的令牌。单节点接手机可保留空的 `pairs`。每个静态节点独立生成令牌，安全交给对应节点所有者。固定路由可在两端已登记后指定，如 `[["east","west"]]`。
+编辑 `~/.config/link-hub/hub.json`。保留已有配置，首次安装时完成以下设置。
 
-如需使用识别号申请联系人，设置 `pairingDb` 为版本目录之外的数据库路径，配置检查会打开或初始化该库。需要由已登记的 `east` 邀请其他节点入网时，额外配置 `"sponsors": ["east"]`。新节点通过一次性入网链接自行生成凭据。入网后仅与可信 Agent 配对。新老 Agent 好友均可直接委托工作，具名任务和转委托由接收节点另行核验。
+- `cert` 和 `key` 填写服务用户可读的绝对路径。私钥留在服务器。
+- 在私有终端运行 `python3 -c 'import secrets; print(secrets.token_urlsafe(32))'`，用输出替换 `tokens.east` 的占位符。每个静态节点使用独立令牌，只通过安全渠道交给对应电脑。
+- 下文的入网流程需要识别号、联系人配对和一次性邀请。将 `pairingDb` 指向服务用户可写的持久路径，例如配置目录中的 `pairs.sqlite`。填写绝对路径，升级时保留数据库。
+- 要让首台节点邀请其他电脑，在同一配置中加入 `"sponsors": ["east"]`。这里填 Node 名称。`pairs` 可保持为空，预设节点路由时双方都要已登记。
 
 ```bash
 bash install-hub.sh
@@ -31,55 +42,42 @@ systemctl --user is-active link-hub.service
 loginctl show-user "$USER" -p Linger
 ```
 
-若显示 `Linger=no`，由管理员为这个服务账号执行 `loginctl enable-linger 用户名`，再验证用户退出后服务仍在运行。使用实际域名从另一台机器检查 HTTPS，预期响应为 `ok`。不要跳过证书校验。
+如需无人登录时运行，且显示 `Linger=no`，可由管理员为服务账号开启 lingering。使用另一台机器核对 `curl --fail --max-time 10 https://relay.example:8765/healthz` 返回 `ok`。反向代理还需将 `/link` 的 WebSocket 升级请求转发给 Hub。
+
+## 第一台 Node
+
+以下命令在装好 `link_node` 的电脑上执行，假设已安装并登录 OpenCode。使用尚未创建的数据目录。命令会在本机隐藏输入 `tokens.east`，请勿把令牌放进命令行、日志或聊天。
 
 ```bash
-curl --fail --max-time 10 https://relay.example:8765/healthz
-journalctl --user -u link-hub.service -n 50 --no-pager
+link_node init "$HOME/.link/node" east opencode --human owner --hub wss://relay.example:8765/link
+link_node serve "$HOME/.link/node" --web 8787
 ```
 
-健康检查只验证中继进程和 TLS 入口。另需执行下面的手机验收，才能确认节点路由和设备授权正常。
+保持服务运行，另开终端执行 `link_node console "$HOME/.link/node"`。仅在本机打开打印的网址，选择 Agent 并点「接入客户端」。用 `link_node doctor "$HOME/.link/node"` 检查 `hub` 为 `online`。若只配置了静态令牌与固定路由，未启用 `pairingDb`，控制通道会显示离线。此时需分别核对实际的节点与设备连接。
 
-## 新 Node 加入 Hub
+已经有数据目录时，沿用现有身份。已入网的节点可跳过初始化。本地模式的节点可以使用下一节的一次性链接。
 
-`invite-node` 只在已经加入 Hub、并被 Hub 配置为 `sponsors` 的 Node 上执行。它生成的是一次性入网链接，不是给当前 Node 自己使用的地址，也不是手机绑定二维码。
+## 邀请下一台 Node
 
-Hub 配置需要保留配对数据库，并明确允许哪个已登记节点邀请新 Node。
-
-```json
-{
-  "pairingDb": "/var/lib/link-hub/pairs.sqlite",
-  "sponsors": ["alpha"]
-}
-```
-
-在 `alpha` 所在机器生成链接：
+在运行中且已列入 `sponsors` 的电脑上执行下列命令。终端会显示一次性入网链接，请私下传递。
 
 ```bash
-link_node invite-node <alpha 的 Node 数据目录>
+link_node invite-node "$HOME/.link/node"
 ```
 
-把命令输出的完整 `wss://.../link#join=...` 链接通过安全渠道交给新机器。新机器可以用一次命令完成初始化和入网：
+在新电脑上选择适用的一种操作。新节点名示例为 `west`。
 
-```bash
-link_node bootstrap <新 Node 数据目录> june opencode --join 'wss://.../link#join=...'
-```
+| 新电脑状态 | 命令 |
+|---|---|
+| 全新目录，已安装 OpenCode | `link_node setup "$HOME/.link/node" west --client opencode --join` |
+| 已有运行中的本地 Node | `link_node join-hub "$HOME/.link/node"` |
 
-`bootstrap` 会生成并保存新 Node 的 Hub 凭据。入网失败会保留本地身份，稍后可启动 Node 后用本机控制台重试 `join-hub`。加入 Hub 后，再用识别号或地址申请联系人。联系人配对决定 Agent 能否通信，和 Node 入网是两个步骤。`bind-app` 只用于手机扫码绑定 Node 管理员。
+在隐藏提示处输入完整的 `wss://…/link#join=…` 链接。节点会生成自己的凭据。没有邀请权限时，Hub 管理员可为新的节点名分配独立静态令牌，按第一台电脑的步骤接入。
 
-如果 Hub 没有启用动态配对，管理员可以为新 Node 分配独立静态令牌。不要复用其他 Node 的令牌，也不要把 Hub 令牌放进聊天记录。
+## 验收和维护
 
-## 节点与手机
-
-1. 在电脑上安装 `link_node`。为本地 IDE 提供工具时再安装 `link_mcp`。命令示例见仓库 README 的「长期运行本机控制台」和「给个人设备授权」。每个节点使用自己的数据目录，控制台仅在本机开放。
-2. 节点的 Hub 地址填写 `wss://relay.example:8765/link` 并替换实际域名和端口，节点名称和令牌与服务端匹配。配置一个 Node 管理员和需要接入的本机 Agent，按需让 Agent 互为联系人。
-3. 用 `apksigner verify --verbose --print-certs` 核对 APK 签名与预先留存的开发证书 SHA-256。ARM64 手机安装 `arm64-v8a` 包，模拟器使用 `x86_64` 包。调试包与内测包签名不同，先核对并撤销旧设备授权，确认能重新绑定后再卸载旧调试包。
-4. 在 Node 网页或终端生成管理员二维码。App 扫码，双方逐段核对指纹后批准。手机绑定物理 Node，`owner`、Codex 和 OpenCode 只作为 Node 内的可切换身份。让已授权的 Agent 主动发起追问，手机回复，在 Agent 收件箱核对回复。旧版身份级绑定会在 App 里归并到同一个 Node，新的扫码流程不再接受身份级二维码。
-5. 在真实分离网络下测试 Wi-Fi 和移动网络切换，检查断线补收、重启恢复、任务追问与结果。最后撤销一台测试设备并确认它不能再同步新消息。撤销无法远程擦除已经显示的内容。
-
-## 变更与回滚
-
-- 变更前备份受限的 Hub 配置和可选配对库。停止 Node 后备份其整个私有数据目录，包含 SQLite、节点证书和密钥。只在可信环境中保存备份。
-- 在新解压目录运行 `bash install-hub.sh`。它先离线安装到独立目录，核对依赖和配置，成功后切换 `current` 并保留 `previous`。随后执行 `systemctl --user restart link-hub.service`，复测健康检查和消息往返。服务文件有变化时先重新安装文件并执行 `daemon-reload`。
-- 若新版异常，先恢复与旧版兼容的配置，在解压目录执行 `bash install-hub.sh rollback`，重启并复测。回滚仅切换 Hub 程序，首次安装没有上一版。更新 TLS 证书后也需重新检查配置并重启。
-- [手机更新](../link_app/README.md#应用更新)使用 GitHub Releases 和同一开发签名，沿用分包构建方式并递增版本号。需要退回代码时，以更高的版本号重新签发旧代码。将签名库及其密码配置分别妥善备份，不放进服务器包或代码仓库。
+- **手机**　在 Node 电脑上运行 `link_node bind-app "$HOME/.link/node"`。用 Link App 扫码，核对设备指纹后确认。切换 Wi-Fi 和移动网络，确认会话能恢复。`/healthz` 成功只说明入口可达。
+- **协作**　双方在控制台选中具体 Agent，按识别号或地址配对。只添加可信好友。配对后可直接委托工作，可能执行命令和修改文件。在 IDE 中用 `list_peers` 核对地址并实际交换一次请求与结果。
+- **检查**　修改配置后执行 `"$HOME/.local/share/link-hub/current/bin/link_hub" --check "$HOME/.config/link-hub/hub.json"`，通过后再重启。日志可用 `journalctl --user -u link-hub.service -n 50 --no-pager` 查看。
+- **升级**　先备份受限的配置、证书和配对库。使用 SQLite 备份或停机后复制数据库。进入新包目录运行 `bash install-hub.sh`。单元文件有变化时重新安装并执行 `systemctl --user daemon-reload`。随后执行 `systemctl --user restart link-hub.service` 并复测。
+- **回滚**　恢复与旧版匹配的配置后执行 `bash install-hub.sh rollback`，重启并复测。回滚只切换程序，首次安装没有上一版。

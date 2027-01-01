@@ -11,7 +11,7 @@
 | 个人设备 ↔ 所属节点 | [`link.device.v1`](device/v1/openrpc.json) | [绑定](device/v1/schemas/binding.json)、[快照](device/v1/schemas/snapshot.json)、[事件](device/v1/schemas/event.json)、[查询与提交结果](device/v1/schemas/results.json) | [设备示例](examples/device-v1.json) |
 | 节点 ↔ 节点 | [`linkhub.case.v1`](node/v1/openrpc.json) | [配对、握手和信令](node/v1/schemas/frames.json)、[事件](node/v1/schemas/event.json)、[消息和回执](node/v1/schemas/messages.json) | [节点示例](examples/node-v1.json) |
 
-设备在自己的节点上提交任务时使用 `task.create`。节点向对端投递时使用 `SendMessage`。两份示例中的任务 `t-2` 贯穿这两个阶段。旧设备只能操作绑定用户，新管理员设备可以切换本节点身份，节点间的事件另行核验发送节点和联系权限。
+设备通过 `message.send` 的 `work` 字段提交可跟踪的委托，Node 用 `SendMessage` 向对端投递。两份示例中的 `t-2` 演示保留的 `task.create` 报文与节点收据的对应关系。旧设备只能操作绑定用户，新管理员设备可以切换本节点身份，节点间的事件另行核验发送节点和联系权限。
 
 `link.device.v1` 是 App 与所属 Node 的设备安全和同步协议。App 的工作内容采用与 A2A `Message`、`Task`、`Artifact` 和状态更新对齐的模型，但设备绑定、证书、撤销、缓存和管理员操作仍属于 Link 设备协议。`linkhub.case.v1` 是节点间的 Link 传输协议，负责节点认证、P2P、Relay、幂等和附件回执。Link 使用 A2A 的业务语义，不暴露 A2A HTTP Gateway。
 

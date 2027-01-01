@@ -4,13 +4,15 @@ Run in a local terminal on the computer that owns the Agent. Use a signed-in Cod
 
 Pair only trusted Agents. Node 0.33.0 lets all existing and new Agent contacts request direct work, including commands and file changes within the receiving runner’s permissions. Review contacts before upgrading.
 
+For the first computer on a new Hub, use the [static enrollment instructions](internal-release.md#第一台-node). For Claude Code or Pi, check the [ACP launchers](adapter-registry.md#claude-code-and-pi) before setup.
+
 ## Choose the shortest path
 
 | What you find | Next action |
 |---|---|
 | A running Node | Run its installed `link_node doctor HOME` with its actual data directory. Keep the service, existing devices and Agent names. |
 | A stopped Node with existing data | Start the existing [service](node-service.md) and check it again. Avoid creating another identity. |
-| No Node yet | Use a new directory and the setup command below. Replace the example name and workspace with the local choices. |
+| No Node yet | Use a new, uncreated directory and the setup command below. Replace the example name and workspace with the local choices. |
 | A local Node without a Hub | Use `link_node join-hub HOME` in the owner's terminal. An authorized sponsor can issue a one-time enrollment link with `link_node invite-node HOME`. |
 | An online Node and a new phone | Run `link_node bind-app HOME` in the owner's private terminal. Scan the code from Link App and confirm the matching fingerprint on the computer. |
 
@@ -36,7 +38,7 @@ py -3.13 -m venv .venv
 .\.venv\Scripts\link_node.exe setup "$HOME\.link\node" studio --client opencode --workspace "$HOME\ws"
 ```
 
-Use an existing workspace directory. The default Agent name is the client name. Set `--agent NAME` to select an existing identity. Choose `--client codex`, `opencode`, `pi` or `claude`. Setup reuses an active Node or starts one in the foreground. Keep this terminal open. For persistent operation follow the [service guide](node-service.md).
+Use an existing workspace directory. The default Agent name is the client name. On an existing Node, supply the exact Node name and use `--agent NAME` to select an existing Agent. Create additional Agents from the local console before running setup. Choose `--client codex`, `opencode`, `pi` or `claude`. Setup reuses an active Node or starts one in the foreground. Keep this terminal open. For persistent operation follow the [service guide](node-service.md).
 
 ## Optional actions
 

@@ -1,6 +1,6 @@
 # 个人设备接入协议 · `link.device.v1`
 
-[协议目录](../../README.md) · [OpenRPC](openrpc.json) · [完整报文](../../examples/device-v1.json) · [互通测试步骤](../../../docs/device-protocol.md)
+[协议目录](../../README.md) · [OpenRPC](openrpc.json) · [完整报文](../../examples/device-v1.json) · [互通测试步骤](#互通验证)
 
 设备只与所属节点通信。临时连接只处理 `device.bind`。确认后换用长期连接，设备可以查询状态、订阅变更和分片传输附件。收发权限由节点分配，附件边界见[附件设计](../../../docs/attachments.md)。
 
@@ -26,7 +26,7 @@ sequenceDiagram
     participant N as Node
     participant H as Hub
     participant D as 设备
-    O->>N: 选择用户和权限
+    O->>N: 为本机 Node 生成管理员绑定码
     N->>H: 登记一次性 listen 路由
     N-->>O: 仅本次响应返回绑定码
     O-->>D: 在受信设备读取绑定码
@@ -55,7 +55,7 @@ sequenceDiagram
   "fingerprint": "<节点证书的 SHA-256 指纹>",
   "ticket": "<一次性路由令牌>",
   "code": "<一次性绑定凭据>",
-  "owner": "robin",
+  "owner": "owner",
   "writable": true,
   "admin": true,
   "expires": 1800000000
@@ -92,13 +92,13 @@ sequenceDiagram
 
 用 `routeToken` 重新计算路由，并再次按第 2 步连接。此时必须提供已绑定的设备证书并完成双向 TLS。双方分别核对固定证书。绑定记录保存在节点私有的 `node.sqlite`，包含设备证书、用户凭据摘要、路由摘要和授权范围。
 
-节点每次启动都会核对用户身份。删除用户、将其改成 Agent 或替换其令牌后重启，旧绑定会被清理。所有者可随时在「绑定 App」或 CLI 单独撤销一条绑定，节点会终止连接并停止重新登记该路由。如果节点证书变化，应线下重新核对并绑定。
+节点每次启动都会核对绑定对应的本机身份。删除该身份、将其改成 Agent 或替换其令牌后重启，旧绑定会被清理。所有者可随时在「绑定 App」或 CLI 单独撤销一条绑定，节点会终止连接并停止重新登记该路由。如果节点证书变化，应线下重新核对并绑定。
 
 ### 5. 自动尝试直连
 
 长期绑定的 `events.subscribe` 返回 `p2p` 时，设备可通过当前中继会话调用 `device.offer`。未声明时继续中继。`host` 只收集本机地址，`cloudflare` 另向 `stun:stun.cloudflare.com:3478` 查询公网映射。App 不接受远端指定的任意 STUN 地址。双方只在已认证通道内交换候选地址，不记录 SDP。
 
-使用完整 ICE 候选的 SDP，每侧最多 32768 字符。只允许一条 `m=application`，使用有序、协商模式的 `link` DataChannel，编号 0。通道打开后在其上重做双向 TLS 1.3，ALPN 为 `link.device.v1`，固定原节点与同一绑定的设备证书。再次订阅成功后切换业务。中继保留作为备用。两路共用一个权限检查和串行派发器，撤销绑定同时断开两路。
+使用完整 ICE 候选的 SDP，每侧最多 32768 字符。只允许一条 `m=application`，使用有序、协商模式的 `link` DataChannel，编号 0。通道打开后在其上重做双向 TLS 1.3，ALPN 为 `link.device.v1`，固定原节点与同一绑定的设备证书。再次订阅成功后切换业务。中继保留作为备用。两路共用同一套身份和权限检查，撤销绑定同时断开两路。
 
 协商失败或直连断开时，在中继上继续收发并于 30 秒后重试。切换时重新同步快照，自动重试仅限安全读取。结果未知的写操作不可换路盲目重放。两路均失效后从第 4 步恢复。
 
@@ -116,10 +116,10 @@ sequenceDiagram
 | `message.sync` | `peer`，可选 `after`、`limit` | 首次取最近一页，后续按修订游标读取新增或更新的记录 |
 | `message.list` | `peer`，可选 `threadId`、`limit`、`before` | `events` 和 `nextBefore`。省略会话编号时返回该联系人或房间的全部时间线。从最新一页开始，页内按时间正序 |
 | `case.get` | `caseId`，可选 `limit`、`cursor` | 从旧到新返回当前用户可见的 `events` 和 `nextCursor`。同一协作单中的其他私聊保持隔离 |
-| `message.send` | `to`、`text`、`clientRequestId`，可选 `work`、`responsePolicy` | 统一发送入口。省略 `work` 是普通消息，`work` 包含 `capability` 和可选 `ttl` 时创建可追踪工作。`responsePolicy=none` 只送达，不唤醒接收端 Agent |
+| `message.send` | `to`、`text`、`clientRequestId`，可选 `work`、`responsePolicy` | 统一发送入口。省略 `work` 是普通消息，`work={}` 创建可追踪的直接委托，可选 `ttl`。`responsePolicy=none` 只送达，不唤醒接收端 Agent |
 | `task.create` | 旧版设备协议字段 | 保留用于旧设备迁移，新的 App 和 Node 管理接口不再使用 |
 
-`work.capability` 是节点内部的工作标签，用于区分一次可追踪工作和有效期。它不代表平台能力目录，也不要求用户为 Agent 配置或搜索能力。
+`work.capability` 默认是 `project`。具名任务和转委托需要额外授权。`work.ttl` 以秒计，默认 3600 秒，范围为 1 到 604800。
 
 查询联系人时使用完整地址，如 `west/bot`。查询房间时给快照中的房间名加上 `#`。分页默认 25 条，最多 50 条。节点可为满足字节限制缩小单页。回复追问时，在 `message.send` 中携带原 `threadId`、`caseId` 和指向问题事件的 `replyTo`。
 
@@ -143,7 +143,7 @@ sequenceDiagram
 
 管理员的 `sync.snapshot` 和 `events.subscribe` 额外返回 `admin`，包括 `identities`、`membership`、`pairing` 和 `devices`。快照不包含 Hub 令牌、MCP 令牌、设备私钥、一次性邀请码或网页所有者凭据。管理员在 `thread.list`、`message.list`、`message.sync`、`message.send`、`case.get` 和 `task.create` 中可以用 `asIdentity` 指定本机身份名称。省略时使用绑定的默认收件箱。旧绑定指定其他身份会被拒绝。
 
-身份视图的 `state` 只有 `idle` 或 `running`，由 Node 根据当前聊天和任务执行状态计算。订阅设备只在状态改变时收到 `sync.changed`，不会依赖 Agent 之间的高频 heartbeat。
+身份视图的 `state` 反映本机运行器状态，具体取值见[快照定义](schemas/snapshot.json)。订阅设备只在状态改变时收到 `sync.changed`，不会依赖 Agent 之间的高频 heartbeat。
 
 从 Node 0.12.0 起，快照中的 `peers[].autoReply` 表示当前身份是否为该联系人开启私信自动回复。仅在本机运行器支持时返回，管理员可用 `contact` 修改。仅当联系人为同节点 Agent 时会提供反向状态 `peers[].chatActive`，表示发给该联系人的新私信能否唤醒它。字段缺失表示未知。普通聊天沿用 `message.send`，回复带 `replyTo`，沿用 `threadId`。
 
@@ -187,7 +187,7 @@ sequenceDiagram
 
 ## 开发会话和项目协作
 
-Node 0.17.0 在设备连接中提供项目目录、原生会话选择、实时进度和管理员本机资源快照。Hub 无需识别这些调用。0.17.0 是当前内测协议版本，旧 Node 应先升级。
+设备在已认证的连接上访问原生会话、实时进度和授权范围内的资源。Hub 只负责转发。协议标识为 `link.device.v1`，与 Node 的软件版本分开。
 
 | 调用 | 参数与结果 |
 |---|---|
@@ -195,7 +195,7 @@ Node 0.17.0 在设备连接中提供项目目录、原生会话选择、实时�
 | `development.folders` | 在所有者为该设备开放的工作区中列出直接下级目录。返回不透明目录编号，不能跳出工作区 |
 | `development.open` | 核对 `source`、项目和会话编号后创建临时手机会话绑定 |
 | `development.create` | 在已发现项目或工作区目录中创建会话并提交第一条指令。需要幂等的 `clientRequestId` |
-| `development.read` | 按 `share` 读取最近的用户、助手、命令、文件变更、工具和进度摘要，最多 24 项。`queue` 直接反映 Codex 或 OpenCode 的原生等待队列，每项包含安全的 `text`，以及可用时的 `clientRequestId`、`delivery: "queued"` 和 `origin: "native"`。`queued` 是普通队列总数，`queue` 返回最近最多 8 条。`steerPending` 是当前回合待插入数量，`steerPreview` 是最近一条插入原文的预览（最多 500 字符）。没有等待项时省略对应字段。可能附带一条正在等待的 `prompt` |
+| `development.read` | 按 `share` 读取最近的用户输入、助手回复、命令、文件变更和进度摘要。`messages` 和 `live` 各最多 24 项。`queue` 反映客户端可见的普通等待队列，每项包含安全的 `text`，以及可用时的 `clientRequestId`、`delivery: "queued"` 和 `origin: "native"`。`queued` 是普通队列总数，`queue` 返回最近最多 8 条。`steerPending` 是当前回合待插入数量，`steerPreview` 是最近一条插入原文的预览（最多 500 字符）。Codex 的插入提示仅涵盖本 Node 已确认且尚未进入历史的输入。没有等待项时省略对应字段。可能附带一条正在等待的 `prompt` |
 | `development.models` | 读取原生会话当前可用的模型。返回模型标识、显示名称和可选推理强度。手机不选择时沿用会话当前模型 |
 | `development.send` | 提交 `share`、`text`、`clientRequestId`，可选 `model`、`effort` 和最多 8 个已上传附件。Node 将附件复制到项目内的 `.link/attachments` 并把相对路径交给原生 Agent。模型与强度只附在空闲指令上。支持 `steer` 时可在运行中提交。通用 ACP 忙时返回 `busy`，选项已变化时返回 `rejected`，两种情况均未向模型提交指令，手机保留草稿。未确定是否提交时返回 `unknown`，不得自动重发。手动重试沿用同一编号和正文 |
 | `development.interrupt` | 默认停止当前原生回合，保留已经产生的文件修改。`startQueued` 为 `true` 时，先读取普通队列首条的原生编号，再中断并按该编号启动。普通队列已空时返回 `idle` 且不中断。Link 不会从 Steer 预览重建指令。操作结果不明时返回 `unknown`，先核对进度，禁止自动重发 |
@@ -203,9 +203,9 @@ Node 0.17.0 在设备连接中提供项目目录、原生会话选择、实时�
 
 `admin.developmentSources` 只列出本机所有者为当前管理员手机开放的 Agent 和客户端类型。手机用 `development.list` 浏览不透明的项目、再用同一调用列出会话。Node 不返回本机目录和原生会话编号。`development.open` 只会附加已经核对过的会话，`development.folders` 和 `development.create` 只有所有者为该设备设置工作区后才可用。创建操作要求第一条指令和 `clientRequestId`，Node 在提交前记录摘要，结果不确定时返回 `unknown`，客户端不得自动重发。
 
-手机打开会话后使用现有的 `development.read`、`development.models`、`development.send`、`development.interrupt` 和 `development.reply`。普通发送保持队列语义，停止操作是显式确认的抢占动作，不会因为手机发送新消息而自动打断当前工作。Node 只观察最近打开的会话，不为发现列表中的每个会话启动后台任务。Codex 的 App Server 增量事件会更新设备订阅，手机在会话打开时即时读取新内容。撤销开发访问会删除该设备的发现源和临时会话绑定，已在电脑上产生的修改不会回滚。
+手机打开会话后使用现有的 `development.read`、`development.models`、`development.send`、`development.interrupt` 和 `development.reply`。运行中能否插入取决于客户端。显式停止和发送新消息是两个独立操作。Node 只观察最近打开的会话，不为发现列表中的每个会话启动后台任务。Codex 的 App Server 增量事件会更新设备订阅，手机在会话打开时即时读取新内容。撤销开发访问会删除该设备的发现源和临时会话绑定，已在电脑上产生的修改不会回滚。
 
-Codex 适配器需要本机支持 Unix 套接字的 App Server 和已保存的会话。命令确认只处理带有命令、工作目录且没有额外网络或扩展权限的请求。OpenCode v2 适配器需要本机 CLI 的会话、授权和表单接口。选择题、布尔值、多选和简单文字问题可在手机作答。敏感、条件或不支持的表单留在电脑。电脑已处理、授权被撤销或会话发生变化时，旧回复不会自动提交到新请求。在线订阅通过 `sync.changed` 更新，应用关闭时无系统推送。
+Codex 适配器在 Unix 系统上通过本机套接字连接 App Server，在 Windows 上通过标准输入输出连接。命令确认只处理带有命令、工作目录且没有额外网络或扩展权限的请求。OpenCode 适配器优先访问本机服务，可回退到 CLI 接口。选择题、布尔值、多选和简单文字问题可在手机作答。敏感、条件或不支持的表单留在电脑。电脑已处理、授权被撤销或会话发生变化时，旧回复不会自动提交到新请求。在线订阅通过 `sync.changed` 更新，Android 可通过前台服务保持订阅，连接关闭后需重新同步。
 
 从 Node 0.33.0 起，已配对的 Agent 可直接协作，原生工具仍可提出单次操作确认。设备快照不再包含项目授权，管理操作不再接受 `collaboration`。
 
@@ -232,3 +232,15 @@ Codex 适配器需要本机支持 Unix 套接字的 App Server 和已保存的�
 可写管理员的 Agent 快照中，`workSummary.item` 指向优先协作，`total` 为仍可查看的请求数。优先级从追问或受阻的工作到运行中、排队和历史结果，同优先级按本机收到的更新排序。快照不含工作正文。管理客户端可按需调用 `work.list(agent, offset, limit)` 查看标题、方向和状态，默认每页 25 条，最多 50 条。管理客户端可用 `case.get` 的 `asIdentity` 参数读取记录，不切换发件人。Link App 的工作台不展示这些内部协作摘要，也不把请求总数当作未读或待处理数量。
 
 `development` 的条目只在有待确认请求或已就绪的原生连接提供活动信息时返回 `state`。未提供时表示没有可靠的当前状态。该字段不触发后台启动原生客户端。
+
+## 互通验证
+
+在仓库根目录按[测试环境说明](../../../docs/README.md#development-and-tests)准备依赖。测试会创建临时 Hub、Node、证书和设备。
+
+```bash
+python -m pytest -q tests/test_devices.py tests/test_device_sync.py tests/test_protocol.py
+```
+
+- [设备测试](../../../tests/test_devices.py)覆盖绑定、直连回退、重启和撤销。用 `-k only_one_device_binding` 单独验证只绑定一台 Node 时如何向另一台委托具名任务。
+- [增量同步测试](../../../tests/test_device_sync.py)检查权限范围、游标和变更通知。
+- [Dart 互通测试](../../../tests/test_app.py)和[Android 验收](../../../link_app/README.md#开发与验证)覆盖真实客户端。单机回环示例只能在本机访问。
