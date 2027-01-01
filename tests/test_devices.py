@@ -926,7 +926,12 @@ async def test_phone_controls_first_and_resumed_acp_turns_across_reconnect(site,
             assert (await settled())["state"] == "idle"
             await send("revoke")
             await wait(lambda: node.requests.active(share))
+            turn = node.requests.jobs[share]
             node.devices.revoke(ident)
-            await wait(lambda: share not in node.requests.jobs)
-            assert share not in node.requests.clients
+            # Revocation is synchronous. The cancellation loop removes the job
+            # before awaiting process shutdown and the client's done callback.
+            assert not node.store.db.execute("SELECT 1 FROM devices WHERE id=?", (ident,)).fetchone()
             assert not node.store.db.execute("SELECT 1 FROM development_sessions").fetchone()
+            await wait(lambda: turn.done() and share not in node.requests.clients)
+            assert share not in node.requests.jobs
+            assert share not in node.requests.pending
