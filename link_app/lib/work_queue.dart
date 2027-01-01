@@ -37,10 +37,11 @@ class WorkQueue extends StatelessWidget {
       onTap: () => showModalBottomSheet<void>(
         context: context,
         showDragHandle: true,
-        useSafeArea: true,
-        builder: (sheet) => ListenableBuilder(
-          listenable: work,
-          builder: (context, _) => _details(context),
+        builder: (sheet) => SafeArea(
+          child: ListenableBuilder(
+            listenable: work,
+            builder: (context, _) => _details(context),
+          ),
         ),
       ),
       child: Padding(

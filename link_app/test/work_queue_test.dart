@@ -326,6 +326,19 @@ void main() {
         await t.pump();
         expect(work.queued, 0);
         expect(find.text('插入 1 条 · different steer'), findsOneWidget);
+        // A three-button Android navigation bar must not cover the last line.
+        final scale = t.view.devicePixelRatio;
+        t.view.padding = FakeViewPadding(bottom: 48 * scale);
+        addTearDown(t.view.resetPadding);
+        await t.pump();
+        await t.tap(find.textContaining('different steer'));
+        await t.pumpAndSettle();
+        expect(
+          t.getBottomLeft(find.text('最近一条')).dy,
+          lessThanOrEqualTo(t.view.physicalSize.height / scale - 48),
+        );
+        Navigator.of(t.element(find.text('最近一条'))).pop();
+        await t.pumpAndSettle();
         expect(cache.development('s')!.containsKey('steerPreview'), isFalse);
         final fresh = WorkController(node, 's', provider);
         expect(fresh.steerPending, 0);
