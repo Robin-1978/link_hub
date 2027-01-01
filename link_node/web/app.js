@@ -31,7 +31,6 @@ const kind = {
   evidence: "证据",
 };
 const taskStatus = {
-  approval: "等待项目批准",
   ready: "待领取",
   running: "执行中",
   waiting: "等待补充",
@@ -138,8 +137,6 @@ async function refresh() {
   renderActors();
   renderContacts();
   renderChat();
-  const waiting = result.collaborations.filter((item) => !item.approved).length;
-  $("cooperate-label").textContent = waiting ? "项目协作 · " + waiting + " 项待确认" : "项目协作";
   const devices = JSON.stringify(result.devices);
   if (lastDevices !== devices) {
     lastDevices = devices;
@@ -223,7 +220,7 @@ function connectClient() {
         "当前服务账号找不到客户端。请检查安装路径和运行 Node 的用户。");
       action("绑定 App 与工作区", renderDevices);
       const directory = field("协作项目目录", "绝对路径，留空使用独立目录", agent.projectDirectory || "");
-      explain("仅用于其他 Agent 委托的项目工作。请指定实际项目，勿填多个仓库的上级目录。修改会撤销受影响的跨项目授权，后续协作需要重新确认。");
+      explain("仅用于其他 Agent 委托的项目工作。请指定实际项目，勿填多个仓库的上级目录。所有已配对的 Agent 好友都能在此目录发起工作。");
       action("保存协作目录", async () => {
         await modify("bind-project", {name: agent.name, directory: directory.value.trim() || null});
         closeDialog();
@@ -478,13 +475,14 @@ function newPair() {
   if (!snapshot.hub) return joinHub();
   openDialog("options", "添加联系人");
   info("发送身份", identityLabel(active()));
+  explain("配对后双方可直接发起协作，可能运行命令、修改文件并使用模型额度。请只添加可信好友。");
   const online = snapshot.membership.online;
   let target, note;
   if (online) {
     target = field("对方识别号或地址", "3821-9654 或 alpha/project-a");
     note = field("验证消息（选填）", "请勿填写敏感信息");
     note.maxLength = 100;
-    explain("仅填识别号时，由对方选择接收身份。识别号申请和验证消息经过 Hub。");
+    explain("仅填识别号时，由对方选择接收身份。");
     target.focus();
   } else explain("识别号服务未连接。请检查 Hub 是否已启用 pairingDb，或使用一次性邀请码。");
   action("输入邀请码", joinDialog, "");
@@ -533,9 +531,10 @@ function joinDialog() {
   if (pending(snapshot.pairing)) return renderPair();
   openDialog("join", "输入邀请码");
   info("申请使用的身份", identityLabel(active()));
+  explain("配对后双方可以直接委托对方执行工作，包括运行命令和修改文件。");
   const input = field("收到的一次性邀请码", "lh1.…", "", "textarea");
   input.rows = 3;
-  const hint = el("p", "请通过可信渠道核实对方身份。");
+  const hint = el("p", "请核实对方身份。");
   input.oninput = () => {
     const parts = input.value.trim().split(".");
     hint.textContent =
@@ -598,12 +597,12 @@ function renderPair() {
     $("actions").prepend(button("取消配对", () => decide("cancel")));
   if (p.status === "confirm") {
     $("content").append(el("label", "对方证书 SHA-256 指纹"), el("code", p.fingerprint));
-    explain("请与对方「网络与证书」中的指纹核对。支持聊天的 Agent 会自动回复新好友，使用本机模型额度。");
+    explain("请与对方核对指纹。配对后双方可直接协作，可能运行命令、修改文件并使用模型额度。");
     action("拒绝", () => decide("reject"), "danger");
     action("确认配对", () => decide("approve"));
   }
   if (p.status === "paired") {
-    explain("联系人已保存在本机。跨项目授权可在「项目协作」中管理。");
+    explain("已添加好友，可以直接协作。移除好友可停止后续协作。");
     action("开始会话", () => {
       closeDialog();
       return select(p.owner.split("/")[1], p.peer);
@@ -615,51 +614,20 @@ function renderPair() {
     action("重新配对", newPair);
   }
 }
-function collaborations() {
-  openDialog("collaborations", "项目协作");
-  explain("首次批准后，同方向的协作请求会自动放行。反方向需要单独批准。");
-  if (!snapshot.collaborations.length) explain("还没有跨项目协作。");
-  for (const route of snapshot.collaborations) {
-    const direction = route.source + " → " + route.target;
-    $("content").append(button((route.approved ? "已允许 · " : "待确认 · ") + direction, () => {
-      openDialog("collaboration", route.approved ? "撤销项目协作？" : "允许跨项目协作？");
-      info("协作方向", direction);
-      const decide = async (action) => {
-        await modify("collaboration", {id:route.id, action});
-        closeDialog();
-      };
-      if (route.approved) {
-        explain("撤销将取消未完成的工作。已经产生的更改会保留。");
-        action("确认撤销", () => decide("revoke"), "danger");
-      } else {
-        if (route.project) info("执行目录", route.project);
-        info(route.sender + " → " + route.recipient, route.preview);
-        explain("两个项目中已配对的 Agent 可按此方向自动执行本次和后续工作，可能修改文件或运行命令。");
-        action("拒绝", () => decide("reject"), "danger");
-        action("允许协作", () => decide("approve"));
-      }
-    }));
-  }
-}
 function permissions() {
   const target = peer;
   const id = name;
   const contact = active().peers.find((p) => p.address === target);
-  openDialog("policy", "联系人权限");
-  info("对方 → 本机", target + " → " + active().self);
+  openDialog("policy", "好友设置");
+  info("好友", target);
+  explain("双方可以直接委托工作。移除好友会取消本机未完成的委托。");
   let chat;
   if (typeof contact.autoReply === "boolean") {
     chat = field("私信自动回复", "", "", "select");
     chat.add(new Option("关闭", "off"));
     chat.add(new Option("开启", "on"));
     chat.value = contact.autoReply ? "on" : "off";
-    explain("开启后，对方发来的新私信会唤醒本机 Agent，使用本机模型额度。");
-  }
-  const legacy = contact.allowedIncomingTasks;
-  let skills;
-  if (legacy.length) {
-    skills = field("已有自动化授权", "", legacy.join(", "));
-    explain("仅用于兼容原有自动化。跨项目协作请在「项目协作」中管理。");
+    explain("只控制普通消息的回复，不影响协作。");
   }
   action(
     "移除联系人",
@@ -670,7 +638,7 @@ function permissions() {
           active().self +
           " 移除 " +
           target +
-          "？本机会停止与该联系人的后续收发，保留历史记录和已核验的证书。",
+          "？将停止与该联系人的后续收发，取消未完成的委托，保留历史记录和已核验的证书。",
       );
       action("取消", closeDialog, "");
       action(
@@ -684,13 +652,12 @@ function permissions() {
     },
     "danger",
   );
-  action("保存权限", async () => {
-    const allowed = skills ? [...new Set(skills.value.split(/[,，\s]+/).filter(Boolean))] : legacy;
-    const data = { name: id, address: target, allowed };
+  action("保存", async () => {
+    const data = { name: id, address: target, allowed: contact.allowedIncomingTasks };
     if (chat && (chat.value === "on") !== contact.autoReply) data.autoReply = chat.value === "on";
     await modify("contact", data);
     closeDialog();
-    notify("本机权限已更新");
+    notify("好友设置已保存");
   });
 }
 function addIdentity() {
@@ -718,7 +685,7 @@ function localChat() {
   }
   const who = field("选择同一节点上的身份", "", "", "select");
   for (const i of contacts) who.add(new Option(identityLabel(i), i.name));
-  explain("这两个身份将互为联系人，消息直接在本机投递。支持聊天的 Agent 会自动回复新好友，已有权限保持不变。");
+  explain("两个 Agent 会成为好友并可互相发起工作，可能运行命令和修改文件。");
   action("开始会话", async () => {
     await modify("local", { name, other: who.value });
     const target = snapshot.nodeId + "/" + who.value;
@@ -898,7 +865,6 @@ $("mode").onchange = () => setReply(null);
 $("clear").onclick = () => setReply(null);
 $("network-info").onclick = network;
 $("device-info").onclick = renderDevices;
-$("cooperate").onclick = collaborations;
 $("permissions").onclick = permissions;
 $("threads").onclick = () => showThreads().catch((e) => report(e.message));
 $("query").oninput = renderContacts;

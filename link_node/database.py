@@ -77,10 +77,6 @@ def open_database(path):
         CREATE TRIGGER IF NOT EXISTS revoke_sources AFTER DELETE ON devices BEGIN
             DELETE FROM development_sources WHERE device=OLD.id;
         END;
-        CREATE TABLE IF NOT EXISTS collaborations(
-            id TEXT PRIMARY KEY, source TEXT NOT NULL, target TEXT NOT NULL,
-            policy TEXT NOT NULL, approved INTEGER NOT NULL DEFAULT 0,
-            UNIQUE(source,target));
         CREATE TABLE IF NOT EXISTS direct_paths(
             peer TEXT PRIMARY KEY, verified INTEGER NOT NULL,
             local_pin BLOB NOT NULL, remote_pin BLOB NOT NULL,
@@ -191,8 +187,6 @@ def open_database(path):
         if "client_session" not in {row["name"] for row in db.execute("PRAGMA table_info(events)")}:
             # Local-only correlation for outgoing MCP requests. Never part of Event.
             db.execute("ALTER TABLE events ADD COLUMN client_session TEXT")
-        if "collaboration" not in {row["name"] for row in db.execute("PRAGMA table_info(tasks)")}:
-            db.execute("ALTER TABLE tasks ADD COLUMN collaboration TEXT")
         if "accessed" not in {row["name"] for row in db.execute("PRAGMA table_info(attachments)")}:
             db.execute("ALTER TABLE attachments ADD COLUMN accessed INTEGER NOT NULL DEFAULT 0")
             db.execute("UPDATE attachments SET accessed=created WHERE accessed=0")
@@ -236,7 +230,6 @@ def open_database(path):
                 "DELETE FROM project_receipts WHERE share=? AND request=?",
                 (row["share"], row["request"]),
             )
-        db.execute("CREATE INDEX IF NOT EXISTS collaboration_tasks ON tasks(collaboration,status)")
         db.execute("""CREATE INDEX IF NOT EXISTS chat_queue ON events(owner,seq)
                       WHERE chat='ready'""")
         db.execute("""CREATE INDEX IF NOT EXISTS ready ON tasks(owner)

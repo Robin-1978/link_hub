@@ -45,7 +45,7 @@ def machine(tmp_path):
     node.store.db.close()
 
 
-def test_only_new_contacts_get_chat_and_never_task_access(machine, tmp_path):
+def test_pairing_preserves_existing_chat_and_named_automation_settings(machine, tmp_path):
     machine.sync_links = lambda: None
     initialize(tmp_path / "west", "west", ["client"])
     pem = (tmp_path / "west/west.crt").read_text()

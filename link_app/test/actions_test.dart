@@ -387,7 +387,6 @@ void main() {
           {'kind': 'result', 'agent': 'robin', 'peer': peer, 'caseId': 'case1'},
           {'kind': 'permission', 'share': 'native'},
           {'kind': 'finished', 'share': 'native'},
-          {'kind': 'approval'},
         ],
       });
       await t.pump();
@@ -396,7 +395,6 @@ void main() {
         'result',
         'permission',
         'finished',
-        'approval',
       ]);
       await t.pumpWidget(
         MaterialApp(

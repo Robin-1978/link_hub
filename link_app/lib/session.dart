@@ -162,9 +162,6 @@ class NodeSession extends ChangeNotifier {
     );
   }
 
-  List<Json> get collaborations =>
-      (admin?['collaborations'] as List?)?.cast<Json>() ?? const [];
-
   String? pendingPrompt(String share) =>
       projects.where((p) => p['id'] == share).firstOrNull?['pending'];
 
@@ -459,7 +456,6 @@ class NodeSession extends ChangeNotifier {
       // in-memory view across a broken connection, never replay a cold inbox.
       final reconnect = synced != null && onAlert != null;
       final before = reconnect ? projects : const <Json>[];
-      final routes = reconnect ? collaborations : const <Json>[];
       final prior = reconnect && personal
           ? Map.of(history)
           : const <String, History>{};
@@ -479,7 +475,7 @@ class NodeSession extends ChangeNotifier {
       await _readNodeVersion(channel);
       await _sync(channel, initial: true);
       if (reconnect && _channel == channel && canSend) {
-        _recoverAlerts(before, routes, prior);
+        _recoverAlerts(before, prior);
       }
     } catch (e) {
       if (identical(_connecting, attempt)) _disconnect(_problem(e));
@@ -488,11 +484,7 @@ class NodeSession extends ChangeNotifier {
     }
   }
 
-  void _recoverAlerts(
-    List<Json> before,
-    List<Json> routes,
-    Map<String, History> prior,
-  ) {
+  void _recoverAlerts(List<Json> before, Map<String, History> prior) {
     final previous = {for (final p in before) p['id']: p};
     for (final project in projects) {
       final share = project['id'];
@@ -506,12 +498,6 @@ class NodeSession extends ChangeNotifier {
           'share': share,
         });
       }
-    }
-    if (collaborations.any(
-      (c) =>
-          c['approved'] == false && !routes.any((old) => old['id'] == c['id']),
-    )) {
-      onAlert?.call(device.id, {'kind': 'approval'});
     }
     if (!personal) return;
     for (final entry in prior.entries) {

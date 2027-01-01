@@ -14,7 +14,7 @@ from test_network import start, until
 
 from examples.demo import call, client
 from link_hub.__main__ import Relay
-from link_node import development, owner_cli
+from link_node import owner_cli
 from link_node.__main__ import Node
 from link_node.config import Agent, Config, Direct, Hub, LinkMcp, Runner, initialize
 from link_node.device_api import Session
@@ -109,12 +109,6 @@ async def test_two_nodes_bound_project_verification_and_review(homes):
             return await east.wait_reply(token, item["eventId"], timeout=10)
 
         first = send("test project", work={})
-        await until(lambda: bool(west.store.collaborations.list()))
-        with pytest.raises(ValueError):
-            development.bind_project(west, "user", None)
-        assert west.store.collaborations.list()[0]["project"] == repo.name
-        grant = west.store.collaborations.list()[0]["id"]
-        west.store.collaborations.decide(grant, "approve")
         answer = await result(first)
         assert answer["outcome"] == "verified"
         assert answer["reply"]["verification"] == "check.py passed via session/new"
@@ -185,11 +179,6 @@ async def test_live_opencode_via_link_mcp(homes):
                 work={},
                 **({"threadId": thread} if thread else {}),
             )
-            if not thread:
-                await until(lambda: bool(west.store.collaborations.list()))
-                west.store.collaborations.decide(
-                    west.store.collaborations.list()[0]["id"], "approve"
-                )
             thread = ref["threadId"]
             for _ in range(6):
                 result = await call(mcp, "wait_reply", eventId=ref["eventId"], timeout=45)
@@ -250,7 +239,7 @@ async def test_live_opencode_delegates_and_resumes(homes):
                 "edit files, contact other peers or use shell for messaging. If subtasks already "
                 "exist, do not send again. Report the current WEST code in verification."
             )
-            # Disconnect the real device transport after acceptance, before approval.
+            # Disconnect the real device transport immediately after acceptance.
             params = {
                 "to": "east/user",
                 "work": {},
@@ -263,10 +252,6 @@ async def test_live_opencode_delegates_and_resumes(homes):
                 ref = (await phone.call(channel, "message.send", **params))["result"]
             thread = ref["threadId"]
             for _ in range(1200):
-                for grant in west.store.collaborations.list():
-                    if not grant["approved"]:
-                        assert turn == 1 and grant["sender"] == "east/user"
-                        west.store.collaborations.decide(grant["id"], "approve")
                 result = east.store.reply_status("east/source", ref["eventId"])
                 if result["state"] in {"completed", "blocked", "rejected", "canceled"}:
                     break

@@ -95,11 +95,6 @@ class Development(Model):
     workspace: str | None = None
 
 
-class Collaboration(Model):
-    id: ID
-    action: Literal["approve", "reject", "revoke"]
-
-
 class ClearConversation(Actor):
     peer: Address
     threadId: ID
@@ -193,7 +188,6 @@ class Management:
             "identities": identities,
             "pairing": self.pairing.state,
             "devices": node.devices.state(),
-            "collaborations": node.store.collaborations.list(),
             "attachments": node.store.attachments.stats(),
         }
         for identity in identities:
@@ -287,7 +281,6 @@ class Management:
             "request": RequestContact,
             "decision": PairDecision,
             "contact": Contact,
-            "collaboration": Collaboration,
             "send": Message,
             "task": Task,
             "attachments-clear": Model,
@@ -336,11 +329,6 @@ class Management:
             self.pairing.request(data.name, data.target.strip(), data.note)
         elif operation == "decision":
             self.pairing.decide(data.id, data.action, data.name)
-        elif operation == "collaboration":
-            for task in node.store.collaborations.decide(data.id, data.action):
-                if task in node.running:
-                    node.running[task].cancel()
-            self.revision += 1
         elif operation == "contact":
             update(node, data.name, data.address, data.allowed, auto_reply=data.autoReply)
             self.revision += 1

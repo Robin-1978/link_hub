@@ -8,6 +8,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 
 from .config import Agent, Config
+from .events import Event
 from .local import save
 from .sessions import prune_sessions
 
@@ -125,12 +126,6 @@ def add_contact(agent, address):
             agent.chatFrom.append(address)
 
 
-def prune_collaborations(node):
-    for task_id in node.store.collaborations.prune():
-        if task_id in node.running:
-            node.running[task_id].cancel()
-
-
 def connect_local(node, name, other):
     path, change = editable(node)
     if name == other or other not in change.agents:
@@ -141,17 +136,22 @@ def connect_local(node, name, other):
     for local in [name, other]:
         node.cfg.agents[local].contacts = change.agents[local].contacts
         node.cfg.agents[local].chatFrom = change.agents[local].chatFrom
-    prune_collaborations(node)
 
 
-def ensure_idle(node, name, address):
+def cancel_revoked(node, name, peer):
     owner = f"{node.cfg.nodeId}/{name}"
-    if node.store.db.execute(
-        """SELECT 1 FROM tasks WHERE owner=? AND json_extract(request,'$.sender')=?
-           AND status IN ('approval','ready','running','waiting','waiting_children') LIMIT 1""",
-        (owner, address),
-    ).fetchone():
-        raise ValueError("请先完成或取消与此联系人的进行中任务")
+    rows = node.store.db.execute(
+        """SELECT id,version,request FROM tasks WHERE owner=? AND json_extract(request,'$.sender')=?
+           AND status NOT IN ('completed','canceled','expired')""",
+        (owner, peer),
+    ).fetchall()
+    for key, version, request in rows:
+        try:
+            node.store.authorize(Event.model_validate_json(request), True)
+        except ValueError:
+            node.store.cancel(owner, key, version, notify_optional=True)
+            if job := node.running.get(key):
+                job.cancel()
 
 
 def update(node, name, address, allowed, *, certificate=None, auto_reply=None):
@@ -162,8 +162,6 @@ def update(node, name, address, allowed, *, certificate=None, auto_reply=None):
     if certificate is None:
         if address not in contact:
             raise ValueError("未知联系人")
-        if allowed is None or not set(contact[address]).issubset(allowed):
-            ensure_idle(node, name, address)
     else:
         if peer == cfg.nodeId:
             raise ValueError("不能与本节点配对")
@@ -172,7 +170,7 @@ def update(node, name, address, allowed, *, certificate=None, auto_reply=None):
     agent = change.agents[name]
     if certificate is not None:
         add_contact(agent, address)
-    edited = agent.contacts
+    changes = [(name, address)]
     if auto_reply is not None:
         if allowed is None or certificate is not None or not agent.chat_enabled:
             raise ValueError("请先配置可自动应答的 ACP 或 Codex 运行器")
@@ -185,46 +183,48 @@ def update(node, name, address, allowed, *, certificate=None, auto_reply=None):
             cfg.agents[other].human or cfg.agents[name].human
         ):
             raise ValueError("本机 owner 联系人不能移除")
-        del edited[address]
-        agent.chatFrom = [p for p in agent.chatFrom if p != address]
         if peer == cfg.nodeId:
-            reverse = f"{peer}/{name}"
-            ensure_idle(node, other, reverse)
-            change.agents[other].contacts.pop(reverse, None)
-            change.agents[other].chatFrom = [
-                p for p in change.agents[other].chatFrom if p != reverse
-            ]
+            changes.append((other, f"{peer}/{name}"))
+        for owner, source in changes:
+            target_agent = change.agents[owner]
+            target_agent.contacts.pop(source, None)
+            target_agent.chatFrom = [p for p in target_agent.chatFrom if p != source]
+            access = target_agent.runner and target_agent.runner.linkMcp
+            if access:
+                access.contacts.pop(source, None)
+                if access.sources is not None:
+                    access.sources.pop(source, None)
+                if not access.contacts:
+                    target_agent.runner.linkMcp = None
         if change.direct and change.direct.peers is not None and peer not in change.peers:
             # An empty allowlist must stay empty when the last peer is removed.
             change.direct.peers = [p for p in change.direct.peers if p != peer]
     else:
-        edited[address] = allowed
+        agent.contacts[address] = allowed
     # Revalidate runner dependencies, addresses, and capability names before writing.
     change = Config.model_validate(change.model_dump())
     if certificate is not None and not target.exists():
         save(target, cert.public_bytes(serialization.Encoding.PEM))
     save(path, (change.model_dump_json(indent=2) + "\n").encode())
-    cfg.agents[name].contacts = change.agents[name].contacts
-    cfg.agents[name].chatFrom = change.agents[name].chatFrom
+    for owner, _ in changes:
+        current, updated = cfg.agents[owner], change.agents[owner]
+        current.contacts, current.chatFrom = updated.contacts, updated.chatFrom
+        if current.runner:
+            current.runner.linkMcp = updated.runner.linkMcp
     node.store.changed.set()
-    if peer == cfg.nodeId:
-        cfg.agents[other].contacts = change.agents[other].contacts
-        cfg.agents[other].chatFrom = change.agents[other].chatFrom
     cfg.direct = change.direct
     # Revocation also invalidates a pending or in-flight turn, even if the
     # contact is immediately allowed again before its process exits.
-    changes = [(name, address)]
-    if peer == cfg.nodeId:
-        changes.append((other, f"{peer}/{name}"))
     with node.store.db as db:
         for owner, source in changes:
+            if allowed is None or not set(contact.get(address, [])).issubset(allowed):
+                cancel_revoked(node, owner, source)
             if source not in cfg.agents[owner].chatFrom:
                 db.execute(
                     "UPDATE events SET chat=NULL WHERE owner=? AND peer=? AND chat IS NOT NULL",
                     (f"{cfg.nodeId}/{owner}", source),
                 )
     prune_sessions(node.store.db, cfg, node.home)
-    prune_collaborations(node)
     if allowed is None:
         node.store.prune_paths()
         with node.store.db as db:

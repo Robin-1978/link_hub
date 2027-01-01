@@ -1,6 +1,6 @@
 # Link Hub 产品后续优化路线图
 
-2027-01-01 更新。当前版本为 Node 0.32.3、MCP 0.11.1、App 0.0.89。本次变更见[会话控制和同步恢复](release-089.md)。
+2027-01-01 更新。当前版本为 Node 0.33.0、MCP 0.11.2、App 0.0.90。本次变更见[好友直接协作](release-090.md)。
 
 ## 0.32.0 已验收范围
 
@@ -79,7 +79,6 @@ App 和 Node 只使用 `work.type` 作为工作类型。原始 `kind` 只属于�
 - `received`
 - `running`
 - `waiting_input`
-- `waiting_approval`
 - `completed`
 - `failed`
 - `cancelled`
@@ -165,7 +164,6 @@ A2A 需要少量 Link 扩展来表达本地身份和执行边界。
 - `link.agentId`
 - `link.threadId`
 - `link.clientRequestId`
-- `link.approvalId`
 - `link.attachmentId`
 - `link.executionMode`
 - `link.sourceDevice`
@@ -217,7 +215,6 @@ Node 发送低频状态更新：
 - `queued`
 - `running`
 - `waiting_input`
-- `waiting_approval`
 - `completed`
 - `failed`
 - `unknown`
@@ -250,7 +247,7 @@ Node 发送低频状态更新：
 
 ### 收件箱
 
-工作台保留收件箱入口、未读数字和待处理数量。收件箱按动态、全部记录、附件筛选。标记已读保留待答问题。点开来信，在原话题回复。原生确认请求和跨项目审批在工作台直接处理。
+工作台保留收件箱入口、未读数字和待处理数量。收件箱按动态、全部记录、附件筛选。标记已读保留待答问题。点开来信，在原话题回复。配对和原生操作确认在工作台直接处理。
 
 ### 附件
 

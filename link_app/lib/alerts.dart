@@ -26,7 +26,6 @@ class WorkAlerts {
   static Future<void> post(String device, Json hint, bool english) async {
     final labels = switch (hint['kind']) {
       'permission' => ('工作会话需要确认', 'A session needs your approval'),
-      'approval' => ('有新的跨项目协作申请', 'A project needs approval'),
       'question' => ('协作中有问题需要答复', 'An Agent needs your answer'),
       'blocked' => ('工作需要核对', 'Work needs your attention'),
       'result' => ('协作已返回结果', 'A result is ready'),

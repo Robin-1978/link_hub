@@ -84,9 +84,6 @@ void main() {
             {'id': 'approval', 'state': 'waiting', 'pending': 'new'},
             {'id': 'old', 'state': 'waiting', 'pending': 'same'},
           ],
-          'collaborations': <Json>[
-            {'id': 'pair', 'approved': false},
-          ],
         };
       reconnect.items.add({
         ...question,
@@ -124,7 +121,6 @@ void main() {
         expect(alerts.map((a) => a['kind']), [
           'finished',
           'permission',
-          'approval',
           'result',
         ]);
         expect(alerts.last['caseId'], 'c2');

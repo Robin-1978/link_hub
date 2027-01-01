@@ -69,21 +69,6 @@ class NativeSession:
             request.get("origin"),
             bool(request.get("replyTo")),
         ]
-        # Resolve the same local grant on either side of a discussion/work
-        # transition. Crossing the approval boundary starts a fresh context.
-        self.grant = None
-        if direct:
-            groups = node.store.collaborations
-            pair = groups.group(self.peer), groups.group(self.owner)
-            row = node.store.db.execute(
-                "SELECT id FROM collaborations WHERE source=? AND target=? AND approved=1", pair
-            ).fetchone()
-            if row:
-                self.grant = row["id"]
-        elif request.get("kind") == "request_task":
-            self.grant = node.store.task(self.owner, request["eventId"])["collaboration"]
-        if self.grant:
-            scope.append(self.grant)
         # A chat must never resume a project-bound execution context.
         self.directory = agent.runner.projectDirectory if capability == "project" else None
         if self.directory:
@@ -108,14 +93,6 @@ class NativeSession:
     def save(self):
         if not self.policy or self.policy != _policy(
             self.node.cfg, self.node.home, self.owner, self.peer
-        ):
-            return
-        if (
-            self.grant
-            and not self.grant.startswith("same:")
-            and not self.node.store.db.execute(
-                "SELECT 1 FROM collaborations WHERE id=? AND approved=1", (self.grant,)
-            ).fetchone()
         ):
             return
         with self.node.store.db as db:

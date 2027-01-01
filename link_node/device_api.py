@@ -88,8 +88,6 @@ class Session:
                 "attachments": self.node.store.attachments.stats(),
             }
             if self.binding["writable"]:
-                if routes := self.node.store.collaborations.list():
-                    view["admin"]["collaborations"] = routes
                 granted = projects.shares(
                     self.node.store.db, self.binding["id"], self.node.requests
                 )
@@ -163,9 +161,6 @@ class Session:
                     alerts[share] = {"kind": "permission", "share": share}
                 elif last.get("state") in ("running", "waiting") and project.get("state") in ("idle", "failed"):
                     alerts[share] = {"kind": "blocked" if project["state"] == "failed" else "finished", "share": share}
-            seen = {c["id"] for c in prior.get("collaborations", [])}
-            if any(not c["approved"] and c["id"] not in seen for c in admin.get("collaborations", [])):
-                alerts["workbench"] = {"kind": "approval"}
         return {
             **({"alerts": list(alerts.values())[-8:]} if alerts else {}),
             **({"projects": projects_changed} if self.admin and previous else {}),

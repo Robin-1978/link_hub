@@ -509,46 +509,6 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
   }
-  testWidgets('cross-project trust is directional and can be revoked', (
-    tester,
-  ) async {
-    final route = <String, dynamic>{
-      'id': 'once',
-      'source': 'west/app',
-      'target': 'east/ops',
-      'approved': false,
-      'sender': 'west/a',
-      'recipient': 'east/b',
-      'preview': 'Run tests',
-    };
-    final fake = FakeNode()
-      ..admin = {
-        'identities': <Json>[],
-        'collaborations': [route],
-      };
-    final session = createSession(fake, admin: true);
-    await session.start();
-    for (final granted in [false, true]) {
-      route['approved'] = granted;
-      await session.refresh();
-      expect(Inbox([session]).collaborations.length, granted ? 0 : 1);
-      await tester.pumpWidget(
-        MaterialApp(home: Scaffold(body: CollaborationCard(session, route))),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.text(granted ? '撤销' : '查看'));
-      await tester.pumpAndSettle();
-      expect(find.text('west/app → east/ops'), findsWidgets);
-      if (!granted) expect(find.text('Run tests'), findsOneWidget);
-      await tester.tap(find.text(granted ? '确认撤销' : '允许协作'));
-      await tester.pumpAndSettle();
-      expect(fake.writes.last, {
-        'operation': 'collaboration',
-        'data': {'id': 'once', 'action': granted ? 'revoke' : 'approve'},
-      });
-    }
-  });
-
   for (final provider in ['codex', 'opencode']) {
     testWidgets('$provider prompt, queue and revoke', (tester) async {
       final permission = provider == 'codex';
@@ -1363,7 +1323,7 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
-  testWidgets('chat grant is independent of the allowed task list', (
+  testWidgets('friendship allows work independently of private replies', (
     tester,
   ) async {
     final fake = FakeNode()
@@ -1397,6 +1357,8 @@ void main() {
     await tester.ensureVisible(find.text(peer));
     await tester.tap(find.text(peer));
     await tester.pumpAndSettle();
+    expect(find.textContaining('已配对，可直接协作'), findsOneWidget);
+    expect(find.textContaining('项目协作'), findsNothing);
     await tester.tap(find.text('私信自动回复'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('保存'));

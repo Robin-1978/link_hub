@@ -171,7 +171,7 @@ class _AdminPageState extends State<AdminPage> {
         tr(context, 'Agent 名称', 'Agent name'),
         'Starts with a lowercase letter. Numbers and hyphens are allowed',
       ),
-      _ => ('联系人', '', ''),
+      _ => (tr(context, '联系人', 'Contact'), '', ''),
     };
     String value = '';
     bool? autoReply = contact?['autoReply'];
@@ -190,6 +190,12 @@ class _AdminPageState extends State<AdminPage> {
                     ? peerLabel(address)
                     : '${peerLabel(contact["address"])} → ${peerLabel(address)}',
               ),
+              if (contact != null)
+                const LocalizedText(
+                  '已配对，可直接协作。移除好友会取消未完成的委托。',
+                  english:
+                      'Paired Agents can work together. Removing the contact cancels unfinished requests.',
+                ),
               if (autoReply != null)
                 StatefulBuilder(
                   builder: (context, rebuild) => SwitchListTile(
@@ -199,9 +205,9 @@ class _AdminPageState extends State<AdminPage> {
                       english: 'Private-message auto-reply',
                     ),
                     subtitle: LocalizedText(
-                      '新私信会唤醒本机 Agent，使用本机模型额度。',
+                      '只控制普通消息的回复，不影响协作。',
                       english:
-                          'New private messages wake the local Agent and use its model quota.',
+                          'Controls replies to messages. Work requests remain enabled.',
                     ),
                     value: autoReply!,
                     onChanged: (v) => rebuild(() => autoReply = v),
@@ -232,9 +238,9 @@ class _AdminPageState extends State<AdminPage> {
                   ),
                 ),
                 LocalizedText(
-                  '只填识别号时由对方选择接收身份。申请和验证消息经过 Hub。',
+                  '仅填识别号时由对方选择 Agent。配对后双方可直接发起工作，包括运行命令和修改文件。请只添加可信好友。',
                   english:
-                      'When you enter only a number, the other side chooses the receiving identity. Requests and verification messages go through the Hub.',
+                      'With a number alone the other side chooses the Agent. Paired Agents can request work that runs commands or changes files. Only add trusted contacts.',
                 ),
               ] else if (contact == null)
                 LocalizedText(
@@ -279,7 +285,7 @@ class _AdminPageState extends State<AdminPage> {
           !await _confirm(
             context,
             '移除联系人？',
-            '将从 ${peerLabel(address)} 移除 ${peerLabel(contact!["address"])}，保留历史记录。',
+            '将从 ${peerLabel(address)} 移除 ${peerLabel(contact!["address"])}，取消未完成的委托，保留历史记录。',
           )) {
         return;
       }
@@ -556,9 +562,9 @@ class _AdminPageState extends State<AdminPage> {
                 p['fingerprint'],
               ),
               const LocalizedText(
-                '支持聊天的 Agent 会自动回复新好友，使用本机模型额度。',
+                '配对后双方可直接发起工作，可能运行命令、修改文件并使用模型额度。请只添加可信好友。',
                 english:
-                    'Agents that support chat can automatically reply to new contacts using the local model quota.',
+                    'Paired Agents can request work that runs commands, modifies files and uses model quota. Only add trusted contacts.',
               ),
               const SizedBox(height: 12),
               Wrap(
@@ -627,11 +633,6 @@ class _AdminPageState extends State<AdminPage> {
                   Text(node.status, style: const TextStyle(color: amber)),
                 if (busy) const LinearProgressIndicator(),
                 if (node.pairing.isNotEmpty) pairing(node.pairing),
-                if (node.collaborations.isNotEmpty) ...[
-                  const Section('项目协作', english: 'Project collaboration'),
-                  for (final route in node.collaborations)
-                    CollaborationCard(node, route),
-                ],
                 if (node.attachmentStats.isNotEmpty)
                   Card(
                     child: ExpansionTile(
@@ -867,122 +868,5 @@ class _AdminPageState extends State<AdminPage> {
         ),
       );
     },
-  );
-}
-
-class CollaborationCard extends StatelessWidget {
-  const CollaborationCard(this.node, this.route, {super.key});
-  final NodeSession node;
-  final Json route;
-
-  bool get granted => route['approved'] == true;
-  String get direction => '${route['source']} → ${route['target']}';
-
-  Future<void> decide(BuildContext context) async {
-    final action = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(
-          tr(
-            context,
-            granted ? '撤销项目协作？' : '允许跨项目协作？',
-            granted
-                ? 'Revoke project collaboration?'
-                : 'Allow cross-project collaboration?',
-          ),
-        ),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                direction,
-                style: const TextStyle(fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 12),
-              if (!granted) ...[
-                Text(
-                  tr(
-                    context,
-                    '${peerLabel(route["sender"])} 请求 ${peerLabel(route["recipient"])} 执行',
-                    '${peerLabel(route["sender"])} asks ${peerLabel(route["recipient"])} to execute',
-                  ),
-                ),
-                const SizedBox(height: 6),
-                if (route['project'] case final String project)
-                  Text(tr(context, '执行目录 · $project', 'Project · $project')),
-                Text(route['preview']),
-                const Divider(height: 24),
-              ],
-              Text(
-                granted
-                    ? tr(
-                        context,
-                        '未完成的工作将取消，已产生的更改会保留。下次请求需重新批准。',
-                        'Incomplete work will be canceled and existing changes will remain. The next request needs approval again.',
-                      )
-                    : tr(
-                        context,
-                        '允许这两个项目中已配对的 Agent 沿箭头方向协作。本次和后续请求都可以自动执行，可能修改文件或运行命令。可在节点管理中撤销。',
-                        'Allow paired Agents in these projects to collaborate in the shown direction. This and later requests may run automatically, modify files or run commands. You can revoke this in Node management.',
-                      ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, granted ? null : 'reject'),
-            child: Text(
-              tr(context, granted ? '返回' : '拒绝', granted ? 'Back' : 'Reject'),
-            ),
-          ),
-          FilledButton(
-            onPressed: () =>
-                Navigator.pop(context, granted ? 'revoke' : 'approve'),
-            child: Text(
-              tr(
-                context,
-                granted ? '确认撤销' : '允许协作',
-                granted ? 'Confirm revoke' : 'Allow collaboration',
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-    if (action == null || !context.mounted) return;
-    try {
-      await node.manage('collaboration', {'id': route['id'], 'action': action});
-    } catch (e) {
-      if (context.mounted) notice(context, e);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => Card(
-    child: ListTile(
-      leading: Icon(
-        granted ? Icons.link_rounded : Icons.handshake_outlined,
-        color: granted ? teal : amber,
-      ),
-      title: Text(
-        tr(
-          context,
-          granted ? '已允许协作' : '跨项目协作申请',
-          granted
-              ? 'Collaboration allowed'
-              : 'Cross-project collaboration request',
-        ),
-      ),
-      subtitle: Text(direction),
-      trailing: TextButton(
-        onPressed: node.canSend ? () => decide(context) : null,
-        child: Text(
-          tr(context, granted ? '撤销' : '查看', granted ? 'Revoke' : 'Review'),
-        ),
-      ),
-    ),
   );
 }

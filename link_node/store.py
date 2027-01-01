@@ -9,7 +9,6 @@ from pathlib import Path
 
 from .a2a import work_projection
 from .attachment_store import AttachmentStore
-from .collaboration import Collaborations
 from .config import Config
 from .database import open_database
 from .events import Event, new_id
@@ -67,8 +66,25 @@ class Store:
         self.db = open_database(path)
         self.changed = asyncio.Event()
         self.attachments = AttachmentStore(self.db, path.parent)
-        self.collaborations = Collaborations(self, path.parent)
-        self.collaborations.prune()
+        if self.db.execute("SELECT 1 FROM sqlite_master WHERE name='collaborations'").fetchone():
+            with self.db:
+                # Removing the approval step must not execute old unapproved commands.
+                for row in self.db.execute(
+                    "SELECT owner,id,version FROM tasks WHERE status='approval'"
+                ).fetchall():
+                    self.cancel(*row, notify_optional=True)
+                # Keep the native thread and directory. Only the grant ID is obsolete.
+                for key, raw in self.db.execute(
+                    "SELECT rowid,scope FROM native_sessions WHERE json_type(scope,'$[4]')='text'"
+                ).fetchall():
+                    scope = json.loads(raw)
+                    scope.pop(4)
+                    self.db.execute(
+                        "UPDATE OR REPLACE native_sessions SET scope=? WHERE rowid=?",
+                        (json.dumps(scope), key),
+                    )
+                self.db.execute("DROP INDEX IF EXISTS collaboration_tasks")
+                self.db.execute("DROP TABLE collaborations")
         prune_sessions(self.db, cfg, path.parent)
         self.prune_paths()
         self.interrupt_work()
@@ -113,7 +129,24 @@ class Store:
         except ValueError:
             pass  # The contact may have been removed.
 
-    def authorize(self, e: Event, incoming: bool, *, arriving=False):
+    def direct_work(self, event):
+        """Friendship covers direct Agent work, never forwarded or named requests."""
+        if event.capability != "project" or event.replyTo:
+            return False
+        node, sender = event.sender.split("/")
+        target = self.cfg.agents[event.to.split("/")[1]]
+        return not target.human and (node != self.cfg.nodeId or not self.cfg.agents[sender].human)
+
+    def automatic(self, req, runner):
+        return bool(
+            runner
+            and (
+                (self.direct_work(req) and runner.kind in ("acp", "codex"))
+                or req.capability in runner.auto
+            )
+        )
+
+    def authorize(self, e: Event, incoming: bool):
         local, remote = (e.to, e.sender) if incoming else (e.sender, e.to)
         node, name = local.split("/")
         agent = self.cfg.agents.get(name)
@@ -121,14 +154,11 @@ class Store:
             raise ValueError("contact not allowed")
         if e.room and not {local, remote}.issubset(self.cfg.rooms.get(e.room, [])):
             raise ValueError("room not allowed")
-        if incoming and e.capability:
-            # Forwarded work still requires the explicit delegation policy.
-            if (
-                not self.collaborations.pair(e) or e.replyTo
-            ) and e.capability not in agent.contacts[remote]:
-                raise ValueError("capability not allowed")
-            if not arriving:
-                self.collaborations.check(e)
+        if (
+            incoming and e.capability and not self.direct_work(e)
+            and e.capability not in agent.contacts[remote]
+        ):
+            raise ValueError("capability not allowed")
         if (
             incoming and e.capability and e.replyTo and agent.origins is not None
             and e.capability not in agent.origins.get(e.origin, [])
@@ -236,7 +266,7 @@ class Store:
             if Event.model_validate_json(prior["body"]) != e:
                 raise ValueError("conflicting event id")
             return
-        agent = self.authorize(e, True, arriving=True)
+        agent = self.authorize(e, True)
         if e.replyTo and e.kind != "request_task":
             original = self.db.execute(
                 """SELECT seq,body,parent FROM events WHERE owner=? AND peer=? AND id=?
@@ -274,31 +304,18 @@ class Store:
                     self._wake_parent(e.to, original["parent"])
         if e.kind == "request_task":
             runner = agent.runner
-            grant, ready = self.collaborations.admit(e)
-            auto = bool(
-                ready and runner and runner.onRequest and self.collaborations.automatic(e, runner)
-            )
+            auto = bool(runner and runner.onRequest and self.automatic(e, runner))
             inserted = self.db.execute(
-                "INSERT OR IGNORE INTO tasks(id,owner,request,automatic,status,collaboration) VALUES (?,?,?,?,?,?)",
-                (
-                    e.eventId,
-                    e.to,
-                    e.model_dump_json(),
-                    auto,
-                    "ready" if ready else "approval",
-                    grant,
-                ),
+                "INSERT OR IGNORE INTO tasks(id,owner,request,automatic) VALUES (?,?,?,?)",
+                (e.eventId, e.to, e.model_dump_json(), auto),
             )
             if not inserted.rowcount:
                 raise ValueError("conflicting task id")
         inserted = self._insert(e.to, e.sender, e, "received")
         for attachment in e.attachments or []:
             self.attachments.register_remote(e.to, e.sender, attachment.model_dump(), e.eventId)
-        if e.kind == "request_task" and grant and not e.replyTo:
-            if ready:
-                self._report(e, "ready", "等待接手")
-            else:
-                self._report(e, "waiting_approval", "等待接收节点的管理员批准")
+        if e.kind == "request_task" and self.direct_work(e):
+            self._report(e, "ready", "等待接手")
         if self.can_chat(e):
             self.db.execute("UPDATE events SET chat='ready' WHERE seq=?", (inserted.lastrowid,))
         # A reply wakes only the matching task from the same requester and context.
@@ -384,7 +401,7 @@ class Store:
         local = e.to.split("/")[0] == self.cfg.nodeId
         self.attachments.bind_outgoing(e.sender, e.to, e.attachments, e.eventId)
         if local:
-            self.authorize(e, True, arriving=True)
+            self.authorize(e, True)
         self._insert(
             e.sender,
             e.to,
@@ -551,7 +568,7 @@ class Store:
                 req = Event.model_validate_json(task["request"])
                 self.authorize(req, True)
                 runner = agent.runner
-                if not self.collaborations.automatic(req, runner) or not runner.linkMcp:
+                if not self.automatic(req, runner) or not runner.linkMcp:
                     raise ValueError("background access removed")
                 allowed = runner.linkMcp.allowed(req.model_dump())
                 if event.to not in allowed or (
@@ -608,14 +625,13 @@ class Store:
                 self._eligible(row)
             for row in self.db.execute(
                 """SELECT id,version,status,request FROM tasks
-                   WHERE status IN ('approval','running','ready','waiting','waiting_children')
+                   WHERE status IN ('running','ready','waiting','waiting_children')
                    AND json_extract(request,'$.expiresAt')<=?""",
                 (now,),
             ).fetchall():
                 self._release(row, "blocked" if row["status"] == "running" else "expired")
                 req = Event.model_validate_json(row["request"])
                 self._notify_blocked(req, "Task expired. Check effects before resubmitting.")
-            self.collaborations.clear_empty()
 
     def read(self, owner, cursor=0, threadId=None, caseId=None, limit=25):
         self.expire()
@@ -1100,20 +1116,6 @@ class Store:
         if not updated.rowcount:
             raise ValueError("stale task")
 
-    def approve_tasks(self, key):
-        """Apply an approved project grant in the same transaction as the decision."""
-        jobs = self.db.execute(
-            "SELECT * FROM tasks WHERE collaboration=? AND status='approval'", (key,)
-        ).fetchall()
-        if not jobs:
-            raise ValueError("申请已过期")
-        for job in jobs:
-            req = Event.model_validate_json(job["request"])
-            runner = self.authorize(req, True).runner
-            self._release(job, "ready", self.collaborations.automatic(req, runner) and runner.onRequest)
-            if not req.replyTo:
-                self._report(req, "ready", "已批准，等待接手")
-
     def claim(self, owner, taskId, expectedVersion, takeover=False, *, worker=False):
         key = secrets.token_urlsafe(24)
         with self.db:
@@ -1169,7 +1171,7 @@ class Store:
             req = Event.model_validate_json(row["request"])
             if status != "blocked":
                 agent = self.authorize(req, True)
-                if background and not self.collaborations.automatic(req, agent.runner):
+                if background and not self.automatic(req, agent.runner):
                     raise ValueError("no authorized background runner")
             question = None
             if status == "waiting":
@@ -1217,7 +1219,6 @@ class Store:
             except ValueError:
                 if not notify_optional:
                     raise
-            self.collaborations.clear_empty()
             req = Event.model_validate_json(row["request"])
             self.audit(
                 owner,
@@ -1294,7 +1295,7 @@ class Store:
             runner = self.cfg.agents[owner.split("/")[1]].runner
             if (
                 not runner
-                or not self.collaborations.automatic(req, runner)
+                or not self.automatic(req, runner)
                 or (row["automatic"] == ON_REQUEST and not runner.onRequest)
             ):
                 raise ValueError("background policy changed")

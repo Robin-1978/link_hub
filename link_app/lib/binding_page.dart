@@ -211,9 +211,9 @@ class _BindingPageState extends State<BindingPage> {
                 if (!busy) ...[
                   if (endpoint.admin)
                     LocalizedText(
-                      '确认后，这台手机可以使用节点的所有身份、审批申请并管理任务权限。',
+                      '确认后，这台手机可以管理节点上的所有 Agent 和好友，并操作工作会话。',
                       english:
-                          'After confirmation, this phone can use all Node identities, handle approvals and manage task permissions.',
+                          'After confirmation, this phone can manage all Agents and contacts on this Node and control work sessions.',
                     ),
                   Fingerprint(
                     tr(context, '节点证书 · SHA-256', 'Node certificate · SHA-256'),

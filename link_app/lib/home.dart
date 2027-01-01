@@ -584,8 +584,6 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       '$online/$total online · $agents Agents',
     );
     return [
-      for (final (s, route) in inbox.collaborations)
-        CollaborationCard(s, route),
       for (final (s, share) in inbox.requests) _ProjectRequestCard(s, share),
       for (final s in inbox.approvals)
         Card(
@@ -662,7 +660,6 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     if (!group.online) return -1;
     if (inbox.approvals.any(group.sessions.contains) ||
         inbox.requests.any((item) => _belongs(group, item.$1)) ||
-        inbox.collaborations.any((item) => _belongs(group, item.$1)) ||
         inbox.attention.any((item) => _belongs(group, item.$1))) {
       return 3;
     }

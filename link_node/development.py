@@ -6,7 +6,7 @@ from pathlib import Path
 
 from .adapters import adapter_spec
 from .config import Config, Runner
-from .contacts import editable, prune_collaborations
+from .contacts import editable
 from .events import new_id
 from .local import save
 from .projects import _device
@@ -93,17 +93,14 @@ def bind_project(node, name, directory):
         raise ValueError("协作项目不能包含节点数据目录")
     if agent.runner.projectDirectory == root:
         return
-    # Changing a member changes the scope of the group's incoming grants.
-    group = node.store.collaborations.group(f"{config.nodeId}/{name}")
-    pending = node.store.db.execute(
-        "SELECT DISTINCT owner FROM tasks WHERE status NOT IN ('completed','expired','canceled')"
-    )
-    if any(node.store.collaborations.group(row[0]) == group for row in pending):
+    if node.store.db.execute(
+        "SELECT 1 FROM tasks WHERE owner=? AND status NOT IN ('completed','expired','canceled')",
+        (f"{config.nodeId}/{name}",),
+    ).fetchone():
         raise ValueError("请先处理该项目未结束的协作，再更改目录")
     agent.runner.projectDirectory = root
     save(path, (config.model_dump_json(indent=2) + "\n").encode())
     node.cfg.agents[name].runner.projectDirectory = root
-    prune_collaborations(node)
     prune_sessions(node.store.db, node.cfg, node.home)
 
 
@@ -132,7 +129,6 @@ def connect_client(node, name, kind, workspace=None):
     config = Config.model_validate(config.model_dump())
     save(path, (config.model_dump_json(indent=2) + "\n").encode())
     node.cfg.agents[name] = config.agents[name]
-    prune_collaborations(node)
     # Never copy another Agent's workspace into this grant.
     with node.store.db as db:
         db.execute(

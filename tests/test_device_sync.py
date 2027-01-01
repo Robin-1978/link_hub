@@ -34,11 +34,11 @@ def test_one_native_session_does_not_invalidate_another_or_admin_data():
 def test_work_alerts_on_transitions_only_and_never_include_private_output():
     session = session_for_change_hint()
 
-    def current(*shares, approvals=()):
+    def current(*shares):
         revisions = {share["id"]: 0 for share in shares}
         return (
             ((), revisions),
-            {"admin": {"identities": [], "development": shares, "collaborations": approvals}},
+            {"admin": {"identities": [], "development": shares}},
         )
 
     running = {"id": "a", "state": "running", "title": "private name"}
@@ -52,10 +52,3 @@ def test_work_alerts_on_transitions_only_and_never_include_private_output():
         {"kind": "finished", "share": "a"}
     ]
     assert "alerts" not in session._change_params(current(), current(running))
-    grant = {"id": "g", "approved": False, "preview": "private message"}
-    assert session._change_params(current(approvals=[grant]), current())["alerts"] == [
-        {"kind": "approval"}
-    ]
-    assert "alerts" not in session._change_params(
-        current(approvals=[grant]), current(approvals=[grant])
-    )

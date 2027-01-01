@@ -425,7 +425,7 @@ async def test_inbox_cursor_tracks_receipt_and_revocation(pair):
         await waiting
 
 
-async def test_approval_progress_question_and_reconnect_use_one_request(pair):
+async def test_direct_progress_question_and_reconnect_use_one_request(pair):
     east, west = pair
     west.cfg.agents["agent"].project = "receiver"
     token = east.cfg.agents["agent"].token
@@ -434,10 +434,6 @@ async def test_approval_progress_question_and_reconnect_use_one_request(pair):
     )
     event = ref["eventId"]
     transfer(east, west)
-    transfer(west, east)
-    assert (await east.wait_reply(token, event, 0))["state"] == "waiting_approval"
-    (grant,) = west.store.collaborations.list()
-    west.store.collaborations.decide(grant["id"], "approve")
     transfer(west, east)
     restart(east)
     assert (await east.wait_reply(token, event, 0))["state"] == "ready"

@@ -96,7 +96,7 @@ class Agent(Model):
     project: Project | None = None
     # Initial directory for mobile bindings created before or after client setup.
     workspace: str | None = None
-    # Presence allows messages. Values grant incoming task types to this sender.
+    # Agent friends can message and request direct work. Values grant named or forwarded work.
     contacts: dict[Address, list[Skill]] = Field(default_factory=dict)
     # Inbound conversation only. No task or delegation capability is implied.
     chatFrom: list[Address] = Field(default_factory=list)
@@ -144,7 +144,7 @@ class Config(Model):
     hub: Hub | None = None
     direct: Direct | None = None
     agents: dict[Name, Agent] = Field(min_length=1)
-    # The receiving owner assigns group membership. Never use sender-supplied names.
+    # Local labels for native session isolation. They do not grant access.
     peerProjects: dict[Address, Project] = Field(default_factory=dict)
     rooms: dict[Name, list[Address]] = Field(default_factory=dict)
 

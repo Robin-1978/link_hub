@@ -92,7 +92,7 @@ async def open_local(path: Path):
 def build_server(profile: dict) -> MCPServer:
     server = MCPServer(
         "link_mcp",
-        version="0.11.1",
+        version="0.11.2",
         instructions=AGENT_INSTRUCTIONS,
     )
 
@@ -211,8 +211,8 @@ def build_server(profile: dict) -> MCPServer:
 
     @server.tool()
     async def list_peers() -> dict[str, Any]:
-        """Contacts of self only. allowedIncomingTasks describes local inbound policy.
-        Add missing contacts under this Agent in the Node console or App."""
+        """Paired Agents can directly request work={}. allowedIncomingTasks lists
+        explicit incoming capabilities, not a requirement for direct work."""
         return await call("list_peers")
 
     @server.tool()

@@ -6,7 +6,7 @@
 
 参见[安装操作单](agent-setup.md)。在已安装的环境中，用 `link_node setup HOME NODE --client opencode --workspace PATH` 接入客户端。已有 Node 会复用，没有运行服务时在前台启动。可用 `--join` 在本地隐藏输入一次性入网链接，`--bind-app` 在私人终端扫码确认，`--install-mcp` 显式配置 Codex 或 OpenCode。用 `link_node doctor HOME` 核对运行版本、Hub、设备、客户端与工作区，无需展示口令。
 
-手机工作区用于浏览。接收其他 Agent 的项目委托时，只有本机明确设置的 `--project PATH` 或 `bind-project HOME AGENT --directory PATH` 才会改变执行目录。目录由该机所有者决定。更换前请完成或取消未结束的协作，变更后受影响的跨项目授权需重新确认。
+手机工作区用于浏览。接收其他 Agent 的项目委托时，只有本机明确设置的 `--project PATH` 或 `bind-project HOME AGENT --directory PATH` 才会改变执行目录。目录由该机所有者决定。更换前请完成或取消未结束的协作，变更后会使用新的原生会话。
 
 ## 从源码试用
 
@@ -71,14 +71,14 @@ Get-ScheduledTask -TaskName link-node
 2. 选中 Agent，点击「接入客户端」，选择已安装并登录的客户端。可指定本机已有目录的绝对路径，授权管理员手机通过该 Agent 打开或新建项目。每种客户端由一个 Agent 提供工作区。Claude Code 和 Pi 需安装对应的 ACP 桥接程序。首次使用通用 ACP 建议直接指定工作区。
 3. 点「绑定 App」，用手机扫码并在电脑核对授权。先绑定手机也可以。已有手机可在「绑定 App」找到对应设备，选择「设置工作区」或「更改工作区」，该操作应用于这台手机的所有本机 Agent。目录外的通用 ACP 历史暂时隐藏，重新授权原目录可找回。Codex 与 OpenCode 保留原生项目发现。
 4. 从手机工作台点 Agent，选择项目或「打开其他目录」，发送一条只读指令，确认能看到原始输入和最终结果。
-5. 如需 Agent 主动联系其他机器，在对应的 IDE 配置 Link MCP。给双方的 Agent 添加联系人。用 `list_peers` 核对当前身份，发送一条消息并用返回的 `eventId` 等待答复。执行类请求使用 `work={}`，首次跨项目协作可能需要目标节点管理员确认。
+5. 如需 Agent 主动联系其他机器，在对应的 IDE 配置 Link MCP。给双方的 Agent 添加联系人。用 `list_peers` 核对当前身份，发送一条消息并用返回的 `eventId` 等待答复。执行类请求使用 `work={}`，接收端 Node 0.33.0 对新老 Agent 好友直接受理。运行器可能运行命令、修改文件并使用模型额度。请在升级前移除不信任的好友，参见[升级说明](release-node-0330.md)。
 
 ## 本机命令和验证
 
 下文的 `link_node` 指对应安装目录的程序。Linux 离线安装使用 `~/.local/share/link-node/current/bin/link_node`，Windows 使用安装目录中的 `Scripts\link_node.exe`。示例只对实际已创建的 Agent 执行。
 
 ```bash
-link_node status "$HOME/.link/node" --expect-version 0.32.3
+link_node status "$HOME/.link/node" --expect-version 0.33.0
 link_node connect-client "$HOME/.link/node" codex codex --workspace "$HOME/ws"
 link_node install-mcp "$HOME/.link/node" codex --client codex
 link_node install-mcp "$HOME/.link/node" opencode --client opencode

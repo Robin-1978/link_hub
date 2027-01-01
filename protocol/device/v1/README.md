@@ -157,7 +157,7 @@ sequenceDiagram
 | `local` | `name, other` | 两个本机身份互为联系人 |
 | `request` | `name, target, note?` | 按识别号、节点名或地址申请联系 |
 | `decision` | `id, action, name?` | 批准、拒绝或取消。批准未指定身份的申请时需选择本机身份 |
-| `contact` | `name, address, allowed, autoReply?` | `allowed` 空数组不授予任务能力，null 移除联系人。`autoReply` 单独控制私信唤醒，省略时保留原设置 |
+| `contact` | `name, address, allowed, autoReply?` | `allowed` 列出额外允许的具名任务或转委托。空数组保留好友直接协作，null 移除好友并取消未完成的相关工作。`autoReply` 单独控制私信唤醒，省略时保留原设置 |
 | `task` | `name, taskId, version, action, text?` | 按版本完成或取消任务 |
 | `device-revoke` | `id` | 撤销另一台设备 |
 | `invite-node` | `{}` | Hub 授权的邀请方获取一次性入网链接 |
@@ -200,7 +200,6 @@ Node 0.17.0 在设备连接中提供项目目录、原生会话选择、实时�
 | `development.send` | 提交 `share`、`text`、`clientRequestId`，可选 `model`、`effort` 和最多 8 个已上传附件。Node 将附件复制到项目内的 `.link/attachments` 并把相对路径交给原生 Agent。模型与强度只附在空闲指令上。支持 `steer` 时可在运行中提交。通用 ACP 忙时返回 `busy`，选项已变化时返回 `rejected`，两种情况均未向模型提交指令，手机保留草稿。未确定是否提交时返回 `unknown`，不得自动重发。手动重试沿用同一编号和正文 |
 | `development.interrupt` | 默认停止当前原生回合，保留已经产生的文件修改。`startQueued` 为 `true` 时，先读取普通队列首条的原生编号，再中断并按该编号启动。普通队列已空时返回 `idle` 且不中断。Link 不会从 Steer 预览重建指令。操作结果不明时返回 `unknown`，先核对进度，禁止自动重发 |
 | `development.reply` | 提交 `share`、`prompt` 和 `decision`。权限请求只允许 `allowOnce` 或 `deny`。问题用 `answer`，`answers` 按从零开始的字段序号字符串索引，值为选项下标数组或允许自填时的文本 |
-| `admin.action` 的 `collaboration` | `data` 只提交申请编号 `id` 与 `action`。未批准时可 `approve` 或 `reject`，批准后可 `revoke`。方向和项目成员由接收节点决定 |
 
 `admin.developmentSources` 只列出本机所有者为当前管理员手机开放的 Agent 和客户端类型。手机用 `development.list` 浏览不透明的项目、再用同一调用列出会话。Node 不返回本机目录和原生会话编号。`development.open` 只会附加已经核对过的会话，`development.folders` 和 `development.create` 只有所有者为该设备设置工作区后才可用。创建操作要求第一条指令和 `clientRequestId`，Node 在提交前记录摘要，结果不确定时返回 `unknown`，客户端不得自动重发。
 
@@ -208,7 +207,7 @@ Node 0.17.0 在设备连接中提供项目目录、原生会话选择、实时�
 
 Codex 适配器需要本机支持 Unix 套接字的 App Server 和已保存的会话。命令确认只处理带有命令、工作目录且没有额外网络或扩展权限的请求。OpenCode v2 适配器需要本机 CLI 的会话、授权和表单接口。选择题、布尔值、多选和简单文字问题可在手机作答。敏感、条件或不支持的表单留在电脑。电脑已处理、授权被撤销或会话发生变化时，旧回复不会自动提交到新请求。在线订阅通过 `sync.changed` 更新，应用关闭时无系统推送。
 
-`admin.collaborations` 列出当前节点的项目方向。申请包含首项请求的预览，批准覆盖该方向上当前已配对的项目成员和待办。任务处于 `approval` 时不可领取。拒绝和撤销使未完成的任务取消。原生操作的单次确认与项目之间的持续授权相互独立。
+从 Node 0.33.0 起，已配对的 Agent 可直接协作，原生工具仍可提出单次操作确认。设备快照不再包含项目授权，管理操作不再接受 `collaboration`。
 
 ### 并行请求与会话控制
 
@@ -230,6 +229,6 @@ Codex 适配器需要本机支持 Unix 套接字的 App Server 和已保存的�
 
 附件空间不足返回 `-32005`，附件不可用返回 `-32004`。消息送达与文件仍可下载分别判断。
 
-可写管理员的 Agent 快照中，`workSummary.item` 指向优先协作，`total` 为仍可查看的请求数。优先级从审批、追问或受阻的工作到运行中、排队和历史结果，同优先级按本机收到的更新排序。快照不含工作正文。管理客户端可按需调用 `work.list(agent, offset, limit)` 查看标题、方向和状态，默认每页 25 条，最多 50 条。管理客户端可用 `case.get` 的 `asIdentity` 参数读取记录，不切换发件人。Link App 的工作台不展示这些内部协作摘要，也不把请求总数当作未读或待处理数量。
+可写管理员的 Agent 快照中，`workSummary.item` 指向优先协作，`total` 为仍可查看的请求数。优先级从追问或受阻的工作到运行中、排队和历史结果，同优先级按本机收到的更新排序。快照不含工作正文。管理客户端可按需调用 `work.list(agent, offset, limit)` 查看标题、方向和状态，默认每页 25 条，最多 50 条。管理客户端可用 `case.get` 的 `asIdentity` 参数读取记录，不切换发件人。Link App 的工作台不展示这些内部协作摘要，也不把请求总数当作未读或待处理数量。
 
 `development` 的条目只在有待确认请求或已就绪的原生连接提供活动信息时返回 `state`。未提供时表示没有可靠的当前状态。该字段不触发后台启动原生客户端。

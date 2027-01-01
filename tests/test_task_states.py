@@ -20,7 +20,7 @@ def test_task_state_maps_cover_every_persisted_state():
 @pytest.mark.parametrize(
     "current,target",
     [
-        ("approval", "ready"),
+        ("approval", "canceled"),
         ("ready", "running"),
         ("running", "waiting"),
         ("running", "completed"),
@@ -42,6 +42,7 @@ def test_allowed_task_transitions(current, target):
         ("canceled", "running"),
         ("expired", "ready"),
         ("approval", "running"),
+        ("approval", "ready"),
         ("waiting", "completed"),
     ],
 )

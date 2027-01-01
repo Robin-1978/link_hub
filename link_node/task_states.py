@@ -11,7 +11,7 @@ from __future__ import annotations
 # table deliberately describes business state changes.  Version and claim
 # changes remain atomic predicates in Store's SQL statements.
 TASK_TRANSITIONS = {
-    "approval": frozenset({"ready", "canceled", "expired"}),
+    "approval": frozenset({"canceled"}),  # Only for retiring outstanding pre-upgrade requests.
     "ready": frozenset({"running", "canceled", "expired"}),
     "running": frozenset(
         {"completed", "blocked", "waiting", "waiting_children", "ready", "canceled"}

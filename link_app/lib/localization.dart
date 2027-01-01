@@ -189,7 +189,6 @@ String localizedAttachmentStatus(BuildContext context, String status) {
 String localizedTaskStatus(BuildContext context, Object? value) {
   final key = value is String ? value : '';
   const zh = <String, String>{
-    'approval': '等待批准项目协作',
     'ready': '等待接手',
     'running': '正在处理',
     'completed': '已完成',
@@ -200,7 +199,6 @@ String localizedTaskStatus(BuildContext context, Object? value) {
     'expired': '已过期',
   };
   const en = <String, String>{
-    'approval': 'Waiting for collaboration approval',
     'ready': 'Ready to take over',
     'running': 'Running',
     'completed': 'Completed',

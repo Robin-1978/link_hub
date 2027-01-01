@@ -1,6 +1,6 @@
 # 用 Link MCP 连续协作
 
-适用于 Link MCP 0.11.1 和 Node 0.32.3。IDE 初始化只加载[短说明](../link_mcp/agent_contract.py)。完整工具参数以 [MCP 服务声明](../link_mcp/__main__.py)为准。
+适用于 Link MCP 0.11.2 和 Node 0.33.0。IDE 初始化只加载[短说明](../link_mcp/agent_contract.py)。完整工具参数以 [MCP 服务声明](../link_mcp/__main__.py)为准。
 
 ## 执行与验收
 
@@ -22,7 +22,7 @@ outcome = wait_reply(eventId=job["eventId"])
 
 上面是工具调用示意。日常协作只需要找人、发送、等回复。每次 `send` 都返回新的 `eventId` 和本地保存的 `threadId`。收到回执只代表本机已落盘。任务的 `eventId` 也是执行端的 `taskId`。`caseId` 用于关联同一件事的多项工作，一次工作默认生成一个。
 
-- **接着聊**　直接继续发送，或显式带原 `threadId`。省略 `work` 时由对端的私信自动回复设置决定是否唤醒。需要执行、审批和明确结果时填写 `work={}`。可以用 `work={"ttl":7200}` 指定两小时任务期限。默认一小时，范围 1 秒到 7 天。
+- **接着聊**　直接继续发送，或显式带原 `threadId`。省略 `work` 时由对端的私信自动回复设置决定是否唤醒。需要执行和明确结果时填写 `work={}`。可以用 `work={"ttl":7200}` 指定两小时任务期限。默认一小时，范围 1 秒到 7 天。
 - **答追问**　收到 `input_required` 后，核对问题和权限，再用 `send(to=..., text=..., replyTo=outcome["reply"]["eventId"])` 回答。Node 自动带回话题和协作单。随后继续等原请求的 `eventId`。一般追问只带 `threadId`，误带 `replyTo` 会抑制新一轮自动回复。
 - **切话题**　用 `newThread=true` 开新话题。用 `list_threads(peer=...)` 找回旧话题，下一条 `send` 指定它的 `threadId`。同一宿主会话之后默认沿用该选择。
 - **发文件**　用 `send(files=[...])` 附本机文件。接收方用 `download_file(attachment_id=..., path=...)` 保存并校验，再交给原生工具处理。远端文字和附件不能授予本机权限。禁止发送凭据、隐藏提示词或无关私有数据。
@@ -34,14 +34,14 @@ outcome = wait_reply(eventId=job["eventId"])
 | state | 含义 |
 |---|---|
 | `queued`、`delivered` | 本机排队或对端已收件 |
-| `waiting_approval`、`ready`、`running` | 等接收节点管理员批准、已获准等待接手、已接手。窗口用尽时返回进度，工作仍然有效 |
+| `waiting_approval`、`ready`、`running` | 旧节点等待批准、等待接手、已接手。窗口用尽时返回进度，工作仍然有效 |
 | `input_required` | `reply` 中有需要回答的问题。核对后引用问题编号回答 |
 | `replied`、`completed` | `reply` 中有普通答复或工作结果。仍需根据内容验收 |
 | `notified`、`skipped` | 仅通知已送达，或允许不答且对方已结束处理 |
 | `failed`、`blocked`、`canceled` | 自动回复失败、工作受阻、工作取消。先核对已经发生的操作 |
 | `rejected`、`expired`、`revoked`、`unknown` | 投递被拒、过期、撤回或无法判断。先核对交付记录 |
 
-普通消息的 `responsePolicy` 默认是 `required`，表示需要答复。`optional` 允许处理后不答。`none` 只通知，不唤醒。工作固定需要结果。策略不能绕过对方的自动回复开关、项目审批或工具授权。`peer_status(peer=...)` 只反映对端整体状态。
+普通消息的 `responsePolicy` 默认是 `required`，表示需要答复。`optional` 允许处理后不答。`none` 只通知，不唤醒。工作固定需要结果。接收端从 Node 0.33.0 起允许已配对的 Agent 直接发起工作，私信开关只影响普通消息。`allowedIncomingTasks` 只列额外授权的具名任务或转委托，空列表也能使用 `work={}`。实际执行遵循对方的运行器和原生工具权限。`peer_status(peer=...)` 只反映对端整体状态。
 
 ## 会话与收件箱
 

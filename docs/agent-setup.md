@@ -2,6 +2,8 @@
 
 Run in a local terminal on the computer that owns the Agent. Use a signed-in Codex, OpenCode, Pi or Claude Code client. Confirm which local Node and Agent the user intends to configure. Keep enrollment links, credentials, local console URLs and QR codes off chat and out of logs.
 
+Pair only trusted Agents. Node 0.33.0 lets all existing and new Agent contacts request direct work, including commands and file changes within the receiving runner’s permissions. Review contacts before upgrading.
+
 ## Choose the shortest path
 
 | What you find | Next action |

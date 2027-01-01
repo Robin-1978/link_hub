@@ -10,9 +10,6 @@ class Inbox {
     final recentByThread = <String, Activity>{};
     for (final s in sessions) {
       if (s.canSend) {
-        for (final route in s.collaborations) {
-          if (route['approved'] == false) collaborations.add((s, route));
-        }
         for (final project in s.projects) {
           if (project['pending'] != null) requests.add((s, project));
         }
@@ -82,17 +79,12 @@ class Inbox {
   }
   final approvals = <NodeSession>[];
   final requests = <(NodeSession, Json)>[];
-  final collaborations = <(NodeSession, Json)>[];
   final attention = <Activity>[], unread = <Activity>[];
   int newCount = 0;
 
   /// Keep a stable Workbench entry after an event has been marked read.
   final recent = <Activity>[];
-  int get pending =>
-      approvals.length +
-      requests.length +
-      collaborations.length +
-      attention.length;
+  int get pending => approvals.length + requests.length + attention.length;
   void markAll() {
     final targets = {
       for (final (s, peer, _) in [...attention, ...unread]) (s, peer),

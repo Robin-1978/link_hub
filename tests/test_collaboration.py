@@ -1,5 +1,6 @@
-"""The receiver owns project membership and one-way trust, independent of the task wording."""
+"""Paired Agents can work together. Removing the contact revokes access."""
 
+import asyncio
 import json
 import time
 
@@ -8,7 +9,7 @@ from test_devices import attach, bind, call, enable_chat_runner, running, site  
 
 from link_node import contacts
 from link_node.__main__ import Node
-from link_node.config import initialize
+from link_node.config import LinkMcp, initialize
 from link_node.device_api import Session
 from link_node.events import Event
 
@@ -36,12 +37,6 @@ def send(node, source="codex", target="bot", **kw):
     return result["eventId"]
 
 
-def decide(node, item, action):
-    node.management.owner_action(
-        "collaboration", json.dumps({"id": item["id"], "action": action}).encode()
-    )
-
-
 def test_recent_work_is_scoped_to_admin_and_agrees_with_the_sender(local):
     phone = Session(local, {"owner": "owner", "admin": True, "writable": True})
     assert "workSummary" not in phone.identity("codex")
@@ -58,8 +53,6 @@ def test_recent_work_is_scoped_to_admin_and_agrees_with_the_sender(local):
         assert incoming["peer"] == "dev/codex"
         assert "run tests" not in json.dumps([incoming, outgoing])
 
-    check("waiting_approval", "waiting_approval")
-    decide(local, local.store.collaborations.list()[0], "approve")
     check("ready", "ready")
     job = local.store.next_auto("dev/bot")
     check("running", "running")
@@ -132,83 +125,106 @@ def test_unchanged_snapshot_reuses_work_without_replaying_lost_access(local, mon
     monkeypatch.setattr(local.store, "work_items", record)
     assert phone.identity("codex")["workSummary"] == old["workSummary"]
     assert not called
-    decide(local, local.store.collaborations.list()[0], "approve")
-    assert phone.identity("codex")["workSummary"]["item"]["state"] == "ready"
+    local.store.next_auto("dev/bot")
+    assert phone.identity("codex")["workSummary"]["item"]["state"] == "running"
     assert called == ["dev/codex"]
     del local.cfg.agents["codex"].contacts["dev/bot"]
     assert "workSummary" not in phone.identity("codex")
 
 
-def test_approval_scope_and_revocation(local):
+def test_paired_agents_work_in_both_directions_even_across_projects(local):
     store = local.store
-    first = send(local)
-    assert store.task("dev/bot", first)["status"] == "approval"
-    assert store.next_auto("dev/bot") is None
-    with pytest.raises(ValueError):
-        store.claim("dev/bot", first, 1)
-    (waiting,) = store.collaborations.list()
-    assert waiting["source"] == "dev/@app" and waiting["target"] == "dev/@operations"
-    assert waiting["preview"] == "run tests"
-    with pytest.raises(ValueError):
-        local.operate("bot", "collaboration", {"id": waiting["id"], "action": "approve"})
-    decide(local, waiting, "approve")
-    with pytest.raises(ValueError):
-        decide(local, waiting, "approve")
-    job = store.next_auto("dev/bot")
-    assert job["taskId"] == first
-    store.finish("dev/bot", first, job["claim"], "done")
-    assert store.task("dev/bot", send(local, "opencode", capability="deploy"))["status"] == "ready"
-    reverse = send(local, "bot", "codex")
-    assert store.task("dev/codex", reverse)["status"] == "approval"
-    pending, active = store.collaborations.list()
-    decide(local, pending, "reject")
-    assert store.task("dev/codex", reverse)["status"] == "canceled"
-    running = store.next_auto("dev/bot")
-    decide(local, active, "revoke")
-    assert store.task("dev/bot", running["taskId"])["status"] == "canceled"
-    assert store.task("dev/bot", first)["status"] == "completed"
-    assert store.collaborations.list() == []
-    assert store.task("dev/bot", send(local))["status"] == "approval"
-    with pytest.raises(ValueError):
-        decide(local, waiting, "approve")
-
-
-def test_same_project_and_chat_do_not_create_approvals(local):
-    ident = send(local, "codex", "opencode")
-    assert local.store.claim("dev/opencode", ident, 1)["request"]["text"] == "run tests"
-    local.operate("codex", "send", {"to": "dev/bot", "text": "hello"})
-    assert local.store.next_chat("dev/bot")[1].text == "hello"
-    assert not local.store.collaborations.list()
+    for source, target in [("codex", "bot"), ("bot", "codex"), ("codex", "opencode")]:
+        key = send(local, source, target)
+        assert store.task(f"dev/{target}", key)["status"] == "ready"
+        assert store.reply_status(f"dev/{source}", key)["state"] == "ready"
     with pytest.raises(ValueError):
         send(local, "owner", "bot")
-
-
-def test_expiry_and_membership_change(local):
-    store = local.store
-    ident = send(local)
-    (item,) = store.collaborations.list()
-    with store.db:
-        store.db.execute(
-            "UPDATE tasks SET request=json_set(request,'$.createdAt',1,'$.expiresAt',2) WHERE id=?",
-            (ident,),
-        )
     with pytest.raises(ValueError):
-        decide(local, item, "approve")
-    assert store.task("dev/bot", ident)["status"] == "expired"
-    send(local)
-    (item,) = store.collaborations.list()
-    decide(local, item, "approve")
-    local.cfg.agents["opencode"].project = "another"
-    assert store.next_auto("dev/bot") is None
-    store.collaborations.prune()
-    assert not store.collaborations.list()
+        send(local, capability="deploy")
+    assert "collaborations" not in local.management.owner_snapshot()
+    assert not store.db.execute(
+        "SELECT 1 FROM sqlite_master WHERE name='collaborations'"
+    ).fetchone()
 
 
-async def test_remote_named_like_local_project_needs_admin(site):  # noqa: F811
+async def test_remove_contact_stops_only_its_work_and_keeps_completed_results(local):
+    store = local.store
+    first = send(local)
+    job = store.next_auto("dev/bot")
+    store.finish("dev/bot", first, job["claim"], "done")
+    active = send(local)
+    store.next_auto("dev/bot")
+    local.running[active] = asyncio.create_task(asyncio.Event().wait())
+    waiting = send(local)
+    reverse = send(local, "bot", "codex")
+    other = send(local, "opencode")
+    contacts.update(local, "bot", "dev/codex", None)
+    await asyncio.sleep(0)
+    assert local.running[active].cancelled()
+    assert store.task("dev/bot", first)["status"] == "completed"
+    assert store.task("dev/bot", active)["status"] == "canceled"
+    assert store.task("dev/bot", waiting)["status"] == "canceled"
+    assert store.task("dev/codex", reverse)["status"] == "canceled"
+    assert store.task("dev/bot", other)["status"] == "ready"
+    with pytest.raises(ValueError):
+        send(local)
+    with pytest.raises(ValueError):
+        send(local, "bot", "codex")
+
+
+def test_removal_clears_background_references_without_broadening_access(local):
+    runner = local.cfg.agents["bot"].runner
+    runner.linkMcp = LinkMcp(
+        contacts={"dev/codex": [], "dev/opencode": []}, sources={"dev/codex": []}
+    )
+    (local.home / "node.json").write_text(local.cfg.model_dump_json())
+    contacts.update(local, "codex", "dev/bot", None)
+    assert runner.linkMcp.contacts == {"dev/opencode": []}
+    assert runner.linkMcp.sources == {}
+    contacts.update(local, "bot", "dev/opencode", None)
+    assert runner.linkMcp is None
+    assert contacts.editable(local)[1].agents["bot"].runner.linkMcp is None
+
+
+def test_auto_reply_and_work_are_independent(local):
+    contacts.update(local, "bot", "dev/codex", [], auto_reply=False)
+    local.operate("codex", "send", {"to": "dev/bot", "text": "hello"})
+    assert local.store.next_chat("dev/bot") is None
+    assert local.store.next_auto("dev/bot") is None
+    key = send(local)
+    assert local.store.next_auto("dev/bot")["taskId"] == key
+
+
+def test_upgrade_keeps_native_session_and_never_runs_unapproved_old_work(local):
+    from link_node.sessions import NativeSession
+
+    store = local.store
+    key = send(local)
+    req = json.loads(store.task("dev/bot", key)["request"])
+    session = NativeSession(local, req)
+    session.remember("existing")
+    session.save()
+    with store.db as db:
+        db.execute("CREATE TABLE collaborations(id TEXT PRIMARY KEY)")
+        db.execute("UPDATE tasks SET status='approval',automatic=0 WHERE id=?", (key,))
+        db.execute("UPDATE native_sessions SET scope=json_insert(scope,'$[#]','old-grant')")
+    store.db.close()
+    upgraded = Node(local.home)
+    try:
+        assert upgraded.store.task("dev/bot", key)["status"] == "canceled"
+        assert upgraded.store.next_auto("dev/bot") is None
+        assert NativeSession(upgraded, req).id == "existing"
+        fresh = send(upgraded)
+        assert upgraded.store.next_auto("dev/bot")["taskId"] == fresh
+    finally:
+        upgraded.store.db.close()
+
+
+async def test_remote_work_requires_the_exact_contact_without_a_second_approval(site):  # noqa: F811
     enable_chat_runner(site[1] / "east")
     async with running(site) as (node, owner):
         node.cfg.agents["bot"].project = "app"
-        node.cfg.agents["bot"].contacts["west/app"] = []
         node.cfg.peerProjects["west/app"] = "app"
         event = Event(
             sender="west/app",
@@ -219,57 +235,42 @@ async def test_remote_named_like_local_project_needs_admin(site):  # noqa: F811
             text="check this",
             expiresAt=int(time.time()) + 600,
         )
+        with pytest.raises(ValueError, match="contact"):
+            node.store.receive(event)
+        node.cfg.agents["bot"].contacts["west/app"] = []
         node.store.receive(event)
-        (request,) = node.store.collaborations.list()
-        assert request["source"] == "west/@app" and request["target"] == "east/@app"
+        assert node.store.task("east/bot", event.eventId)["status"] == "ready"
+        with pytest.raises(ValueError, match="contact"):
+            node.store.receive(event.model_copy(update={"sender": "west/other"}))
         ticket, token, _ = await bind(site, node, owner, admin=True)
         async with attach(site, ticket, token, "phone") as phone:
             snap = (await call(phone, "sync.snapshot"))["result"]
-            assert snap["admin"]["collaborations"] == [request]
-            payload = {"id": request["id"], "action": "approve"}
-            readonly = Session(node, {"owner": "robin", "admin": 1, "writable": 0, "id": "other"})
-            assert "collaborations" not in readonly.version()[1]["admin"]
-            result = await readonly.reply(
-                {
-                    "jsonrpc": "2.0",
-                    "method": "admin.action",
-                    "id": "c",
-                    "params": {"operation": "collaboration", "data": payload},
-                }
+            assert "collaborations" not in snap["admin"]
+            result = await call(
+                phone,
+                "admin.action",
+                operation="collaboration",
+                data={"id": "x", "action": "approve"},
             )
             assert "error" in result
-            reply = await call(phone, "admin.action", operation="collaboration", data=payload)
-            assert reply["result"]["ok"]
-            assert node.store.collaborations.list()[0]["approved"]
-            assert node.store.task("east/bot", event.eventId)["status"] != "approval"
 
 
-def test_native_context_stays_inside_the_current_approval(local):
+def test_chat_and_work_share_context_until_removal(local):
     from link_node.sessions import NativeSession
 
-    store = local.store
     chat = {"to": "dev/bot", "sender": "dev/codex", "threadId": "topic", "kind": "message"}
-    before = NativeSession(local, chat)
-    before.remember("discussion")
-    before.save()
-    sent = local.operate(
+    session = NativeSession(local, chat)
+    session.remember("discussion")
+    session.save()
+    local.operate(
         "codex", "send", {"to": chat["to"], "threadId": "topic", "text": "check", "work": {}}
     )
-    (grant,) = store.collaborations.list()
-    decide(local, grant, "approve")
-    job = store.next_auto("dev/bot")
-    assert job["taskId"] == sent["eventId"]
-    session = NativeSession(local, job["request"])
-    assert session.id is None
-    session.remember("approved")
+    job = local.store.next_auto("dev/bot")
+    assert NativeSession(local, job["request"]).id == "discussion"
+    contacts.update(local, "bot", "dev/codex", None)
     session.save()
-    assert NativeSession(local, chat).id == "approved"
-    decide(local, grant, "revoke")
-    session.save()
-    assert NativeSession(local, chat).id != "approved"
-    assert not store.db.execute(
-        "SELECT 1 FROM native_sessions WHERE native_id='approved'"
-    ).fetchone()
+    contacts.connect_local(local, "bot", "codex")
+    assert NativeSession(local, chat).id is None
 
 
 async def test_worker_crash_is_local_and_does_not_replay_or_interrupt_manual_work(local):
@@ -278,7 +279,6 @@ async def test_worker_crash_is_local_and_does_not_replay_or_interrupt_manual_wor
     from test_console import wait
 
     task = send(local)
-    decide(local, local.store.collaborations.list()[0], "approve")
     local.store.next_auto("dev/bot")
     manual = send(local)
     local.store.claim("dev/bot", manual, 1)

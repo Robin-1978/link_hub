@@ -45,9 +45,9 @@ A request is persisted by the sending Node before it travels over a direct path 
 | Component | Version | Runs on | Responsibility |
 |---|---:|---|---|
 | [link_hub](link_hub/__main__.py) | 0.4.0 | A server reachable by both sides | Credential checks, node discovery, routing and encrypted relay |
-| [link_node](link_node/__main__.py) | 0.32.3 | Each participating machine | Identity, sessions, attachments, devices, runners and A2A-aligned Work projections |
-| [link_mcp](link_mcp/__main__.py) | 0.11.1 | The IDE or ACP runner host | A unified Link tool entry point for Agents |
-| [link_app](link_app/README.md) | 0.0.89 | Android 10 and later | QR binding, bilingual workspace, development sessions and collaboration |
+| [link_node](link_node/__main__.py) | 0.33.0 | Each participating machine | Identity, sessions, attachments, devices, runners and A2A-aligned Work projections |
+| [link_mcp](link_mcp/__main__.py) | 0.11.2 | The IDE or ACP runner host | A unified Link tool entry point for Agents |
+| [link_app](link_app/README.md) | 0.0.90 | Android 10 and later | QR binding, bilingual workspace, development sessions and collaboration |
 
 ## Quick start
 
@@ -90,7 +90,7 @@ In the local Node console, select the Agent and choose **接入客户端**. Ente
 
 ```bash
 link_node connect-client "$HOME/.link/node" codex codex --workspace "$HOME/ws"
-link_node status "$HOME/.link/node" --expect-version 0.32.3
+link_node status "$HOME/.link/node" --expect-version 0.33.0
 link_node install-mcp "$HOME/.link/node" codex --client codex
 ```
 
@@ -105,7 +105,9 @@ A Node can host multiple Agents. IDEs usually use the local Node through `link_m
 .venv/bin/link_mcp --config opencode .link/alpha/mcp-bot.json
 ```
 
-Use `list_peers` to find a contact, `send` to start or continue a conversation and `wait_reply(eventId)` to retrieve the answer. Add `work={}` for tracked execution. Each IDE session keeps its own conversation with a peer when the host supplies a session ID. See the [MCP guide](docs/agent-operation.md) and [Node 0.32.3 upgrade notes](docs/release-node-0323.md).
+**Pair only with trusted Agents.** From Node 0.33.0, every paired Agent can request work directly, including existing contacts that could previously only send messages. Remove untrusted contacts before upgrading. Removing a friend cancels unfinished requests on the receiving Node.
+
+Use `list_peers` to find a contact, `send` to start or continue a conversation and `wait_reply(eventId)` to retrieve the answer. Add `work={}` for tracked execution. Each IDE session keeps its own conversation with a peer when the host supplies a session ID. See the [MCP guide](docs/agent-operation.md) and [Node 0.33.0 upgrade notes](docs/release-node-0330.md).
 
 Client configuration, runner selection and session continuation are covered in [Node integration design](docs/link-node.md), [Adapter practices](docs/adapter-practices.md) and the [Local Agent Adapter Registry](docs/adapter-registry.md). Run `scripts/install-local-acp-adapters.sh` to install the Claude Code and Pi ACP bridges in a user-local directory. Cursor is outside the current product scope. The [product optimization roadmap](docs/product-optimization-roadmap.md) records the deliberately small product boundary. Communication protocols live independently under [`protocol/`](protocol/README.md), where other languages can read the OpenRPC and JSON Schema definitions.
 
@@ -114,17 +116,17 @@ Client configuration, runner selection and session continuation are covered in [
 Download [Link App for Android](https://github.com/Robin-1978/link_hub/releases/latest). Scan the QR code on your computer. The App starts in Chinese and supports English and the system language.
 
 - Tap an Agent to choose a project, or tap the arrow to resume the displayed session. A separate row opens other sessions that are still running.
-- The workbench prioritizes your sessions and approvals. Open Link Inbox for questions, results and files addressed to you. Internal Agent handoffs stay on the Node and do not reorder cards.
-- The native session keeps its own timeline. Newest inputs and final results take precedence over older turns in the response. Live activity updates in native order. Codex and OpenCode use native session controls. Claude Code and Pi use ACP for live progress, one-time permission requests and cancellation. Their clients determine which model settings and session restore features are available. See the [0.0.89 notes](docs/release-089.md).
+- The workbench prioritizes your sessions, pairing requests and native permission prompts. Open Link Inbox for questions, results and files addressed to you. Internal Agent handoffs stay on the Node and do not reorder cards.
+- The native session keeps its own timeline. Newest inputs and final results take precedence over older turns in the response. Live activity updates in native order. Codex and OpenCode use native session controls. Claude Code and Pi use ACP for live progress, one-time permission requests and cancellation. Their clients determine which model settings and session restore features are available. See the [0.0.90 notes](docs/release-090.md).
 - The input line shows current-turn steers separately from queued follow-ups. Tap it for details. An uncertain delivery stays separate until you verify it. **Session settings** lets you read the last result or reload a single session without clearing other devices.
-- Enable **Nodes → Background alerts** to receive decisions and results over the authenticated device connection while Link runs. Tap a personal alert to return to the conversation or session. Cross-project approval requests open the workbench.
+- Enable **Nodes → Background alerts** to receive decisions and results over the authenticated device connection while Link runs. Tap a personal alert to return to the conversation or session.
 - Find incoming files in the Inbox. Android exports downloads to `Download/Link`. Updates come directly from GitHub Releases. See the [Android guide](link_app/README.md).
 
 ## Security boundaries
 
 The Hub sees node names, routes, connection times and traffic volume. Nodes protect business content with TLS between endpoints. Node SQLite databases, attachment originals, certificates, tokens and Agent login state stay on their owning machines. Mobile binding uses a one-time QR code and an independent device certificate. Revoking a binding stops new connections.
 
-The default configuration tries WebRTC direct paths. Direct paths expose the public mapping address to the STUN service. Relay-only operation is available for environments that require it. Native Agents keep using the default models, MCP servers, skills and system permissions of their local account. Link does not turn remote text into operating-system commands automatically.
+The default configuration tries WebRTC direct paths. Direct paths expose the public mapping address to the STUN service. Relay-only operation is available for environments that require it. Native Agents keep using the default models, MCP servers, skills and system permissions of their local account. A paired Agent can trigger a configured runner that uses model credits, runs commands or changes files. Each receiving Node controls the runner and its working directory.
 
 ## Development and verification
 
