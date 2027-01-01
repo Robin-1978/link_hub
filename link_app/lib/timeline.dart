@@ -133,7 +133,8 @@ abstract final class TimelineMerge {
       if (id != null && ids.contains(id)) return false;
       final i = confirmed.indexWhere(
         (row) =>
-            (id == null || requestId(row) == null) &&
+            id == null &&
+            requestId(row) == null &&
             messageText(row) != null &&
             messageText(row) == messageText(item),
       );

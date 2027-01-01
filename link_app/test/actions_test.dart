@@ -613,14 +613,14 @@ void main() {
     final work = WorkController(node, 's', 'codex');
     await work.start();
     expect(work.queued, 2);
-    expect(work.waitingEntries(), hasLength(2));
+    expect(work.queue, hasLength(2));
     fake.developmentMessages = [
       old,
       {...old, 'entryId': 'native2', 'clientRequestId': 'B'},
     ];
     await work.refresh();
     expect(work.entries, hasLength(2));
-    expect(work.waitingEntries().single['clientRequestId'], 'C');
+    expect(work.queue.single['clientRequestId'], 'C');
     work.dispose();
   });
   test('idless echoes only match fresh user input once', () {

@@ -101,6 +101,16 @@ class DeviceCache {
         _developmentMessage(item),
   ];
 
+  // Only an interrupted or unacknowledged send needs a local record. A native
+  // queue is a live view, never a phone outbox. Never replay restored text.
+  List<Json> _unconfirmed(Object? value) => [
+    for (final row in value is List ? value.whereType<Json>() : const <Json>[])
+      if ((row['delivery'] == 'sending' || row['delivery'] == 'unknown') &&
+          row['text'] is String &&
+          TimelineMerge.requestId(row) != null)
+        {...row, 'delivery': 'unknown'},
+  ];
+
   Future<void> mergeDevelopment(String share, Json page) => _enqueue(() async {
     if (_removed) return;
     final incoming = _developmentMessages(page['messages']);
@@ -114,9 +124,7 @@ class DeviceCache {
       'share': share,
       'state': page['state'],
       if (page['reason'] is String) 'reason': page['reason'],
-      if (page['queued'] is int) 'queued': page['queued'],
-      if (page['queue'] is List) 'queue': page['queue'],
-      if (page['pending'] is List) 'pending': page['pending'],
+      'pending': _unconfirmed(page['pending']),
       'changedAt': _now().millisecondsSinceEpoch ~/ 1000,
       'messages': messages,
     };
@@ -179,9 +187,7 @@ class DeviceCache {
             'share': share,
             'state': row['state'],
             if (row['reason'] is String) 'reason': row['reason'],
-            if (row['queued'] is int) 'queued': row['queued'],
-            if (row['queue'] is List) 'queue': row['queue'],
-            if (row['pending'] is List) 'pending': row['pending'],
+            'pending': _unconfirmed(row['pending']),
             'changedAt': row['changedAt'],
             'messages': messages,
           };

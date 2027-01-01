@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' show max;
 
 import 'package:flutter/foundation.dart';
 
@@ -7,7 +8,7 @@ import 'identity.dart';
 import 'session.dart';
 import 'timeline.dart';
 
-enum WorkReceipt { submitted, steered, queued, stoppedContinued, stopped, idle }
+enum WorkReceipt { submitted, steered, stoppedContinued, stopped, idle }
 
 /// Owns one native development session's projection and request coordination.
 /// The page renders this object and keeps only visual preferences locally.
@@ -34,10 +35,10 @@ class WorkController extends ChangeNotifier {
       (!sending || controls.contains('steer'));
 
   int queued = 0;
-  int steerPending = 0;
   String? unavailableReason;
   WorkReceipt? receipt;
-  String? uncertain;
+  Iterable<Json> get unconfirmed =>
+      pending.where((row) => row['delivery'] == 'unknown');
   List<Json> entries = [];
   List<Json> liveEntries = [];
   List<Json> queue = [];
@@ -68,14 +69,12 @@ class WorkController extends ChangeNotifier {
   void _restoreCache() {
     final cached = node.cachedDevelopment(share);
     if (cached == null) return;
-    state = cached['state'] as String? ?? 'idle';
-    queued = cached['queued'] as int? ?? 0;
-    steerPending = cached['steerPending'] as int? ?? 0;
+    // Cached history can be read offline. Only a live snapshot can enable controls.
+    state = node.online ? 'loading' : 'offline';
     unavailableReason = cached['reason'] as String?;
     entries = _cleanCodexHistory(
       (cached['messages'] as List? ?? const []).whereType<Json>().toList(),
     );
-    queue = (cached['queue'] as List? ?? const []).whereType<Json>().toList();
     pending = (cached['pending'] as List? ?? const [])
         .whereType<Json>()
         .toList();
@@ -111,7 +110,7 @@ class WorkController extends ChangeNotifier {
       _fallback?.cancel();
       _fallback = null;
       prompt = null;
-      state = 'offline';
+      _offline();
     } else if ((state == 'offline' && _refreshFuture == null) ||
         (prompt == null && node.pendingPrompt(share) != null)) {
       unawaited(refresh());
@@ -133,6 +132,14 @@ class WorkController extends ChangeNotifier {
     }
   }
 
+  void _offline() {
+    state = 'offline';
+    queue = [];
+    queued = 0;
+    controls = const {};
+    receipt = null;
+  }
+
   Json? prompt;
 
   List<Json> _cleanCodexHistory(List<Json> rows) {
@@ -148,13 +155,6 @@ class WorkController extends ChangeNotifier {
   List<Json> displayTimeline() {
     return [...entries, ...liveEntries];
   }
-
-  List<Json> waitingEntries() => [
-    ...queue,
-    ...TimelineMerge.withoutConfirmedQueue(pending, [
-      for (final item in queue) {...item, 'role': 'user'},
-    ]),
-  ];
 
   Future<void> refresh({bool force = false, bool hard = false}) {
     if (_disposed || (!foreground && !force)) return Future<void>.value();
@@ -189,7 +189,7 @@ class WorkController extends ChangeNotifier {
       if (force || !node.online || !known) await node.refresh();
       if (_disposed) return;
       if (!node.online || !known) {
-        state = 'offline';
+        _offline();
         return;
       }
       final reply = await node.readProject(
@@ -197,12 +197,12 @@ class WorkController extends ChangeNotifier {
         force: true,
         hard: force || hard,
       );
-      if (_disposed || !known) return;
+      if (_disposed || !known || !node.online) return;
       final fetched = _cleanCodexHistory(
         TimelineMerge.deduplicateMessages(
           TimelineMerge.markLocal(
             (reply['messages'] as List).whereType<Json>().toList(),
-            pending,
+            pending.where((p) => p['delivery'] != 'unknown').toList(),
             entries,
           ),
         ),
@@ -227,25 +227,34 @@ class WorkController extends ChangeNotifier {
         fetched,
         previous: previous,
       );
+      // Node caps the text preview at eight. Subtract only matched echoes
+      // from the full count, keeping queue entries outside that window.
+      final nextQueued =
+          nextQueue.length +
+          max<int>(
+            0,
+            (reply['queued'] as int? ?? rawQueue.length) - rawQueue.length,
+          );
       final nextPrompt =
           (reply['prompt'] as Json?)?['id'] == node.pendingPrompt(share)
           ? reply['prompt'] as Json?
           : null;
-      final confirmed = fetched
-          .where((m) => m['role'] == 'user')
-          .map(TimelineMerge.requestId)
-          .whereType<String>()
-          .toSet();
+      final confirmed = [
+        ...fetched.where((m) => m['role'] == 'user'),
+        ...rawQueue,
+      ].map(TimelineMerge.requestId).whereType<String>().toSet();
       final nextPending = pending
-          .where((p) => !confirmed.contains(TimelineMerge.requestId(p)))
+          .where(
+            (p) =>
+                (p['delivery'] == 'sending' || p['delivery'] == 'unknown') &&
+                !confirmed.contains(TimelineMerge.requestId(p)),
+          )
           .toList();
-      if (confirmed.contains(uncertain)) uncertain = null;
       final changed =
           state != nextState ||
           !setEquals(controls, nextControls) ||
           unavailableReason != nextReason ||
-          queued != nextQueue.length ||
-          steerPending != (reply['steerPending'] as int? ?? 0) ||
+          queued != nextQueued ||
           !TimelineMerge.sameEntries(entries, next) ||
           !TimelineMerge.sameEntries(liveEntries, fetchedLive) ||
           prompt?['id'] != nextPrompt?['id'] ||
@@ -259,14 +268,20 @@ class WorkController extends ChangeNotifier {
       final clearReceipt =
           receipt != null &&
           (liveProgress ||
-              (receipt == WorkReceipt.submitted &&
-                  (nextState == 'idle' || nextState == 'failed') &&
-                  nextPending.isEmpty));
+              nextState == 'offline' ||
+              pending.any(
+                (p) =>
+                    p['delivery'] != 'sending' &&
+                    confirmed.contains(TimelineMerge.requestId(p)),
+              ) ||
+              (receipt == WorkReceipt.steered && reply['steerPending'] == 0) ||
+              ((receipt == WorkReceipt.submitted ||
+                      receipt == WorkReceipt.steered) &&
+                  (nextState == 'idle' || nextState == 'failed')));
       controls = nextControls;
       state = nextState;
       unavailableReason = nextReason;
-      queued = nextQueue.length;
-      steerPending = reply['steerPending'] as int? ?? 0;
+      queued = nextQueued;
       queue = nextQueue;
       pending = nextPending;
       prompt = nextPrompt;
@@ -280,18 +295,10 @@ class WorkController extends ChangeNotifier {
       }
       _nodeRevision = node.revision;
       if (changed || finalChanged || clearReceipt) _notify();
-      unawaited(
-        node.cacheDevelopment(share, {
-          ...reply,
-          'queued': nextQueue.length,
-          'queue': nextQueue,
-          'messages': next,
-          'pending': nextPending,
-        }),
-      );
+      _cacheCurrent();
     } catch (_) {
       if (!_disposed) {
-        state = 'offline';
+        _offline();
         _notify();
       }
     } finally {
@@ -316,11 +323,11 @@ class WorkController extends ChangeNotifier {
     List<Json>? attachments,
   }) async {
     if (!canSubmit || text.trim().isEmpty) return;
-    final key = uncertain ?? 'dev-${randomToken()}';
+    final key = 'dev-${randomToken()}';
     final chooseSessionOptions =
         (state == 'idle' || state == 'failed') && !sending;
     pending = [
-      ...pending.where((item) => TimelineMerge.requestId(item) != key),
+      ...pending,
       <String, dynamic>{
         'role': 'user',
         'text': text,
@@ -334,7 +341,7 @@ class WorkController extends ChangeNotifier {
     _fallback?.cancel();
     _notify();
     _cacheCurrent();
-    var notSubmitted = false;
+    String? delivery;
     try {
       final result = await node.project(
         share,
@@ -349,36 +356,22 @@ class WorkController extends ChangeNotifier {
         attachments: attachments?.isEmpty == true ? null : attachments,
         allowCachedShare: true,
       );
-      if (_disposed) return;
       switch (result['state']) {
         case 'accepted':
         case 'steered':
         case 'queued':
-          uncertain = null;
-          receipt = switch (result['state']) {
+          delivery = result['state'] as String;
+          receipt = switch (delivery) {
             'steered' => WorkReceipt.steered,
-            'queued' => WorkReceipt.queued,
+            'queued' => null,
             _ => WorkReceipt.submitted,
           };
-          if (result['state'] == 'queued') queued++;
-          pending = [
-            for (final item in pending)
-              TimelineMerge.requestId(item) == key
-                  ? {...item, 'delivery': result['state']}
-                  : item,
-          ];
           if (state == 'idle' || state == 'failed') state = 'running';
-          _notify();
         case 'busy':
         case 'rejected':
         case 'offline':
-          notSubmitted = true;
-          uncertain = null;
+          delivery = 'rejected';
           pendingAttachments = [...?attachments, ...pendingAttachments];
-          pending = pending
-              .where((item) => TimelineMerge.requestId(item) != key)
-              .toList();
-          _notify();
           if (result['state'] == 'busy') {
             throw const LinkError('当前会话仍在运行，草稿已保留');
           }
@@ -386,32 +379,22 @@ class WorkController extends ChangeNotifier {
             throw const LinkError('会话配置已变化，请重新选择模型或强度');
           }
           throw LinkError(result['reason'] as String? ?? '原生 Agent 暂时无法连接');
-        default:
-          uncertain = key;
-          pending = [
-            for (final item in pending)
-              TimelineMerge.requestId(item) == key
-                  ? {...item, 'delivery': 'unknown'}
-                  : item,
-          ];
-          _notify();
       }
-    } catch (error) {
-      if (!notSubmitted && !_disposed) {
-        uncertain = key;
-        pending = [
-          for (final item in pending)
-            TimelineMerge.requestId(item) == key
-                ? {...item, 'delivery': 'unknown'}
-                : item,
-        ];
-        _notify();
-      }
-      rethrow;
+    } on Exception {
+      if (delivery == 'rejected') rethrow;
+      // No receipt. Keep the text for review instead of risking a second send.
     } finally {
-      _sendCount = _sendCount > 0 ? _sendCount - 1 : 0;
+      pending = [
+        for (final item in pending)
+          if (TimelineMerge.requestId(item) != key)
+            item
+          else if (delivery != 'rejected')
+            {...item, 'delivery': delivery ?? 'unknown'},
+      ];
+      _sendCount--;
+      _cacheCurrent();
       _notify();
-      await refresh();
+      await refresh(hard: true);
     }
   }
 
@@ -429,7 +412,6 @@ class WorkController extends ChangeNotifier {
         startQueued: startQueued,
       );
       if (_disposed) return null;
-      queued = result['queued'] as int? ?? queued;
       final resultState = result['state'];
       receipt = switch (resultState) {
         'continued' => WorkReceipt.stoppedContinued,
@@ -486,14 +468,9 @@ class WorkController extends ChangeNotifier {
     _notify();
   }
 
-  void clearUncertain() {
-    final key = uncertain;
-    uncertain = null;
-    if (key != null) {
-      pending = pending
-          .where((item) => TimelineMerge.requestId(item) != key)
-          .toList();
-    }
+  void dismissUnconfirmed(Json row) {
+    pending = pending.where((item) => !identical(item, row)).toList();
+    _cacheCurrent();
     _notify();
   }
 
@@ -501,9 +478,7 @@ class WorkController extends ChangeNotifier {
     unawaited(
       node.cacheDevelopment(share, {
         'state': state,
-        'queued': queued,
-        'steerPending': steerPending,
-        'queue': queue,
+        'reason': ?unavailableReason,
         'messages': entries,
         'pending': pending,
       }),

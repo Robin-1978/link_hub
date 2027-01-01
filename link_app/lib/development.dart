@@ -15,6 +15,7 @@ import 'tts.dart';
 import 'ui.dart';
 import 'wire.dart';
 import 'work_controller.dart';
+import 'work_queue.dart';
 
 String agentName(String name) => switch (name) {
   'codex' => 'Codex',
@@ -65,13 +66,9 @@ class _DevelopmentState extends State<DevelopmentPage>
 
   String get state => work.state;
   int get queued => work.queued;
-  int get steerPending => work.steerPending;
   String? get unavailableReason => work.unavailableReason;
-  String? get uncertain => work.uncertain;
   List<Json> get entries => work.entries;
   List<Json> get liveEntries => work.liveEntries;
-  List<Json> get queue => work.queue;
-  List<Json> get pending => work.pending;
   List<Json> get pendingAttachments => work.pendingAttachments;
   Json? get prompt => work.prompt;
   bool get sending => work.sending;
@@ -91,15 +88,10 @@ class _DevelopmentState extends State<DevelopmentPage>
         '已插入当前工作，将在下一个工具步骤后处理',
         'Added to the current run. It will be processed after the next tool step.',
       ),
-      WorkReceipt.queued => tr(
-        context,
-        '已排队，当前工作完成后继续',
-        'Queued. It will continue when the current work finishes.',
-      ),
       WorkReceipt.stoppedContinued => tr(
         context,
-        '已跳过当前运行，已启动队列（共 $queued 条）',
-        'Skipped the current run. The queue has started with $queued instruction(s).',
+        '已跳过当前运行，继续执行下一条指令',
+        'Skipped the current run. Continuing with the next instruction.',
       ),
       WorkReceipt.stopped => tr(
         context,
@@ -352,9 +344,7 @@ class _DevelopmentState extends State<DevelopmentPage>
       );
     } catch (error) {
       if (!mounted) return;
-      if (work.uncertain == null) {
-        draft.text = draft.text.isEmpty ? text : '$text\n${draft.text}';
-      }
+      draft.text = draft.text.isEmpty ? text : '$text\n${draft.text}';
       notice(context, error);
     }
   }
@@ -776,7 +766,6 @@ class _DevelopmentState extends State<DevelopmentPage>
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final available = node.canSend && known;
-    final waiting = work.waitingEntries();
     final status = !known
         ? tr(context, '已停止分享', 'Sharing stopped')
         : node.connecting
@@ -1227,29 +1216,15 @@ class _DevelopmentState extends State<DevelopmentPage>
                         child: LocalizedText('查看', english: 'Review'),
                       ),
                     )
-                  else if (receipt != null && uncertain == null)
+                  else if (receipt != null &&
+                      work.unconfirmed.isEmpty &&
+                      queued == 0 &&
+                      !sending)
                     Padding(
                       padding: const EdgeInsets.all(8),
                       child: Text(
                         receipt!,
                         style: const TextStyle(color: teal),
-                      ),
-                    ),
-                  if (uncertain != null)
-                    ListTile(
-                      title: LocalizedText(
-                        '提交结果待核对，请先查看进度。',
-                        english:
-                            'The submission result needs review. Check the progress first.',
-                      ),
-                      trailing: TextButton(
-                        onPressed: sending
-                            ? null
-                            : () {
-                                work.clearUncertain();
-                                draft.clear();
-                              },
-                        child: LocalizedText('清除', english: 'Clear'),
                       ),
                     ),
                   if (known)
@@ -1286,43 +1261,7 @@ class _DevelopmentState extends State<DevelopmentPage>
                                   ],
                                 ),
                               ),
-                            if (waiting.isNotEmpty || queued > 0) ...[
-                              Builder(
-                                builder: (context) {
-                                  final count = waiting.isNotEmpty
-                                      ? waiting.length
-                                      : queued;
-                                  final preview = waiting.firstOrNull?['text'];
-                                  final text = tr(
-                                    context,
-                                    '等待队列 · $count 条${preview is String && preview.isNotEmpty ? ' · $preview' : ''}',
-                                    'Queue · $count${preview is String && preview.isNotEmpty ? ' · $preview' : ''}',
-                                  );
-                                  return Row(
-                                    children: [
-                                      Icon(
-                                        Icons.queue_rounded,
-                                        size: 15,
-                                        color: scheme.primary,
-                                      ),
-                                      const SizedBox(width: 5),
-                                      Expanded(
-                                        child: Text(
-                                          text,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 11.5,
-                                            color: scheme.primary,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  );
-                                },
-                              ),
-                              const SizedBox(height: 6),
-                            ],
+                            WorkQueue(work),
                             if (voiceMode)
                               Row(
                                 crossAxisAlignment: CrossAxisAlignment.center,
@@ -1353,7 +1292,7 @@ class _DevelopmentState extends State<DevelopmentPage>
                                   Expanded(
                                     child: TextField(
                                       controller: draft,
-                                      readOnly: attaching || uncertain != null,
+                                      readOnly: attaching,
                                       minLines: 1,
                                       maxLines: 4,
                                       maxLength: Wire.textLimit,
@@ -1447,9 +1386,7 @@ class _DevelopmentState extends State<DevelopmentPage>
                                     ),
                                   ] else
                                     Tooltip(
-                                      message: uncertain != null
-                                          ? tr(context, '重试', 'Retry')
-                                          : sending
+                                      message: sending
                                           ? tr(context, '提交中', 'Sending')
                                           : (state == 'running' ||
                                                     state == 'waiting') &&

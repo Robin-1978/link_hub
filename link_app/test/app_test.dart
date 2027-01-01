@@ -147,6 +147,19 @@ class FakeNode implements Channel {
         writes.add(params);
         if (method == Wire.developmentReply) prompt = null;
         if (method == Wire.developmentSend &&
+            developmentSendState == 'queued' &&
+            !echoNativeMessageOnDevelopmentSend) {
+          developmentQueue = [
+            ...developmentQueue,
+            {
+              'text': params['text'],
+              'clientRequestId': params['clientRequestId'],
+              'delivery': 'queued',
+              'origin': 'native',
+            },
+          ];
+        }
+        if (method == Wire.developmentSend &&
             echoNativeMessageOnDevelopmentSend) {
           developmentMessages = [
             {'role': 'user', 'text': params['text']},
@@ -606,7 +619,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(fake.writes.last['text'], 'next');
       expect(fake.writes.last.containsKey('asIdentity'), false);
-      expect(find.textContaining('已排队'), findsOneWidget);
+      expect(find.textContaining('等待队列 · 1 条'), findsOneWidget);
+      expect(find.textContaining('已排队'), findsNothing);
       fake.admin!.remove('development');
       await session.refresh();
       await tester.pumpAndSettle();
@@ -799,6 +813,7 @@ void main() {
     };
     final fake = FakeNode()
       ..developmentSendState = 'steered'
+      ..developmentSteerPending = 1
       ..admin = {
         'identities': <Json>[
           {
@@ -1025,7 +1040,7 @@ void main() {
     };
     final fake = FakeNode()
       ..developmentMessages = [
-        {'role': 'user', 'text': '已经执行的指令'},
+        {'role': 'user', 'text': '已经执行的指令', 'clientRequestId': 'old-native-id'},
       ]
       ..developmentQueue = [
         {
