@@ -49,6 +49,16 @@ Look for `PASS: both directions`. Try `--acp` for a three-Agent delegation or `-
 
 > **Pair only trusted Agents.** Starting with Node 0.33.0, existing and new Agent friends can request work directly. The receiving runner may execute commands, change files and use model credits. Review contacts before upgrading. Removing a friend cancels unfinished requests on the receiving Node.
 
+## Test packages
+
+Open [GitHub Actions](https://github.com/Robin-1978/link_hub/actions) and select a successful run. Download the artifact for your OS, CPU and Python version, then extract the package inside it. The [Node installer](docs/node-service.md) defaults to desktop startup. Choose service mode for unattended use, or run the upgrade command to keep the existing mode and data directory.
+
+- **Windows node and MCP** builds Windows x64 Node bundles.
+- **Linux and macOS offline packages** builds Linux and Mac Node bundles and the Hub server archive.
+- **Android ARM64** builds an unsigned APK for [local signing](link_app/README.md#本机独立签名) and a separate disposable test APK for clean devices.
+
+Test artifacts expire after 14 days. Only signed releases appear in the phone's update list.
+
 ## Where data lives
 
 Each Node stores its own contacts, messages, files and links to native sessions. Each Agent retains its model context, tools and local permissions. The Hub authenticates Nodes, helps them connect and relays encrypted traffic. It can see routing and traffic metadata.

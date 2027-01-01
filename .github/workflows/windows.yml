@@ -11,6 +11,8 @@ on:
       - "protocol/**"
       - "tests/**"
       - "deploy/*.ps1"
+      - "deploy/*.py"
+      - "docs/node-service.md"
       - "scripts/package-node.py"
 permissions:
   contents: read
@@ -45,6 +47,10 @@ jobs:
             $script = Get-Content -Raw -LiteralPath (Join-Path $pkg $file)
             [void][scriptblock]::Create($script)
           }
+          python -I (Join-Path $pkg 'install_node.py') --help
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\.venv\Scripts\python.exe -I -B -c "import sys; from pathlib import Path; sys.path.append(sys.argv[1]); import install_node; install_node.verify_bundle(Path(sys.argv[1]))" $pkg
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Set-Location $pkg
           python -m venv verify
           .\verify\Scripts\python.exe -m pip install --no-index --find-links . link-node link-mcp
@@ -53,3 +59,10 @@ jobs:
           .\verify\Scripts\python.exe -I -m link_node --help
       - name: Test Node, Hub and MCP
         run: .\.venv\Scripts\python.exe -m pytest -q --tb=short --log-level=INFO --durations=10 --ignore=tests/test_android.py --ignore=tests/test_app.py
+      - name: Upload verified Windows offline bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: link-node-win-amd64-py${{ matrix.python }}
+          path: dist/link-node-*.zip
+          if-no-files-found: error
+          retention-days: 14

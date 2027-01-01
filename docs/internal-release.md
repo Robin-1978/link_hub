@@ -13,7 +13,7 @@
 
 使用独立的 Linux 普通用户。需要 Python 3.10+、venv、systemd 用户会话和 curl。准备电脑与手机都信任的域名证书、完整证书链和匹配的私钥。示例使用 `relay.example` 和 TCP 8765，请替换成自己的地址。
 
-从源码制作离线包时，在仓库根目录执行 `bash scripts/package-hub.sh`。将 `dist/link-hub-server-*.tar.gz` 及通过可信渠道获得的摘要交给服务器。已有离线包时，从这里开始。
+在 GitHub Actions 的 Linux and macOS offline packages 工作流下载 `link-hub-server`，解开外层 ZIP 即可取得服务器压缩包。从源码制作离线包时，在仓库根目录执行 `bash scripts/package-hub.sh`。将 `dist/link-hub-server-*.tar.gz` 及通过可信渠道获得的摘要交给服务器。已有离线包时，从这里开始。
 
 在新目录中核对归档摘要、解压并进入包含 `install-hub.sh` 的目录。
 

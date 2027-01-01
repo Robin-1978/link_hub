@@ -1,0 +1,80 @@
+name: Linux and macOS offline packages
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/packages.yml"
+      - "deploy/**"
+      - "scripts/package-node.py"
+      - "scripts/package-hub.sh"
+      - "docs/node-service.md"
+      - "docs/internal-release.md"
+      - "link_node/**"
+      - "link_mcp/**"
+      - "link_hub/**"
+      - "tests/test_installer.py"
+
+permissions:
+  contents: read
+
+jobs:
+  node:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-24.04, python: "3.10"}
+          - {os: ubuntu-24.04, python: "3.13"}
+          - {os: macos-15, python: "3.13"}
+          - {os: macos-15-intel, python: "3.13"}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Build and exercise the extracted offline package
+        run: |
+          python scripts/package-node.py
+          mkdir "$RUNNER_TEMP/offline"
+          tar -xzf dist/link-node-*.tar.gz -C "$RUNNER_TEMP/offline"
+          python -m pip install pytest pytest-asyncio
+          LINK_TEST_BUNDLE="$RUNNER_TEMP/offline" python -m pytest --basetemp="$RUNNER_TEMP/link-pytest" -q tests/test_installer.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: link-node-${{ runner.os }}-${{ runner.arch }}-py${{ matrix.python }}
+          path: dist/link-node-*.tar.gz
+          if-no-files-found: error
+          retention-days: 14
+
+  hub:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.13"
+      - name: Build Hub, verify checksums and test offline installation
+        run: |
+          bash scripts/package-hub.sh
+          mkdir "$RUNNER_TEMP/hub"
+          tar -xzf dist/link-hub-server-*.tar.gz -C "$RUNNER_TEMP/hub"
+          cd "$RUNNER_TEMP/hub"
+          sha256sum -c SHA256SUMS
+          python -m venv verify
+          verify/bin/python -m pip install --no-index --find-links . link-hub
+          verify/bin/python -m pip check
+          python -c 'import json,secrets; print(json.dumps({"tokens":{"test":secrets.token_urlsafe(32)}}))' > smoke.json
+          verify/bin/link_hub --check smoke.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: link-hub-server
+          path: dist/link-hub-server-*.tar.gz
+          if-no-files-found: error
+          retention-days: 14
