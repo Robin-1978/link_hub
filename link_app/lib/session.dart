@@ -456,6 +456,14 @@ class NodeSession extends ChangeNotifier {
           if (online) unawaited(refresh());
         }
       });
+      // A subscription starts at the current revision. Retain only the last
+      // in-memory view across a broken connection, never replay a cold inbox.
+      final reconnect = synced != null && onAlert != null;
+      final before = reconnect ? projects : const <Json>[];
+      final routes = reconnect ? collaborations : const <Json>[];
+      final prior = reconnect && personal
+          ? Map.of(history)
+          : const <String, History>{};
       final snapshot = await channel.call(Wire.eventsSubscribe);
       if (channel != _channel) return;
       _apply(snapshot);
@@ -471,10 +479,78 @@ class NodeSession extends ChangeNotifier {
       _notify();
       await _readNodeVersion(channel);
       await _sync(channel, initial: true);
+      if (reconnect && _channel == channel && canSend) {
+        _recoverAlerts(before, routes, prior);
+      }
     } catch (e) {
       if (identical(_connecting, attempt)) _disconnect(_problem(e));
     } finally {
       attempt.complete();
+    }
+  }
+
+  void _recoverAlerts(
+    List<Json> before,
+    List<Json> routes,
+    Map<String, History> prior,
+  ) {
+    final previous = {for (final p in before) p['id']: p};
+    for (final project in projects) {
+      final share = project['id'];
+      final old = previous[share];
+      if (project['pending'] != null && project['pending'] != old?['pending']) {
+        onAlert?.call(device.id, {'kind': 'permission', 'share': share});
+      } else if (const {'running', 'waiting'}.contains(old?['state']) &&
+          const {'failed', 'idle'}.contains(project['state'])) {
+        onAlert?.call(device.id, {
+          'kind': project['state'] == 'idle' ? 'finished' : 'blocked',
+          'share': share,
+        });
+      }
+    }
+    if (collaborations.any(
+      (c) =>
+          c['approved'] == false && !routes.any((old) => old['id'] == c['id']),
+    )) {
+      onAlert?.call(device.id, {'kind': 'approval'});
+    }
+    if (!personal) return;
+    for (final entry in prior.entries) {
+      final peer = entry.key;
+      final current = history[peer]?.events;
+      if (peer.startsWith('#') ||
+          current == null ||
+          identical(entry.value.events, current)) {
+        continue;
+      }
+      final last = entry.value.events.lastOrNull?['eventId'];
+      // Only notify on a provable new event after the pre-disconnect window.
+      final index = last == null
+          ? -1
+          : current.lastIndexWhere((e) => e['eventId'] == last);
+      if (last != null && index < 0) continue;
+      for (var i = current.length - 1; i > index; i--) {
+        final event = current[i];
+        if (event['sender'] != peer ||
+            event['caseId'] == null ||
+            seen(peer, event)) {
+          continue;
+        }
+        final kind = switch (workTypeOf(event)) {
+          'input_required' => 'question',
+          'error' => 'blocked',
+          'result' => 'result',
+          _ => null,
+        };
+        if (kind == null) continue;
+        onAlert?.call(device.id, {
+          'kind': kind,
+          'agent': actor,
+          'peer': peer,
+          'caseId': event['caseId'],
+        });
+        break;
+      }
     }
   }
 

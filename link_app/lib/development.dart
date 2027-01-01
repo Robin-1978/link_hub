@@ -298,6 +298,40 @@ class _DevelopmentState extends State<DevelopmentPage>
 
   Future<void> refresh({bool force = false}) => work.refresh(force: force);
 
+  // The reading view is bound to the chosen response. New turns cannot
+  // change the text while it is being selected, copied or spoken.
+  void readResult(Json row) {
+    final text = row['text'] as String;
+    final id = ttsEntryId(share, row);
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (context) => Scaffold(
+          appBar: AppBar(
+            title: Text(
+              sessionTitle(widget.share),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 16),
+            ),
+            actions: [TtsButton(id, text), MarkdownCopyButton(text)],
+          ),
+          body: SafeArea(
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 760),
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(18, 12, 18, 36),
+                  child: SelectionArea(child: MarkupText(text)),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> recoverSession() async {
     final confirm = await showDialog<bool>(
       context: context,
@@ -843,6 +877,15 @@ class _DevelopmentState extends State<DevelopmentPage>
     final canModel = work.controls.contains('model');
     final canEffort = work.controls.contains('effort');
     final timeline = work.displayTimeline();
+    final lastResult = entries
+        .where(
+          (row) =>
+              row['role'] == 'assistant' &&
+              row['live'] != true &&
+              (row['text'] as String? ?? '').trim().isNotEmpty &&
+              const {null, 'final', 'final_answer'}.contains(row['phase']),
+        )
+        .lastOrNull;
     return PopScope(
       canPop: !sending && !interrupting,
       child: Scaffold(
@@ -942,7 +985,9 @@ class _DevelopmentState extends State<DevelopmentPage>
                                     size: 20,
                                   ),
                             onSelected: (value) {
-                              if (value == 'resync') {
+                              if (value == 'result' && lastResult != null) {
+                                readResult(lastResult);
+                              } else if (value == 'resync') {
                                 unawaited(recoverSession());
                               } else if (value == 'model') {
                                 unawaited(chooseModel());
@@ -971,6 +1016,13 @@ class _DevelopmentState extends State<DevelopmentPage>
                                       '推理强度 · $chosenEffortLabel',
                                       'Reasoning · $chosenEffortLabel',
                                     ),
+                                  ),
+                                ),
+                              if (lastResult != null)
+                                PopupMenuItem(
+                                  value: 'result',
+                                  child: Text(
+                                    tr(context, '阅读最近结果', 'Read latest result'),
                                   ),
                                 ),
                               PopupMenuItem(
@@ -1189,6 +1241,21 @@ class _DevelopmentState extends State<DevelopmentPage>
                                           child: Row(
                                             mainAxisSize: MainAxisSize.min,
                                             children: [
+                                              if (finalAssistant)
+                                                IconButton(
+                                                  tooltip: tr(
+                                                    context,
+                                                    '全屏阅读',
+                                                    'Read full screen',
+                                                  ),
+                                                  icon: Icon(
+                                                    Icons.open_in_full_rounded,
+                                                    size: 17,
+                                                    color: accent,
+                                                  ),
+                                                  onPressed: () =>
+                                                      readResult(e),
+                                                ),
                                               TtsButton(
                                                 entryId,
                                                 text,

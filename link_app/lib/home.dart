@@ -801,8 +801,8 @@ class _Welcome extends StatelessWidget {
             Text(
               tr(
                 context,
-                '尚未配置 Hub。扫码后从你的 Node 获取连接地址，以后打开 App 自动重连。',
-                'No Hub is configured. Scan the QR code to get the connection from your Node. Link will reconnect when you open it again.',
+                '在电脑上打开 Link Node，用手机扫码。绑定一次，以后自动连接。',
+                'Open Link Node on your computer and scan its QR code. After pairing, Link reconnects automatically.',
               ),
               style: TextStyle(
                 color: scheme.onSurfaceVariant,
@@ -839,6 +839,7 @@ class _Welcome extends StatelessWidget {
                   ],
                 ),
               ),
+            const SetupHelp(),
           ],
         ),
       ),

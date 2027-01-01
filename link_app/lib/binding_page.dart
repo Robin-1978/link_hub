@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import 'enrollment.dart';
@@ -10,6 +11,66 @@ import 'localization.dart';
 import 'session.dart';
 import 'ui.dart';
 import 'workspace.dart';
+
+/// No network probe or credential is needed to prepare the first computer.
+class SetupHelp extends StatelessWidget {
+  const SetupHelp({super.key});
+
+  @override
+  Widget build(BuildContext context) => TextButton.icon(
+    icon: const Icon(Icons.desktop_windows_outlined, size: 18),
+    label: Text(tr(context, '电脑还没安装？', 'Set up your computer')),
+    onPressed: () {
+      const guide =
+          'https://github.com/Robin-1978/link_hub/blob/main/docs/agent-setup.md';
+      final prompt = tr(
+        context,
+        '请按 $guide 在本机检查并接入 Link Node。先检查已有服务和客户端，保留现有绑定、权限和项目设置。没有 Hub 时说明如何入网。完成后运行 doctor，在本机显示绑定二维码。令牌、密钥和二维码不要发进对话。',
+        'Use $guide to check and set up Link Node on this computer. Check existing services and clients first. Preserve bindings, permissions and projects. Explain enrollment if there is no Hub. Run doctor and display the binding QR locally. Keep tokens, keys and QR codes out of chat.',
+      );
+      showModalBottomSheet<void>(
+        context: context,
+        showDragHandle: true,
+        useSafeArea: true,
+        builder: (sheet) => ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(22, 0, 22, 24),
+          children: [
+            Text(
+              tr(context, '让电脑上的 Agent 帮你接入', 'Set up with your desktop Agent'),
+              style: Theme.of(sheet).textTheme.titleLarge,
+            ),
+            const SizedBox(height: 12),
+            Text(
+              tr(
+                context,
+                '复制下方说明，在需要接入的电脑上交给 Codex 或 OpenCode。完成后回到这里扫码。',
+                'Copy these instructions to Codex or OpenCode on the computer you want to connect. Return here to scan the QR code.',
+              ),
+            ),
+            const SizedBox(height: 14),
+            SelectableText(prompt, style: Theme.of(sheet).textTheme.bodyMedium),
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              icon: const Icon(Icons.copy_outlined),
+              label: Text(tr(context, '复制安装说明', 'Copy setup instructions')),
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: prompt));
+                if (sheet.mounted) Navigator.pop(sheet);
+                if (context.mounted) {
+                  notice(
+                    context,
+                    tr(context, '安装说明已复制', 'Setup instructions copied'),
+                  );
+                }
+              },
+            ),
+          ],
+        ),
+      );
+    },
+  );
+}
 
 class BindingPage extends StatefulWidget {
   const BindingPage(this.workspace, {super.key});
@@ -133,6 +194,7 @@ class _BindingPageState extends State<BindingPage> {
                   ),
                   style: TextStyle(color: scheme.onSurfaceVariant),
                 ),
+                const SetupHelp(),
               ] else ...[
                 Section(tr(context, '确认绑定节点', 'Confirm Node binding')),
                 Card(

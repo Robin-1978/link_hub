@@ -2,9 +2,23 @@
 
 Run in a local terminal on the computer that owns the Agent. Use a signed-in Codex, OpenCode, Pi or Claude Code client. Confirm which local Node and Agent the user intends to configure. Keep enrollment links, credentials, local console URLs and QR codes off chat and out of logs.
 
+## Choose the shortest path
+
+| What you find | Next action |
+|---|---|
+| A running Node | Run its installed `link_node doctor HOME` with its actual data directory. Keep the service, existing devices and Agent names. |
+| A stopped Node with existing data | Start the existing [service](node-service.md) and check it again. Avoid creating another identity. |
+| No Node yet | Use a new directory and the setup command below. Replace the example name and workspace with the local choices. |
+| A local Node without a Hub | Use `link_node join-hub HOME` in the owner's terminal. An authorized sponsor can issue a one-time enrollment link with `link_node invite-node HOME`. |
+| An online Node and a new phone | Run `link_node bind-app HOME` in the owner's private terminal. Scan the code from Link App and confirm the matching fingerprint on the computer. |
+
+The Node enrollment link connects a computer to the Hub. The binding QR grants the phone administrative access to that Node. Pairing two Agents is optional and separate. The owner can open their own native sessions without pairing a second Agent or granting a collaboration directory.
+
 ## From a checkout
 
 Run once from the Link Hub source directory with Python 3.10 or later. For existing Nodes, use the installed Node executable and data directory. Keep the service running.
+
+For a new installation without a checkout, run `git clone https://github.com/Robin-1978/link_hub.git` in a suitable parent directory and enter `link_hub`. Keep this checkout separate from the project you want to control.
 
 ```sh
 python3 -m venv .venv

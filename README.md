@@ -47,7 +47,7 @@ A request is persisted by the sending Node before it travels over a direct path 
 | [link_hub](link_hub/__main__.py) | 0.4.0 | A server reachable by both sides | Credential checks, node discovery, routing and encrypted relay |
 | [link_node](link_node/__main__.py) | 0.32.0 | Each participating machine | Identity, sessions, attachments, devices, runners and A2A-aligned Work projections |
 | [link_mcp](link_mcp/__main__.py) | 0.11.1 | The IDE or ACP runner host | A unified Link tool entry point for Agents |
-| [link_app](link_app/README.md) | 0.0.86 | Android 10 and later | QR binding, bilingual workspace, development sessions and collaboration |
+| [link_app](link_app/README.md) | 0.0.87 | Android 10 and later | QR binding, bilingual workspace, development sessions and collaboration |
 
 ## Quick start
 
@@ -115,7 +115,8 @@ Download [Link App for Android](https://github.com/Robin-1978/link_hub/releases/
 
 - Tap an Agent to choose a project, or tap the arrow to resume the displayed session. A separate row opens other sessions that are still running.
 - The workbench prioritizes your sessions and approvals. Open Link Inbox for questions, results and files addressed to you. Internal Agent handoffs stay on the Node and do not reorder cards.
-- The native session keeps its own timeline. Newest inputs and final results take precedence over older turns in the response. Live activity updates in native order. Codex and OpenCode use native session controls. Claude Code and Pi use ACP for live progress, one-time permission requests and cancellation. Their clients determine which model settings and session restore features are available. See the [0.0.86 notes](docs/release-086.md).
+- The native session keeps its own timeline. Newest inputs and final results take precedence over older turns in the response. Live activity updates in native order. Codex and OpenCode use native session controls. Claude Code and Pi use ACP for live progress, one-time permission requests and cancellation. Their clients determine which model settings and session restore features are available. See the [0.0.87 notes](docs/release-087.md).
+- Tap the queue to review pending work. An uncertain delivery stays separate until you verify it. **Session settings** lets you read the last result or reload a single session without clearing other devices.
 - Enable **Nodes → Background alerts** to receive decisions and results over the authenticated device connection while Link runs. Tap a personal alert to return to the conversation or session. Cross-project approval requests open the workbench.
 - Find incoming files in the Inbox. Android exports downloads to `Download/Link`. Updates come directly from GitHub Releases. See the [Android guide](link_app/README.md).
 

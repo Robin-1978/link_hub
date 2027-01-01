@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:link_app/appearance.dart';
 import 'package:link_app/home.dart';
+import 'package:link_app/binding_page.dart';
 import 'package:link_app/localization.dart';
 import 'package:link_app/workspace.dart';
 import 'package:link_app/identity.dart';
@@ -639,5 +640,86 @@ void main() {
     expect(TimelineMerge.withoutConfirmedQueue([now], [old], previous: [old]), [
       now,
     ]);
+  });
+  testWidgets(
+    'setup instructions contain only a public guide and never open the network',
+    (t) async {
+      String? copied;
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') copied = call.arguments['text'];
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      await t.pumpWidget(MaterialApp(home: Scaffold(body: SetupHelp())));
+      await t.tap(find.text('电脑还没安装？'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('复制安装说明'));
+      await t.pumpAndSettle();
+      expect(copied, contains('docs/agent-setup.md'));
+      expect(copied, contains('doctor'));
+      expect(copied, isNot(contains('wss://')));
+      expect(copied, isNot(contains('lh1.')));
+    },
+  );
+
+  testWidgets('full screen result stays fixed while a new turn finishes', (
+    t,
+  ) async {
+    final project = <String, dynamic>{
+      'id': 's',
+      'provider': 'codex',
+      'agent': 'codex',
+      'title': 'result',
+    };
+    final fake = FakeNode()
+      ..admin = {
+        'identities': <Json>[],
+        'development': [project],
+      }
+      ..developmentMessages = [
+        {
+          'role': 'assistant',
+          'text': 'first report',
+          'entryId': '1',
+          'phase': 'final_answer',
+        },
+      ];
+    final node = createSession(fake, admin: true);
+    await node.start();
+    await t.pumpWidget(
+      MaterialApp(
+        theme: linkTheme(brightness: Brightness.dark),
+        home: DevelopmentPage(node, project),
+      ),
+    );
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('全屏阅读'));
+    await t.pumpAndSettle();
+    fake.developmentMessages = [
+      {
+        'role': 'assistant',
+        'text': 'next report',
+        'entryId': '2',
+        'phase': 'final_answer',
+      },
+    ];
+    fake.changed.add({});
+    await t.pumpAndSettle();
+    expect(find.textContaining('first report'), findsOneWidget);
+    expect(find.textContaining('next report'), findsNothing);
+    expect(find.byTooltip('复制结果'), findsOneWidget);
+    await t.pageBack();
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('会话设置'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('阅读最近结果'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('next report'), findsOneWidget);
+    expect(fake.writes, isEmpty);
+    await t.pumpWidget(const SizedBox());
   });
 }
