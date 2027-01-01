@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:link_app/appearance.dart';
@@ -32,25 +35,7 @@ class ParallelNode extends FakeNode {
   final requests = <Json>[];
   @override
   Future<Json> call(String method, [Json params = const {}]) async {
-    if (method == Wire.developmentRead || method == Wire.workList) {
-      requests.add(params);
-    }
-    if (method == Wire.workList) {
-      final first = params['offset'] == 0;
-      return {
-        'items': <Json>[
-          {
-            'caseId': first ? 'a' : 'b',
-            'title': first ? '待答工作' : '已完成工作',
-            'state': first ? 'input_required' : 'completed',
-            'peer': peer,
-            'updatedAt': 10,
-            'incoming': false,
-          },
-        ],
-        'more': first,
-      };
-    }
+    if (method == Wire.developmentRead) requests.add(params);
     return super.call(method, params);
   }
 }
@@ -121,58 +106,67 @@ void main() {
       await t.pumpWidget(const SizedBox());
     },
   );
-  testWidgets(
-    'Work picker lists waiting and completed requests only when opened',
-    (t) async {
-      final fake = ParallelNode()
-        ..admin = {
-          'identities': <Json>[
-            {
-              'name': 'codex',
-              'self': 'east/codex',
-              'human': false,
-              'workSummary': {
-                'total': 2,
-                'item': {
-                  'caseId': 'a',
-                  'peer': peer,
-                  'state': 'input_required',
-                  'incoming': false,
-                  'updatedAt': 12,
-                },
-              },
-            },
-          ],
-        };
-      final node = createSession(fake, admin: true);
-      await node.start();
+  testWidgets('Agent work stays off the desk even when there are 16 requests', (
+    t,
+  ) async {
+    final fake = FakeNode();
+    final agent = <String, dynamic>{
+      'name': 'codex',
+      'self': 'east/codex',
+      'human': false,
+      'state': 'running',
+    };
+    fake.admin = {
+      'identities': [agent],
+      'developmentSources': <Json>[
+        {'agent': 'codex', 'id': 'src', 'provider': 'codex'},
+      ],
+      'development': <Json>[
+        {
+          'agent': 'codex',
+          'id': 's0',
+          'title': 'Personal session',
+          'state': 'idle',
+        },
+      ],
+    };
+    final node = createSession(fake, admin: true);
+    await node.start();
+    for (final state in [
+      'completed',
+      'rejected',
+      'blocked',
+      'input_required',
+      'running',
+    ]) {
+      agent['workSummary'] = <String, dynamic>{
+        'total': 16,
+        'item': {
+          'caseId': 'a',
+          'peer': peer,
+          'state': state,
+          'incoming': false,
+          'updatedAt': 12,
+        },
+      };
       await t.pumpWidget(
         MaterialApp(
           theme: linkTheme(),
           home: Scaffold(body: ListView(children: agentCards(node))),
         ),
       );
-      expect(find.text('等本机答复'), findsOneWidget);
-      expect(fake.requests, isEmpty);
-      await t.tap(find.text('+1'));
-      await t.pumpAndSettle();
-      expect(fake.requests.single, {'agent': 'codex', 'offset': 0});
-      expect(find.text('待答工作'), findsOneWidget);
-      await t.tap(find.text('更多协作'));
-      await t.pumpAndSettle();
-      expect(fake.requests.last['offset'], 1);
-      await t.tap(find.text('已完成工作'));
-      await t.pumpAndSettle();
-      expect(fake.reads.last, {
-        'asIdentity': 'codex',
-        'caseId': 'b',
-        'cursor': 0,
-      });
-      expect(node.address, 'east/robin');
-      expect(fake.writes, isEmpty);
-      await t.pumpWidget(const SizedBox());
-    },
-  );
+      expect(find.text('Personal session'), findsOneWidget);
+      expect(find.byTooltip('继续最近会话'), findsOneWidget);
+      expect(find.textContaining('协作 ·'), findsNothing);
+      expect(find.text('+15'), findsNothing);
+      expect(find.text('需要处理'), findsNothing);
+      expect(find.text('进行中'), findsNothing);
+      expect(agentPriority(node, agent), 0);
+    }
+    expect(fake.methods, isNot(contains(Wire.workList)));
+    expect(fake.methods, isNot(contains(Wire.caseGet)));
+    await t.pumpWidget(const SizedBox());
+  });
 
   for (final count in [1, 2]) {
     testWidgets(
@@ -346,6 +340,11 @@ void main() {
     await expectFirst('beta');
     expect(find.textContaining('beta / 同名会话'), findsOneWidget);
     expect(find.text('已全部处理'), findsNothing);
+    old.identities.single['workSummary'] = {
+      'total': 16,
+      'item': {'state': 'blocked', 'updatedAt': 1000},
+    };
+    old.identities.single['state'] = 'running';
     old.synced = DateTime.now();
     await expectFirst('beta');
     old.projects.first['state'] = 'running';
@@ -357,50 +356,92 @@ void main() {
   });
 
   testWidgets(
-    'Recent collaboration uses the card Agent without changing the sender',
+    'Personal alerts keep answers actionable and peer traffic stays silent',
     (t) async {
-      final fake = FakeNode()
-        ..admin = {
-          'identities': <Json>[
-            {
-              'name': 'codex',
-              'self': 'east/codex',
-              'human': false,
-              'peers': <Json>[],
-              'rooms': <String>[],
-              'workSummary': <String, dynamic>{
-                'total': 1,
-                'item': <String, dynamic>{
-                  'caseId': 'case1',
-                  'eventId': 'request',
-                  'peer': peer,
-                  'incoming': false,
-                  'state': 'waiting_approval',
-                  'updatedAt': 10,
-                },
-              },
-            },
-          ],
-        };
-      final node = createSession(fake, admin: true);
+      FlutterSecureStorage.setMockInitialValues({});
+      final fake = FakeNode()..threads = true;
+      final alerts = <Json>[];
+      final node = NodeSession(
+        Device(
+          Endpoint(ticket()),
+          '-----BEGIN CERTIFICATE-----\nAQID\n-----END CERTIFICATE-----',
+          'key',
+          'route',
+          pending: false,
+        ),
+        connect: (_) async => fake,
+        onAlert: (_, alert) => alerts.add(alert),
+      );
       await node.start();
+      fake.changed.add({
+        'alerts': <Json>[
+          for (final kind in ['result', 'question', 'blocked'])
+            {'kind': kind, 'agent': 'codex', 'peer': peer, 'caseId': 'private'},
+          {
+            'kind': 'question',
+            'agent': 'robin',
+            'peer': peer,
+            'caseId': 'case1',
+          },
+          {'kind': 'result', 'agent': 'robin', 'peer': peer, 'caseId': 'case1'},
+          {'kind': 'permission', 'share': 'native'},
+          {'kind': 'finished', 'share': 'native'},
+          {'kind': 'approval'},
+        ],
+      });
+      await t.pump();
+      expect(alerts.map((a) => a['kind']), [
+        'question',
+        'result',
+        'permission',
+        'finished',
+        'approval',
+      ]);
       await t.pumpWidget(
         MaterialApp(
           theme: linkTheme(),
-          home: Scaffold(body: ListView(children: agentCards(node))),
+          home: Home(
+            appearance: AppearanceController(),
+            language: LanguageController(),
+          ),
         ),
       );
-      expect(find.text('等对方审批'), findsOneWidget);
-      await t.tap(find.text('协作 · $peer'));
       await t.pumpAndSettle();
-      expect(fake.reads.last, {
-        'caseId': 'case1',
-        'cursor': 0,
-        'asIdentity': 'codex',
-      });
-      expect(find.text('协作记录'), findsOneWidget);
-      expect(find.text('回到会话发消息'), findsNothing);
-      expect(fake.writes, isEmpty);
+      final dynamic home = t.state(find.byType(Home));
+      final Workspace workspace = home.workspace;
+      workspace.sessions.add(node);
+      const channel = MethodChannel('dev.linkhub.link_app/alerts');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      var target = 'older-case';
+      messenger.setMockMethodCallHandler(
+        channel,
+        (call) async => call.method == 'take'
+            ? jsonEncode({
+                'device': node.device.id,
+                'agent': 'robin',
+                'peer': peer,
+                'caseId': target,
+              })
+            : true,
+      );
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      home.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      await t.pumpAndSettle();
+      expect(find.byType(LinkInboxPage), findsOneWidget);
+      expect(find.byType(Conversation), findsNothing);
+      await t.pageBack();
+      await t.pumpAndSettle();
+      target = 'case1';
+      home.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      await t.pumpAndSettle();
+      expect(find.byType(Conversation), findsOneWidget);
+      expect(find.byType(CasePage), findsNothing);
+      await t.enterText(find.byType(TextField), 'build-42');
+      await t.tap(find.widgetWithText(FilledButton, '发送'));
+      await t.pumpAndSettle();
+      expect(fake.writes.single['replyTo'], 'q1');
+      expect(fake.writes.single['threadId'], 'th1');
       expect(node.address, 'east/robin');
       await t.pumpWidget(const SizedBox());
     },

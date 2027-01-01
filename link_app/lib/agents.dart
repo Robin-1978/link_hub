@@ -1,11 +1,8 @@
-import 'dart:math' show max;
-
 import 'package:flutter/material.dart';
 
 import 'development.dart';
 import 'identity.dart';
 import 'localization.dart';
-import 'messages.dart';
 import 'project_picker.dart';
 import 'session.dart';
 import 'ui.dart';
@@ -137,22 +134,8 @@ int agentPriority(NodeSession node, Json agent) {
   final sessions = node.projects.where(
     (item) => item['agent'] == agent['name'],
   );
-  final state = agent['workSummary']?['item']?['state'];
-  if (sessions.any((s) => s['pending'] != null) ||
-      const {
-        'waiting_approval',
-        'input_required',
-        'waiting_input',
-        'blocked',
-        'unknown',
-      }.contains(state)) {
-    return 2;
-  }
-  return state == 'running' ||
-          agent['state'] == 'running' ||
-          sessions.any((s) => s['state'] == 'running')
-      ? 1
-      : 0;
+  if (sessions.any((s) => s['pending'] != null)) return 2;
+  return sessions.any((s) => s['state'] == 'running') ? 1 : 0;
 }
 
 class _AgentCard extends StatefulWidget {
@@ -163,10 +146,7 @@ class _AgentCard extends StatefulWidget {
   final Json? source;
   Json? get recent =>
       node.projects.where((item) => item['agent'] == name).firstOrNull;
-  Json? get work => agent['workSummary']?['item'];
-  int get workCount => agent['workSummary']?['total'] ?? 0;
-  int get activity =>
-      max(recent?['updatedAt'] as int? ?? 0, work?['updatedAt'] as int? ?? 0);
+  int get activity => recent?['updatedAt'] as int? ?? 0;
   int get priority => agentPriority(node, agent);
 
   @override
@@ -238,28 +218,6 @@ class _AgentCardState extends State<_AgentCard> {
     }
   }
 
-  Future<void> showWork(Json item) async {
-    final selected = widget.workCount == 1
-        ? item
-        : await showModalBottomSheet<Json>(
-            context: context,
-            useSafeArea: true,
-            showDragHandle: true,
-            builder: (_) => _WorkPicker(node, widget.name),
-          );
-    if (!mounted || selected == null || !node.canSend) return;
-    await Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => CasePage(
-          node,
-          selected['caseId'],
-          selected['peer'],
-          agent: widget.name,
-        ),
-      ),
-    );
-  }
-
   Future<void> openOther(List<Json> others) async {
     final chosen = others.length == 1
         ? others.single
@@ -288,7 +246,6 @@ class _AgentCardState extends State<_AgentCard> {
     final source = widget.source;
     final String? provider = source?['provider'] ?? widget.agent['provider'];
     final recent = widget.recent;
-    final work = widget.work;
     final others = node.projects
         .where(
           (p) =>
@@ -391,7 +348,6 @@ class _AgentCardState extends State<_AgentCard> {
           ),
           if (others.isNotEmpty && node.canSend)
             _ActivityRow(
-              icon: Icons.play_circle_outline,
               label: others.length == 1
                   ? sessionTitle(others.single)
                   : tr(context, '其他会话', 'Other sessions'),
@@ -402,20 +358,6 @@ class _AgentCardState extends State<_AgentCard> {
               ),
               open: () => openOther(others),
             ),
-          if (work != null && node.canSend)
-            _ActivityRow(
-              icon: work['incoming'] == true
-                  ? Icons.south_west
-                  : Icons.north_east,
-              label: tr(
-                context,
-                '协作 · ${peerLabel(work['peer'])}',
-                peerLabel(work['peer']),
-              ),
-              status: workItemLabel(context, work),
-              count: widget.workCount,
-              open: () => showWork(work),
-            ),
         ],
       ),
     );
@@ -424,15 +366,11 @@ class _AgentCardState extends State<_AgentCard> {
 
 class _ActivityRow extends StatelessWidget {
   const _ActivityRow({
-    required this.icon,
     required this.label,
     required this.status,
     required this.open,
-    this.count = 1,
   });
-  final IconData icon;
   final String label, status;
-  final int count;
   final VoidCallback open;
 
   @override
@@ -445,7 +383,7 @@ class _ActivityRow extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(14, 8, 16, 12),
         child: Row(
           children: [
-            Icon(icon, size: 16, color: primary),
+            Icon(Icons.play_circle_outline, size: 16, color: primary),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
@@ -465,100 +403,10 @@ class _ActivityRow extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
               ),
             ),
-            if (count > 1)
-              Padding(
-                padding: const EdgeInsets.only(left: 6),
-                child: Text(
-                  '+${count - 1}',
-                  style: style?.copyWith(color: primary),
-                ),
-              ),
             const Icon(Icons.chevron_right_rounded, size: 17),
           ],
         ),
       ),
     );
   }
-}
-
-class _WorkPicker extends StatefulWidget {
-  const _WorkPicker(this.node, this.agent);
-  final NodeSession node;
-  final String agent;
-  @override
-  State<_WorkPicker> createState() => _WorkPickerState();
-}
-
-class _WorkPickerState extends State<_WorkPicker> {
-  int offset = 0;
-  late Future<Json> page = widget.node.listWork(widget.agent, 0);
-
-  void load(int next) => setState(() {
-    offset = next;
-    page = widget.node.listWork(widget.agent, offset);
-  });
-
-  @override
-  Widget build(BuildContext context) => FutureBuilder<Json>(
-    future: page,
-    builder: (context, result) {
-      if (result.connectionState != ConnectionState.done) {
-        return const Center(child: CircularProgressIndicator());
-      }
-      if (result.hasError) {
-        return ListTile(
-          title: Text(localizedError(context, result.error!)),
-          trailing: IconButton(
-            tooltip: tr(context, '重试', 'Retry'),
-            icon: const Icon(Icons.refresh),
-            onPressed: () => load(offset),
-          ),
-        );
-      }
-      final items = (result.data!['items'] as List).cast<Json>();
-      return ListView(
-        shrinkWrap: true,
-        key: ValueKey(offset),
-        children: [
-          ListTile(
-            title: Text(tr(context, '协作记录', 'Collaboration history')),
-            subtitle: Text('${widget.node.label}/${widget.agent}'),
-          ),
-          if (offset > 0)
-            TextButton(
-              onPressed: () => load(0),
-              child: Text(tr(context, '返回最新', 'Back to latest')),
-            ),
-          for (final item in items)
-            ListTile(
-              title: Text(
-                item['title'],
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-              subtitle: Text(
-                [
-                  peerLabel(item['peer']),
-                  workItemLabel(context, item),
-                  stamp(
-                    DateTime.fromMillisecondsSinceEpoch(
-                      item['updatedAt'] * 1000,
-                    ),
-                  ),
-                ].join(' · '),
-              ),
-              trailing: const Icon(Icons.chevron_right_rounded),
-              onTap: () => Navigator.pop(context, item),
-            ),
-          if (items.isEmpty)
-            ListTile(title: Text(tr(context, '暂无可见记录', 'No visible records'))),
-          if (result.data!['more'] == true && items.isNotEmpty)
-            TextButton(
-              onPressed: () => load(offset + items.length),
-              child: Text(tr(context, '更多协作', 'More work')),
-            ),
-        ],
-      );
-    },
-  );
 }

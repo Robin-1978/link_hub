@@ -455,8 +455,7 @@ class MessageBubble extends StatelessWidget {
 }
 
 class CasePage extends StatefulWidget {
-  const CasePage(this.node, this.caseId, this.peer, {this.agent, super.key});
-  final String? agent;
+  const CasePage(this.node, this.caseId, this.peer, {super.key});
   final NodeSession node;
   final String caseId, peer;
   @override
@@ -598,11 +597,7 @@ class _CasePageState extends State<CasePage> {
       var next = more ? cursor : 0;
       // Re-read previously visible pages so receipt-only updates are reflected.
       do {
-        final page = await node.readCase(
-          widget.caseId,
-          next,
-          agent: widget.agent,
-        );
+        final page = await node.readCase(widget.caseId, next);
         if (!mounted) return;
         if (next == 0) {
           steps = (page['steps'] as List? ?? const []).cast<Json>();
@@ -641,33 +636,29 @@ class _CasePageState extends State<CasePage> {
           ),
         ],
       ),
-      bottomNavigationBar: widget.agent != null
-          ? null
-          : SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                child: FilledButton.icon(
-                  icon: const Icon(Icons.chat_bubble_outline_rounded),
-                  onPressed: () => Navigator.pop(context, <String, dynamic>{}),
-                  label: Text(
-                    tr(
-                      context,
-                      widget.node.canDraft ? '回到会话发消息' : '返回会话',
-                      widget.node.canDraft
-                          ? 'Return to session and reply'
-                          : 'Return to session',
-                    ),
-                  ),
-                ),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+          child: FilledButton.icon(
+            icon: const Icon(Icons.chat_bubble_outline_rounded),
+            onPressed: () => Navigator.pop(context, <String, dynamic>{}),
+            label: Text(
+              tr(
+                context,
+                widget.node.canDraft ? '回到会话发消息' : '返回会话',
+                widget.node.canDraft
+                    ? 'Return to session and reply'
+                    : 'Return to session',
               ),
             ),
+          ),
+        ),
+      ),
       body: SafeArea(
         child: PageList(
           children: [
             Text(
-              widget.agent == null
-                  ? '${widget.node.address} · ${widget.caseId}'
-                  : '${widget.node.label}/${widget.agent} ↔ ${widget.peer}',
+              '${peerLabel(widget.node.address)} ↔ ${peerLabel(widget.peer)}',
               style: TextStyle(color: scheme.onSurfaceVariant),
             ),
             if (steps.isNotEmpty)
@@ -760,25 +751,14 @@ class _CasePageState extends State<CasePage> {
                   e['replyTo'] == selected)
                 MessageBubble(
                   e,
-                  own:
-                      e['sender'] ==
-                      (widget.agent == null
-                          ? widget.node.address
-                          : '${widget.node.label}/${widget.agent}'),
-                  onAttachment: widget.agent != null
-                      ? null
-                      : downloadAttachment,
-                  onOpenAttachment: widget.agent != null
-                      ? null
-                      : openAttachment,
-                  onPreviewAttachment: widget.agent != null
-                      ? null
-                      : previewAttachment,
+                  own: e['sender'] == widget.node.address,
+                  onAttachment: downloadAttachment,
+                  onOpenAttachment: openAttachment,
+                  onPreviewAttachment: previewAttachment,
                   downloadingAttachments: downloadingAttachments,
                   attachmentStatuses: attachmentStatuses,
                   onReply:
-                      widget.agent == null &&
-                          widget.node.canSend &&
+                      widget.node.canSend &&
                           e['sender'] == widget.peer &&
                           e['room'] == null
                       ? () => Navigator.of(context).pop(e)

@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'admin.dart';
 import 'agents.dart';
 import 'alerts.dart';
-import 'messages.dart';
+import 'conversation.dart';
 import 'appearance.dart';
 import 'binding_page.dart';
 import 'brand.dart';
@@ -75,19 +75,22 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       await Navigator.of(
         context,
       ).push(MaterialPageRoute(builder: (_) => DevelopmentPage(node, share)));
-    } else if (target['caseId'] != null &&
-        target['peer'] != null &&
-        node.visibleIdentities.any((i) => i['name'] == target['agent'])) {
-      await Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => CasePage(
-            node,
-            target['caseId'],
-            target['peer'],
-            agent: target['agent'],
-          ),
-        ),
-      );
+    } else if (node.personal &&
+        target['agent'] == node.actor &&
+        target['caseId'] != null &&
+        node.conversations.contains(target['peer'])) {
+      final peer = target['peer'] as String;
+      final event = node.history[peer]?.events
+          .where((e) => e['caseId'] == target['caseId'] && e['sender'] == peer)
+          .lastOrNull;
+      if (event != null) {
+        openConversation(context, node, peer, focus: event);
+      } else {
+        // An older alert may have fallen outside the local history window.
+        await Navigator.of(
+          context,
+        ).push(MaterialPageRoute(builder: (_) => LinkInboxPage([node])));
+      }
     } else {
       setState(() => tab = 0);
       Navigator.of(context).popUntil((route) => route.isFirst);
@@ -683,10 +686,6 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       }
     }
     for (final session in group.sessions) {
-      for (final agent in session.identities) {
-        final updated = agent['workSummary']?['item']?['updatedAt'];
-        if (updated is int && updated > latest) latest = updated;
-      }
       for (final project in session.projects) {
         final updated = project['updatedAt'];
         if (updated is int && updated > latest) latest = updated;

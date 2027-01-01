@@ -437,7 +437,12 @@ class NodeSession extends ChangeNotifier {
         if (_channel == channel) {
           for (final alert
               in (hint['alerts'] as List? ?? const []).whereType<Json>()) {
-            onAlert?.call(device.id, alert);
+            // Peer replies belong to their recipient. Session and approval
+            // alerts have no recipient and go to the bound administrator.
+            if (alert['agent'] == null ||
+                alert['agent'] == device.endpoint.owner) {
+              onAlert?.call(device.id, alert);
+            }
           }
           _recordChangeHint(hint);
           _invalidateProjects();
@@ -862,13 +867,8 @@ class NodeSession extends ChangeNotifier {
     _scheduleConversationFallback();
   }
 
-  Future<Json> listWork(String agent, int offset) =>
-      _read(Wire.workList, {'agent': agent, 'offset': offset}, project: true);
-
-  Future<Json> readCase(String caseId, int cursor, {String? agent}) => _read(
-    Wire.caseGet,
-    {'caseId': caseId, 'cursor': cursor, 'asIdentity': ?agent},
-  );
+  Future<Json> readCase(String caseId, int cursor) =>
+      _read(Wire.caseGet, {'caseId': caseId, 'cursor': cursor});
 
   Future<Json> _attachmentCall(String method, Json params) async {
     final channel = _channel;
