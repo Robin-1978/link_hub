@@ -78,7 +78,7 @@ Get-ScheduledTask -TaskName link-node
 下文的 `link_node` 指对应安装目录的程序。Linux 离线安装使用 `~/.local/share/link-node/current/bin/link_node`，Windows 使用安装目录中的 `Scripts\link_node.exe`。示例只对实际已创建的 Agent 执行。
 
 ```bash
-link_node status "$HOME/.link/node" --expect-version 0.32.1
+link_node status "$HOME/.link/node" --expect-version 0.32.2
 link_node connect-client "$HOME/.link/node" codex codex --workspace "$HOME/ws"
 link_node install-mcp "$HOME/.link/node" codex --client codex
 link_node install-mcp "$HOME/.link/node" opencode --client opencode

@@ -1009,6 +1009,7 @@ async def test_codex_active_send_steers_and_only_returns_visible_text():
 
     async def rpc_call(method, **params):
         calls.append((method, params))
+        t = 1 if params.get("cursor") else 2
         return {
             "data": [
                 {
@@ -1018,8 +1019,8 @@ async def test_codex_active_send_steers_and_only_returns_visible_text():
                         {"type": "reasoning", "text": "hidden"},
                     ],
                 }
-                for t in (2, 1)
-            ]
+            ],
+            "nextCursor": "previous" if t == 2 else None,
         }
 
     client.rpc = rpc_call
@@ -1036,7 +1037,7 @@ async def test_codex_active_send_steers_and_only_returns_visible_text():
     ]
     assert all(entry[2]["entryId"].startswith("codex:") for entry in entries)
     assert await client.send("running", "next", "id", lambda: None) == "steered"
-    assert [item[0] for item in calls] == ["thread/turns/list", "codex steer"]
+    assert [item[0] for item in calls] == ["thread/turns/list"] * 2 + ["codex steer"]
     assert calls[-1][1:] == ("next", "id", "turn-1")
 
 
@@ -1072,57 +1073,95 @@ async def test_codex_active_send_uses_durable_queue_without_a_turn_id():
     assert [method for method, _ in calls] == ["thread/turns/list", "thread/queue/add"]
 
 
-async def test_codex_read_expands_the_active_turn_for_live_agent_output():
+@pytest.mark.parametrize("state", ["idle", "running"])
+async def test_codex_read_keeps_steers_after_their_turn_and_follow_up(state):
     client = Codex({"native": "native"})
     calls = []
 
+    def user(key, text):
+        return {
+            "type": "userMessage",
+            "id": "row-" + key,
+            "clientId": key,
+            "content": [{"type": "text", "text": text}],
+        }
+
     async def rpc_call(method, **params):
-        calls.append((method, params))
-        if params.get("itemsView") == "full":
+        assert method == "thread/turns/list"
+        calls.append(params)
+        if params.get("cursor") is None:
             return {
                 "data": [
                     {
-                        "id": "turn-1",
-                        "status": "inProgress",
+                        "id": "new",
+                        "status": "inProgress" if state == "running" else "completed",
                         "items": [
-                            {
-                                "type": "userMessage",
-                                "id": "user-1",
-                                "content": [{"type": "text", "text": "继续"}],
-                            },
+                            user("q", "下一轮"),
                             {
                                 "type": "agentMessage",
-                                "id": "agent-1",
+                                "id": "now",
                                 "text": "正在继续处理",
+                                "phase": "commentary" if state == "running" else "final_answer",
                             },
                         ],
                     }
-                ]
+                ],
+                "nextCursor": "older",
             }
-        return {
-            "data": [
-                {
-                    "id": "turn-1",
-                    "status": "inProgress",
-                    "items": [
-                        {
-                            "type": "userMessage",
-                            "id": "user-1",
-                            "content": [{"type": "text", "text": "继续"}],
-                        }
-                    ],
-                }
-            ]
-        }
+        items = [user("first", "开始")]
+        if params["itemsView"] == "full":
+            items.extend(
+                [
+                    {"type": "commandExecution", "id": "cmd", "command": "old"},
+                    user("s1", "继续"),
+                    user("s2", "继续"),
+                ]
+            )
+        items.append({"type": "agentMessage", "id": "end", "phase": "final_answer", "text": "好了"})
+        return {"data": [{"id": "old", "status": "completed", "items": items}]}
 
     client.rpc = rpc_call
-    state, entries = await client.read("running")
-    assert state == "running"
-    assert [entry[0:2] for entry in entries] == [
-        ("user", "继续"),
-        ("assistant", "正在继续处理"),
+    page = projects.progress(*await client.read(state))
+    assert page["state"] == state
+    assert [m["clientRequestId"] for m in page["messages"] if m["role"] == "user"] == [
+        "first",
+        "s1",
+        "s2",
+        "q",
     ]
-    assert [params["itemsView"] for _, params in calls] == ["summary", "full"]
+    assert [m["text"] for m in page["messages"] + page["live"]] == [
+        "开始",
+        "继续",
+        "继续",
+        "好了",
+        "下一轮",
+        "正在继续处理",
+    ]
+    assert [p.get("cursor") for p in calls] == [None, "older"]
+    assert all(p["itemsView"] == "full" and p["deferImages"] and p["limit"] == 1 for p in calls)
+
+
+async def test_codex_full_pages_stop_at_twelve_turns_and_drop_old_tool_output():
+    client = Codex({"native": "native"})
+    calls = []
+
+    async def read_turn(method, **params):
+        calls.append(params["cursor"])
+        number = 20 - len(calls)
+        turn = {
+            "id": str(number),
+            "status": {"type": "completed"},
+            "items": [
+                {"type": "commandExecution", "command": "previous command"},
+                {"type": "agentMessage", "text": str(number), "phase": "final_answer"},
+            ],
+        }
+        return {"data": [turn], "nextCursor": str(number)}
+
+    client.rpc = read_turn
+    _, entries = await client.read("idle")
+    assert calls == [None] + [str(i) for i in range(19, 8, -1)]
+    assert [entry[1] for entry in entries] == list(map(str, range(8, 20)))
 
 
 async def test_codex_queue_change_wakes_the_native_projection():
@@ -1498,9 +1537,12 @@ async def test_codex_late_attach_keeps_native_order_and_current_input(length):
 
     async def rpc_page(method, **params):
         assert method == "thread/turns/list"
-        if params["itemsView"] == "full":
-            return {"data": [active]}
-        return {"data": [dict(active, items=items[:1]), *history[::-1]]}
+        rows = [active, *history[::-1]]
+        index = int(params.get("cursor") or 0)
+        result = {"data": [rows[index]]}
+        if index + 1 < len(rows):
+            result["nextCursor"] = str(index + 1)
+        return result
 
     client.rpc = rpc_page
     client.event(

@@ -44,6 +44,25 @@ void main() {
     expect(result.last['text'], '已经完成');
   });
 
+  test(
+    'a steer restored from Codex history stays before the cached answer',
+    () {
+      final first = {'role': 'user', 'text': '开始', 'entryId': 'u1'};
+      final answer = {'role': 'assistant', 'text': '完成', 'entryId': 'a1'};
+      final later = {'role': 'user', 'text': '下一轮', 'entryId': 'u2'};
+      final snapshot = [
+        first,
+        {'role': 'user', 'text': '继续', 'clientRequestId': 's1'},
+        {'role': 'user', 'text': '继续', 'clientRequestId': 's2'},
+        answer,
+        later,
+      ];
+      final merged = TimelineMerge.merge([first, answer, later], snapshot);
+      expect(merged, snapshot);
+      expect(TimelineMerge.merge(merged, snapshot), snapshot);
+    },
+  );
+
   test('queue rows disappear once the native transcript confirms them', () {
     final queue = [
       {'text': '先跑测试', 'clientRequestId': 'request-1'},

@@ -17,6 +17,7 @@ from .project_requests import codex_prompt
 from .version import NODE_VERSION
 
 log = logging.getLogger(__name__)
+FRAME_LIMIT = 16 * 1024 * 1024
 
 
 class _StdioChannel:
@@ -204,6 +205,7 @@ class Codex:
                 env=env,
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
+                limit=FRAME_LIMIT,
                 stderr=asyncio.subprocess.DEVNULL,
                 **hidden_process_kwargs(),
             )
@@ -233,7 +235,7 @@ class Codex:
             uri="ws://localhost",
             open_timeout=3,
             close_timeout=0.4,
-            max_size=16 * 1024 * 1024,
+            max_size=FRAME_LIMIT,
         ) as self.ws:
             self._reader_done.clear()
             self._reader_task = asyncio.create_task(self._read_loop())
@@ -566,64 +568,54 @@ class Codex:
         return self._reader_done.is_set()
 
     async def read(self, state):
-        page = await self.rpc(
-            "thread/turns/list",
-            threadId=self.ident,
-            limit=12,
-            sortDirection="desc",
-            itemsView="summary",
-        )
-        # Codex's summary view intentionally omits the in-progress turn's
-        # assistant, reasoning and tool items.  That is efficient for an idle
-        # transcript, but it makes a connected App show only the latest user
-        # input while the CLI is working.  Expand just the newest active turn
-        # so the normal 12-turn read stays bounded.
-        turns = page.get("data") or []
-        def turn_status(turn):
-            status = turn.get("status") if isinstance(turn, dict) else None
-            return status.get("type") if isinstance(status, dict) else status
-
-        active = any(
-            turn_status(turn) in {"inProgress", "active", "running", "waiting"}
-            for turn in turns
-            if isinstance(turn, dict)
-        )
-        if active and turns:
-            full_page = await self.rpc(
+        # Codex summaries omit every steer after the initial user message,
+        # even for finished turns. Page by turn so tool output from several
+        # long turns never has to fit in one transport frame.
+        cursor = None
+        entries = []
+        active = False
+        for index in range(12):
+            page = await self.rpc(
                 "thread/turns/list",
                 threadId=self.ident,
                 limit=1,
+                cursor=cursor,
                 sortDirection="desc",
                 itemsView="full",
+                deferImages=True,
             )
-            full_turns = full_page.get("data") or []
-            if full_turns:
-                full_turn = full_turns[0]
-                full_id = full_turn.get("id") if isinstance(full_turn, dict) else None
-                for index, turn in enumerate(turns):
-                    if isinstance(turn, dict) and turn.get("id") == full_id:
-                        turns[index] = full_turn
-                        break
-        entries = []
-        for turn in reversed(turns):
-            turn_id = turn.get("id") if isinstance(turn, dict) else None
-            status = turn_status(turn)
+            if not page.get("data"):
+                break
+            turn = page["data"][0]
+            turn_id = turn.get("id")
+            status = turn.get("status")
+            if isinstance(status, dict):
+                status = status.get("type")
+            if index == 0:
+                active = status in {"inProgress", "active", "running", "waiting"}
+                if state == "idle" and status == "failed":
+                    state = "failed"
+            rows = []
+            show_progress = index == 0 and active
             for item in turn.get("items", []):
-                for role, text, *metadata in codex_display(item):
-                    values = dict(metadata[0]) if metadata and isinstance(metadata[0], dict) else {}
+                if not show_progress and item.get("type") not in {"userMessage", "agentMessage"}:
+                    continue
+                for role, text, metadata in codex_display(item):
                     if isinstance(turn_id, str) and turn_id:
-                        values["turnId"] = turn_id
+                        metadata["turnId"] = turn_id
                     if isinstance(status, str) and status:
-                        values["turnStatus"] = status
-                    entries.append((role, text, values))
+                        metadata["turnStatus"] = status
+                    rows.append((role, text, metadata))
+            entries[:0] = rows
+            cursor = page.get("nextCursor")
+            if not cursor:
+                break
         if self.live_active:
             entries.extend(self.live_entries())
         if state in ("idle", "failed") and not active:
             self.pending_steers.clear()
         else:
             self._reconcile_steers(entries)
-        if state == "idle" and turns and turns[0].get("status") == "failed":
-            state = "failed"
         return state, entries
 
     async def send(self, state, text, key, check, model=None, effort=None):

@@ -52,31 +52,34 @@ abstract final class TimelineMerge {
     List<Json> incoming, {
     int limit = 120,
   }) {
-    final result = [...old];
-    var start = 0;
-    for (final row in incoming) {
-      final index = old.indexWhere((item) => same(item, row), start);
-      if (index < 0) {
-        // A short read may contain just the beginning of the previous
-        // assistant answer. Never use prefix matching for user commands.
-        if (start < old.length &&
-            row['role'] == 'assistant' &&
-            old[start]['role'] == 'assistant' &&
-            entryId(row) == null &&
-            entryId(old[start]) == null &&
-            requestId(row) == null &&
-            requestId(old[start]) == null &&
-            messageText(row) != null &&
-            (messageText(old[start])?.startsWith(messageText(row)!) ?? false)) {
-          start++;
-          continue;
-        }
-        result.add(row);
-      } else {
-        start = index + 1;
-        result[index] = row;
-      }
+    final result = <Json>[];
+    var start = 0, incomingStart = 0;
+    for (var i = 0; i < incoming.length; i++) {
+      final row = incoming[i];
+      var index = old.indexWhere((item) => same(item, row), start);
+      // Keep a longer cached answer if an unkeyed read only has its prefix.
+      final partial =
+          index < 0 &&
+          start < old.length &&
+          row['role'] == 'assistant' &&
+          old[start]['role'] == 'assistant' &&
+          entryId(row) == null &&
+          entryId(old[start]) == null &&
+          requestId(row) == null &&
+          requestId(old[start]) == null &&
+          messageText(row) != null &&
+          (messageText(old[start])?.startsWith(messageText(row)!) ?? false);
+      if (partial) index = start;
+      if (index < 0) continue;
+      // A matching answer can have newly visible steers before it.
+      result.addAll(old.getRange(start, index));
+      result.addAll(incoming.getRange(incomingStart, i));
+      result.add(partial ? old[index] : row);
+      start = index + 1;
+      incomingStart = i + 1;
     }
+    result.addAll(old.skip(start));
+    result.addAll(incoming.skip(incomingStart));
     return result.length <= limit
         ? result
         : result.sublist(result.length - limit);

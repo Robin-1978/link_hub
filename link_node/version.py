@@ -1,3 +1,3 @@
 """Link Node release version shared by control and device views."""
 
-NODE_VERSION = "0.32.1"
+NODE_VERSION = "0.32.2"
