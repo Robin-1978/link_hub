@@ -26,6 +26,7 @@ class WorkController extends ChangeNotifier {
   Set<String> controls = const {};
   bool get canSubmit =>
       available &&
+      !manualRefreshing &&
       !attaching &&
       !interrupting &&
       (state == 'idle' ||
@@ -58,7 +59,7 @@ class WorkController extends ChangeNotifier {
   int _nodeRevision = -1;
   int _nodeChangeSignal = -1;
   Timer? _fallback;
-  Future<void>? _refreshFuture;
+  Future<bool>? _refreshFuture;
   bool _refreshAgain = false;
   bool _disposed = false;
 
@@ -156,15 +157,22 @@ class WorkController extends ChangeNotifier {
     return [...entries, ...liveEntries];
   }
 
-  Future<void> refresh({bool force = false, bool hard = false}) {
-    if (_disposed || (!foreground && !force)) return Future<void>.value();
+  Future<bool> refresh({
+    bool force = false,
+    bool hard = false,
+    bool replace = false,
+  }) {
+    if (_disposed || (!foreground && !force)) return Future<bool>.value(false);
     final current = _refreshFuture;
     if (current != null) {
+      if (replace) {
+        return current.then((_) => refresh(force: true, replace: true));
+      }
       if (force || hard) _refreshAgain = true;
       return current;
     }
-    late final Future<void> future;
-    future = _refreshImpl(force, hard: hard).whenComplete(() {
+    late final Future<bool> future;
+    future = _refreshImpl(force, hard: hard, replace: replace).whenComplete(() {
       if (!identical(_refreshFuture, future)) return;
       _refreshFuture = null;
       if (_refreshAgain && !_disposed) {
@@ -176,8 +184,12 @@ class WorkController extends ChangeNotifier {
     return future;
   }
 
-  Future<void> _refreshImpl(bool force, {bool hard = false}) async {
-    if (_disposed) return;
+  Future<bool> _refreshImpl(
+    bool force, {
+    required bool hard,
+    required bool replace,
+  }) async {
+    if (_disposed) return false;
     _fallback?.cancel();
     _fallback = null;
     _reading = true;
@@ -187,17 +199,17 @@ class WorkController extends ChangeNotifier {
     }
     try {
       if (force || !node.online || !known) await node.refresh();
-      if (_disposed) return;
+      if (_disposed) return false;
       if (!node.online || !known) {
         _offline();
-        return;
+        return false;
       }
       final reply = await node.readProject(
         share,
         force: true,
         hard: force || hard,
       );
-      if (_disposed || !known || !node.online) return;
+      if (_disposed || !known || !node.online) return false;
       final fetched = _cleanCodexHistory(
         TimelineMerge.deduplicateMessages(
           TimelineMerge.markLocal(
@@ -213,12 +225,18 @@ class WorkController extends ChangeNotifier {
       final previous = _cleanCodexHistory(
         TimelineMerge.deduplicateMessages(entries),
       );
-      final next = TimelineMerge.merge(previous, fetched);
+
       final nextState = reply['state'] as String? ?? 'offline';
       final nextControls = (reply['controls'] as List? ?? const [])
           .whereType<String>()
           .toSet();
       final nextReason = reply['reason'] as String?;
+      // An unavailable or empty read cannot justify losing a working offline copy.
+      final rebuild =
+          replace &&
+          fetched.isNotEmpty &&
+          const {'running', 'waiting', 'idle', 'failed'}.contains(nextState);
+      final next = rebuild ? fetched : TimelineMerge.merge(previous, fetched);
       final rawQueue = (reply['queue'] as List? ?? const [])
           .whereType<Json>()
           .toList();
@@ -278,6 +296,19 @@ class WorkController extends ChangeNotifier {
               ((receipt == WorkReceipt.submitted ||
                       receipt == WorkReceipt.steered) &&
                   (nextState == 'idle' || nextState == 'failed')));
+      if (rebuild) {
+        // Replace the single stored page first. A write failure leaves both copies intact.
+        try {
+          await node.cacheDevelopment(share, {
+            'state': nextState,
+            'messages': next,
+            'pending': nextPending,
+          }, replace: true);
+        } on Exception {
+          return false;
+        }
+        if (_disposed || !known || !node.online) return false;
+      }
       controls = nextControls;
       state = nextState;
       unavailableReason = nextReason;
@@ -285,7 +316,7 @@ class WorkController extends ChangeNotifier {
       queue = nextQueue;
       pending = nextPending;
       prompt = nextPrompt;
-      if (nextState != 'offline') {
+      if (nextState != 'offline' && nextState != 'unknown') {
         entries = next;
         liveEntries = fetchedLive;
         if (finalChanged) receipt = null;
@@ -295,12 +326,17 @@ class WorkController extends ChangeNotifier {
       }
       _nodeRevision = node.revision;
       if (changed || finalChanged || clearReceipt) _notify();
-      _cacheCurrent();
-    } catch (_) {
+      if (!replace && nextState != 'offline' && nextState != 'unknown') {
+        _cacheCurrent();
+      }
+      return rebuild;
+    } catch (error) {
       if (!_disposed) {
         _offline();
+        unavailableReason = error is LinkError ? error.message : null;
         _notify();
       }
+      return false;
     } finally {
       _reading = false;
       if (force) {
@@ -474,15 +510,15 @@ class WorkController extends ChangeNotifier {
     _notify();
   }
 
+  Json get _cachePage => {
+    'state': state,
+    'reason': ?unavailableReason,
+    'messages': entries,
+    'pending': pending,
+  };
+
   void _cacheCurrent() {
-    unawaited(
-      node.cacheDevelopment(share, {
-        'state': state,
-        'reason': ?unavailableReason,
-        'messages': entries,
-        'pending': pending,
-      }),
-    );
+    unawaited(node.cacheDevelopment(share, _cachePage));
   }
 
   void _notify() {

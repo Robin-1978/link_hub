@@ -111,10 +111,14 @@ class DeviceCache {
         {...row, 'delivery': 'unknown'},
   ];
 
-  Future<void> mergeDevelopment(String share, Json page) => _enqueue(() async {
+  Future<void> mergeDevelopment(
+    String share,
+    Json page, {
+    bool replace = false,
+  }) => _enqueue(() async {
     if (_removed) return;
     final incoming = _developmentMessages(page['messages']);
-    final previous = developments[share];
+    final previous = replace ? null : developments[share];
     final old = _developmentMessages(previous?['messages']);
     final messages = TimelineMerge.merge(
       TimelineMerge.deduplicateMessages(old),
@@ -128,10 +132,10 @@ class DeviceCache {
       'changedAt': _now().millisecondsSinceEpoch ~/ 1000,
       'messages': messages,
     };
-    developments[share] = row;
     if (days > 0) {
       await storage.write(key: _developmentKey(share), value: jsonEncode(row));
     }
+    developments[share] = row;
   });
 
   bool _developmentExpired(Json row) =>

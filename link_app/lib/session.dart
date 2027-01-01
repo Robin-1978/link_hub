@@ -105,8 +105,12 @@ class NodeSession extends ChangeNotifier {
     bool hard = false,
   }) => _projects.read(share, force: force, hard: hard);
 
-  Future<void> cacheDevelopment(String share, Json page) async {
-    await cache?.mergeDevelopment(share, page);
+  Future<void> cacheDevelopment(
+    String share,
+    Json page, {
+    bool replace = false,
+  }) async {
+    await cache?.mergeDevelopment(share, page, replace: replace);
   }
 
   Future<Json> catalog(

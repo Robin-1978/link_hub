@@ -121,6 +121,18 @@ String localizedError(BuildContext context, Object error) {
     '开发项目未连接': 'The development project is not connected',
     '本机客户端暂时无法打开会话，请检查目录和登录状态':
         'The local client cannot open this session. Check the folder and login state',
+    '原生客户端响应超时，请检查电脑上的登录状态':
+        'The client timed out. Check its sign-in on the computer.',
+    '原生客户端未安装，或可执行文件路径无效':
+        'The native client is missing or its executable path is invalid.',
+    '原生客户端连接已断开，请检查客户端是否仍在运行':
+        'The native connection closed. Check that the client is running.',
+    '原生客户端拒绝了请求，或当前登录状态不可用':
+        'The native client rejected the request. Check the account on the computer.',
+    '无法启动原生客户端，请检查本机配置':
+        'The native client could not start. Check the computer configuration.',
+    '原生客户端暂时不可用，请在电脑上检查登录状态':
+        'The native client is unavailable. Check sign-in on the computer.',
     '会话访问已关闭': 'Session access is closed',
     '请求已经处理或已失效': 'The request was already handled or has expired',
     '项目未连接或已停止分享': 'The project is not connected or is no longer shared',

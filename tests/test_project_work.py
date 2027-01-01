@@ -8,13 +8,15 @@ import sys
 from contextlib import asynccontextmanager
 
 import pytest
+import test_devices as phone
 import test_network
 from test_network import start, until
 
 from examples.demo import call, client
+from link_hub.__main__ import Relay
 from link_node import development, owner_cli
 from link_node.__main__ import Node
-from link_node.config import Agent, Config, Direct, Hub, LinkMcp, Runner
+from link_node.config import Agent, Config, Direct, Hub, LinkMcp, Runner, initialize
 from link_node.device_api import Session
 from link_node.events import Event
 from link_node.runners import task_outcome
@@ -53,11 +55,11 @@ emit(id=prompt['id'],result={'stopReason':'end_turn'})
 
 
 @asynccontextmanager
-async def project_nodes(homes, runner, *, lead=None):
+async def project_nodes(homes, runner, *, lead=None, relay=None):
     repo = homes / "checkout"
     repo.mkdir()
     (repo / "check.py").write_text("assert 3 * 4 == 12")
-    async with start(homes) as server:
+    async with start(homes, relay=relay) as server:
         port = server.sockets[0].getsockname()[1]
         for name, peer in (("east", "west"), ("west", "east")):
             path = homes / name / "node.json"
@@ -79,11 +81,11 @@ async def project_nodes(homes, runner, *, lead=None):
                 agent.project = "design"
                 agent.contacts["east/source"] = ["project"]
                 cfg.agents["source"] = Agent(
-                    token=secrets.token_urlsafe(32), project="design", contacts={"east/user": []}
+                    token=secrets.token_urlsafe(32), human=True, contacts={"east/user": []}
                 )
             path.write_text(cfg.model_dump_json())
         east, west = Node(homes / "east"), Node(homes / "west")
-        jobs = [asyncio.create_task(n.run()) for n in (east, west)]
+        jobs = [asyncio.create_task(n.run(0 if lead and n is east else None)) for n in (east, west)]
         try:
             await until(lambda: "west" in east.online and "east" in west.online)
             await owner_cli.call(west.home, "bind-project", name="user", directory=str(repo))
@@ -219,8 +221,13 @@ async def test_live_opencode_delegates_and_resumes(homes):
     lead.linkMcp = LinkMcp(
         contacts={"west/user": ["project"]}, argv=[sys.executable, "-m", "link_mcp"]
     )
-    async with project_nodes(homes, tester, lead=lead) as (east, west, repo):
-        token = east.cfg.agents["source"].token
+    initialize(homes / "phone", "phone", ["unused"])
+    relay = Relay({n: n * 10 for n in ("east", "west")}, [["east", "west"]])
+    site = (relay, homes)
+    async with project_nodes(homes, tester, lead=lead, relay=relay) as (east, west, repo):
+        await until(lambda: (east.home / "console.url").exists())
+        async with phone.client(east) as owner:
+            ticket, route, _ = await phone.bind(site, east, owner, user="source", admin=True)
         sessions = {east: set(), west: set()}
         thread = None
         for turn in (1, 2):
@@ -243,27 +250,40 @@ async def test_live_opencode_delegates_and_resumes(homes):
                 "edit files, contact other peers or use shell for messaging. If subtasks already "
                 "exist, do not send again. Report the current WEST code in verification."
             )
-            ref = east.call(
-                token,
-                "send",
-                {
-                    "to": "east/user",
-                    "work": {},
-                    "text": text,
-                    **({"threadId": thread} if thread else {}),
-                },
-            )
+            # Disconnect the real device transport after acceptance, before approval.
+            params = {
+                "to": "east/user",
+                "work": {},
+                "text": text,
+                "clientRequestId": f"phone-{turn}",
+            }
+            if thread:
+                params["threadId"] = thread
+            async with phone.attach(site, ticket, route, "phone") as channel:
+                ref = (await phone.call(channel, "message.send", **params))["result"]
             thread = ref["threadId"]
-            for _ in range(60):
+            for _ in range(1200):
                 for grant in west.store.collaborations.list():
                     if not grant["approved"]:
                         assert turn == 1 and grant["sender"] == "east/user"
                         west.store.collaborations.decide(grant["id"], "approve")
-                result = await east.wait_reply(token, ref["eventId"], timeout=5)
-                if not result["timedOut"]:
+                result = east.store.reply_status("east/source", ref["eventId"])
+                if result["state"] in {"completed", "blocked", "rejected", "canceled"}:
                     break
+                await asyncio.sleep(0.25)
             assert result["state"] == "completed"
             assert proof in json.dumps(result["reply"])
+            async with phone.attach(site, ticket, route, "phone") as channel:
+                # A repeated request after a lost receipt must not re-run the check.
+                assert (await phone.call(channel, "message.send", **params))["result"] == ref
+                case = (await phone.call(channel, "case.get", caseId=ref["caseId"]))["result"]
+                replies = [
+                    e
+                    for e in case["events"]
+                    if e.get("replyTo") == ref["eventId"] and e["work"]["type"] == "result"
+                ]
+                assert len(replies) == 1 and proof in json.dumps(replies[0])
+                assert all(e["sender"] != "west/user" for e in case["events"])
             (child,) = east.store.children("east/user", ref["eventId"])
             assert proof in child["reply"]
             assert (repo / "runs.log").read_text().splitlines().count(proof) == 1

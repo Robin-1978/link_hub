@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:link_app/cache.dart';
+import 'package:link_app/development.dart';
 import 'package:link_app/identity.dart';
 import 'package:link_app/session.dart';
 import 'package:link_app/wire.dart';
@@ -195,4 +196,88 @@ void main() {
     expect(work.unconfirmed, isEmpty);
     expect(fake.writes, hasLength(4));
   });
+  test(
+    'a rebuild needs a fresh nonempty snapshot and never touches another session',
+    () async {
+      prepare();
+      for (final id in ['s', 'other']) {
+        await cache.mergeDevelopment(id, {
+          'state': 'idle',
+          'messages': [
+            {'role': 'user', 'text': 'old-$id'},
+          ],
+        });
+      }
+      await node.start();
+      final work = WorkController(node, 's', 'codex');
+      addTearDown(work.dispose);
+      await work.start();
+      fake.developmentSendState = 'unknown';
+      await work.submit('keep if ambiguous');
+      expect(await work.refresh(force: true, replace: true), isFalse);
+      expect(work.entries.single['text'], 'old-s');
+      fake.turnState = 'offline';
+      expect(await work.refresh(force: true, replace: true), isFalse);
+      expect(work.entries.single['text'], 'old-s');
+      fake.turnState = 'running';
+      fake.developmentMessages = [
+        {'role': 'user', 'text': 'current', 'entryId': 'current'},
+      ];
+      fake.developmentQueue = [
+        {'text': 'native command', 'clientRequestId': 'queue-1'},
+      ];
+      expect(await work.refresh(force: true, replace: true), isTrue);
+      expect(work.entries.single['text'], 'current');
+      expect(work.queued, 1);
+      expect(work.unconfirmed.single['text'], 'keep if ambiguous');
+      final restored = DeviceCache(storage, 'binding');
+      await restored.restore(await storage.readAll());
+      expect(
+        (restored.development('s')!['messages'] as List).single['text'],
+        'current',
+      );
+      expect(
+        (restored.development('other')!['messages'] as List).single['text'],
+        'old-other',
+      );
+      expect(fake.writes, hasLength(1));
+    },
+  );
+
+  testWidgets(
+    'session settings resync keeps the draft and never stops the Agent',
+    (t) async {
+      prepare();
+      fake.developmentMessages = [
+        {
+          'role': 'assistant',
+          'text': 'original result',
+          'phase': 'final_answer',
+        },
+      ];
+      await node.start();
+      await t.pumpWidget(
+        MaterialApp(home: DevelopmentPage(node, node.projects.single)),
+      );
+      await t.pumpAndSettle();
+      await t.enterText(find.byType(TextField), 'keep this draft');
+      await t.tap(find.byTooltip('会话设置'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('重新同步本会话'));
+      await t.pumpAndSettle();
+      fake.developmentMessages = [
+        {'role': 'assistant', 'text': 'fresh result', 'phase': 'final_answer'},
+      ];
+      await t.tap(find.text('重新同步'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('fresh result'), findsOneWidget);
+      expect(find.textContaining('original result'), findsNothing);
+      expect(
+        t.widget<TextField>(find.byType(TextField)).controller!.text,
+        'keep this draft',
+      );
+      expect(fake.writes, isEmpty);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
 }

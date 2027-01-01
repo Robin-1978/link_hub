@@ -298,6 +298,45 @@ class _DevelopmentState extends State<DevelopmentPage>
 
   Future<void> refresh({bool force = false}) => work.refresh(force: force);
 
+  Future<void> recoverSession() async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(tr(context, '重新同步本会话？', 'Resync this session?')),
+        content: Text(
+          tr(
+            context,
+            '用电脑返回的最新记录重建这一页。较早的手机缓存可能减少。保留草稿和待核对指令，不会停止、重发或删除电脑记录。',
+            'Rebuild this view from the latest records on your computer. Older cached rows may drop out. Drafts and unconfirmed instructions stay. Nothing is stopped, resent or deleted on the computer.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(tr(context, '取消', 'Cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(tr(context, '重新同步', 'Resync')),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true || !mounted || sending || interrupting) return;
+    final restored = await work.refresh(force: true, replace: true);
+    if (!mounted) return;
+    notice(
+      context,
+      restored
+          ? tr(context, '已从电脑重新同步本会话', 'Session reloaded from your computer')
+          : tr(
+              context,
+              '未取得可用记录，已保留原缓存',
+              'No records available. The previous cache was kept.',
+            ),
+    );
+  }
+
   Future<void> submit() async {
     if (!work.canSubmit) return;
     final text = draft.text.trim();
@@ -790,12 +829,13 @@ class _DevelopmentState extends State<DevelopmentPage>
             '电脑离线，连接恢复后会自动读取最新进度。',
             'The computer is offline. Latest progress will be read after it reconnects.',
           )
-        : unavailableReason ??
-              tr(
-                context,
-                '$agent 尚未就绪，请先在电脑上启动并登录原生客户端。',
-                '$agent is not ready. Start and sign in to the native client on the computer first.',
-              );
+        : unavailableReason != null
+        ? localizedError(context, unavailableReason!)
+        : tr(
+            context,
+            '$agent 尚未就绪，请先在电脑上启动并登录原生客户端。',
+            '$agent is not ready. Start and sign in to the native client on the computer first.',
+          );
     final canStop =
         available &&
         work.controls.contains('interrupt') &&
@@ -881,14 +921,13 @@ class _DevelopmentState extends State<DevelopmentPage>
                             ],
                           ),
                         ),
-                        if (canModel || canEffort)
+                        if (known)
                           PopupMenuButton<String>(
-                            enabled: available && !loadingModels,
-                            tooltip: tr(
-                              context,
-                              '模型与推理设置 · $chosenModelLabel · $chosenEffortLabel',
-                              'Model and reasoning settings · $chosenModelLabel · $chosenEffortLabel',
-                            ),
+                            enabled:
+                                !node.connecting &&
+                                !manualRefreshing &&
+                                !loadingModels,
+                            tooltip: tr(context, '会话设置', 'Session settings'),
                             icon: loadingModels
                                 ? const SizedBox.square(
                                     dimension: 18,
@@ -896,16 +935,23 @@ class _DevelopmentState extends State<DevelopmentPage>
                                       strokeWidth: 2,
                                     ),
                                   )
-                                : const Icon(Icons.tune_rounded, size: 20),
+                                : Icon(
+                                    canModel || canEffort
+                                        ? Icons.tune_rounded
+                                        : Icons.more_horiz_rounded,
+                                    size: 20,
+                                  ),
                             onSelected: (value) {
-                              if (value == 'model') {
+                              if (value == 'resync') {
+                                unawaited(recoverSession());
+                              } else if (value == 'model') {
                                 unawaited(chooseModel());
                               } else {
                                 unawaited(chooseEffort());
                               }
                             },
                             itemBuilder: (context) => [
-                              if (canModel)
+                              if (canModel && available)
                                 PopupMenuItem(
                                   value: 'model',
                                   child: Text(
@@ -916,7 +962,7 @@ class _DevelopmentState extends State<DevelopmentPage>
                                     ),
                                   ),
                                 ),
-                              if (canEffort)
+                              if (canEffort && available)
                                 PopupMenuItem(
                                   value: 'effort',
                                   child: Text(
@@ -927,6 +973,13 @@ class _DevelopmentState extends State<DevelopmentPage>
                                     ),
                                   ),
                                 ),
+                              PopupMenuItem(
+                                value: 'resync',
+                                enabled: !sending && !interrupting,
+                                child: Text(
+                                  tr(context, '重新同步本会话', 'Resync this session'),
+                                ),
+                              ),
                             ],
                           ),
                         if (canStop)

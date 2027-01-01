@@ -83,14 +83,14 @@ async def pair(root, port, paths=None, direct_nodes=()):
             db.db.close()
 
 
-def start(root, port=0, record=None):
+def start(root, port=0, record=None, *, relay=None):
     class ObserveRelay(ServerConnection):
         async def send(self, message, **kw):
             if record is not None:
                 record.append(message)
             return await super().send(message, **kw)
 
-    relay = Relay({n: n * 10 for n in ["east", "west"]}, [["east", "west"]])
+    relay = relay or Relay({n: n * 10 for n in ["east", "west"]}, [["east", "west"]])
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     tls.load_cert_chain(root / "localhost" / "localhost.crt", root / "localhost" / "node.key")
     return serve(
