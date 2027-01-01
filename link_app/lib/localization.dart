@@ -115,8 +115,10 @@ String localizedError(BuildContext context, Object error) {
     '当前会话仍在运行，草稿已保留': 'Still running. Your draft has been kept.',
     '会话配置已变化，请重新选择模型或强度':
         'Session options changed. Choose the model or effort again.',
-    '未能确认停止，请核对运行结果':
-        'Stop was not confirmed. Check the outcome before continuing.',
+    '未能确认操作结果，请核对最新进度':
+        'The action was not confirmed. Check progress before continuing.',
+    '普通队列已空，未中断当前运行': 'The queue is empty. The current run was left untouched.',
+    '请求超时，请核对最新状态': 'The request timed out. Check the latest status.',
     '节点请求过多，请稍后再试': 'Too many outstanding requests. Try again shortly.',
     '开发项目未连接': 'The development project is not connected',
     '本机客户端暂时无法打开会话，请检查目录和登录状态':

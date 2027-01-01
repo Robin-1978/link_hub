@@ -383,7 +383,7 @@ async def dispatch(node, device, query):
         return {"state": result}
 
     try:
-        return await node.requests.execute(grant, perform, write=send)
+        return await node.requests.execute(grant, perform, write=send or interrupt or reply)
     except PermissionError:
         raise
     except UNAVAILABLE as error:
@@ -394,7 +394,7 @@ async def dispatch(node, device, query):
             type(query).__name__,
             type(error).__name__,
         )
-        if reply:
+        if reply or interrupt:
             return {"state": "unknown"}
         if send:
             result = {"state": "unknown" if attempted else "offline"}

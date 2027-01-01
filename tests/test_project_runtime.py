@@ -78,3 +78,47 @@ async def test_same_session_mutations_are_ordered_across_concurrent_commands(mon
     gate.set()
     await asyncio.gather(first, second)
     assert seen == ["one", "other", "two"]
+
+
+async def test_native_read_does_not_block_controls_but_writes_stay_ordered(monkeypatch):
+    requests = Requests(_Node())
+    grant = {"id": "active", "provider": "fixture"}
+    runtime = _Runtime(grant)
+    seen = []
+    reading = asyncio.Event()
+    writing = asyncio.Event()
+    release_read = asyncio.Event()
+    release_write = asyncio.Event()
+
+    async def ensure(_):
+        return runtime
+
+    async def read(client):
+        reading.set()
+        await release_read.wait()
+
+    async def first(client):
+        seen.append("first")
+        writing.set()
+        await release_write.wait()
+
+    async def second(client):
+        seen.append("next")
+
+    monkeypatch.setitem(PROVIDERS, "fixture", _NativeProvider)
+    monkeypatch.setattr(requests, "ensure", ensure)
+    pending = asyncio.create_task(requests.execute(grant, read))
+    await reading.wait()
+    command = asyncio.create_task(requests.execute(grant, first, write=True))
+    try:
+        await asyncio.wait_for(writing.wait(), 1)
+        next_command = asyncio.create_task(requests.execute(grant, second, write=True))
+        await asyncio.sleep(0)
+        assert seen == ["first"]
+        release_write.set()
+        await asyncio.wait_for(asyncio.gather(command, next_command), 1)
+        assert seen == ["first", "next"] and not pending.done()
+    finally:
+        release_write.set()
+        release_read.set()
+        await asyncio.gather(pending, command)

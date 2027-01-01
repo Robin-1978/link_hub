@@ -91,8 +91,8 @@ class Codex:
         loop = asyncio.get_running_loop()
         answer = loop.create_future()
         self._rpc_pending[ident] = answer
-        await self.ws.send(json.dumps({"id": ident, "method": method, "params": params}))
         try:
+            await self.ws.send(json.dumps({"id": ident, "method": method, "params": params}))
             return await answer
         finally:
             self._rpc_pending.pop(ident, None)
@@ -372,46 +372,28 @@ class Codex:
         return None
 
     async def interrupt(self, start_queued=False):
+        # Pin the native queue head before interrupting. A steer preview is
+        # never a command to replay, even if turn/completed arrives late.
+        if start_queued:
+            queue = await self.queued()
+            if not queue:
+                return {"state": "idle", "queued": 0}
+            first = queue[0].get("id")
+            if not isinstance(first, str) or not first:
+                return {"state": "unknown", "queued": len(queue)}
         turn_id = await self._active_turn_id()
-        interrupted = False
         if turn_id:
             await self.rpc("turn/interrupt", threadId=self.ident, turnId=turn_id)
-            interrupted = True
-        if not start_queued:
-            self.pending_steers.clear()
-            self.live_active = False
-            queue = await self.queued()
-            return {
-                "state": "interrupted" if interrupted else "idle",
-                "queued": len(queue),
-            }
-        steers = list(self.pending_steers.items())
-        if steers:
+            if self.live_turn == turn_id:
+                self.pending_steers.clear()
+                self.live_active = False
+                self.live_turn = None
+        if start_queued:
             await self.rpc(
-                "turn/start",
-                threadId=self.ident,
-                input=[{"type": "text", "text": value["text"]} for _, value in steers],
-                clientUserMessageId=steers[0][0],
+                "thread/queue/start", threadId=self.ident, queuedSubmissionId=first
             )
-            self.pending_steers.clear()
-            self.live_active = True
-            return {"state": "continued", "queued": len(steers)}
-        queue = await self.queued()
-        if queue:
-            # Codex deliberately parks queued submissions after an explicit
-            # turn/interrupt. Start the first one so the remaining native queue
-            # can drain in order after it completes.
-            params = {"threadId": self.ident}
-            first = queue[0].get("id") if isinstance(queue[0], dict) else None
-            if isinstance(first, str) and first:
-                params["queuedSubmissionId"] = first
-            await self.rpc("thread/queue/start", **params)
-            self.live_active = True
             return {"state": "continued", "queued": len(queue)}
-        if interrupted:
-            self.live_active = False
-            return {"state": "interrupted", "queued": 0}
-        return {"state": "idle", "queued": 0}
+        return {"state": "interrupted" if turn_id else "idle"}
 
     async def verify(self):
         info = (await self.rpc("thread/read", threadId=self.ident, includeTurns=False))["thread"]
@@ -574,6 +556,8 @@ class Codex:
         cursor = None
         entries = []
         active = False
+        # A send can finish while the older history read is in flight.
+        previous_steers = tuple(self.pending_steers)
         for index in range(12):
             page = await self.rpc(
                 "thread/turns/list",
@@ -613,7 +597,8 @@ class Codex:
         if self.live_active:
             entries.extend(self.live_entries())
         if state in ("idle", "failed") and not active:
-            self.pending_steers.clear()
+            for key in previous_steers:
+                self.pending_steers.pop(key, None)
         else:
             self._reconcile_steers(entries)
         return state, entries

@@ -316,9 +316,11 @@ def test_idle_device_skips_sql_and_keeps_live_and_durable_changes(local):
     finally:
         local.store.db.set_trace_callback(None)
     local.requests.revision += 1
-    assert phone.changed() == {"admin": False, "changes": {}}
+    # No visible project changed on this phone.
+    assert phone.changed() is None
     send(local, "codex", "opencode")
     hint = phone.changed()
+    assert hint["projects"] == []
     assert hint["changes"]["dev/codex"]["peers"] == ["dev/opencode"]
     assert phone.changed() is None
     local.store.audit("dev/codex", "test")

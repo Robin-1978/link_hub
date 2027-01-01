@@ -11,7 +11,6 @@ import 'direct.dart';
 import 'identity.dart';
 import 'wire.dart';
 import 'work.dart';
-import 'project_coordinator.dart';
 import 'attachment_service.dart';
 
 typedef ChatDraft = ({String text, String? capability, Json? reply});
@@ -56,9 +55,6 @@ class NodeSession extends ChangeNotifier {
     this.onAlert,
     this.cache,
   }) {
-    _projects = ProjectCoordinator(
-      (share) => project(share, allowCachedShare: true),
-    );
     _attachments = AttachmentService(
       call: _attachmentCall,
       online: () => online,
@@ -89,21 +85,21 @@ class NodeSession extends ChangeNotifier {
 
   Json? cachedDevelopment(String share) => cache?.development(share);
 
-  late final ProjectCoordinator _projects;
   late final AttachmentService _attachments;
 
-  Json? projectSnapshot(String share) => _projects.snapshot(share);
-
-  void invalidateProject(String share) => _projects.invalidate(share);
-
-  void _invalidateProjects() => _projects.invalidateAll();
-
-  /// Read one native project page through the session-level coordinator.
-  Future<Json> readProject(
-    String share, {
-    bool force = true,
-    bool hard = false,
-  }) => _projects.read(share, force: force, hard: hard);
+  // Share only concurrent reads. DeviceCache owns history and WorkController
+  // decides whether a notification during a read needs a follow-up.
+  final _projectReads = <String, Future<Json>>{};
+  Future<Json> readProject(String share) => _projectReads.putIfAbsent(
+    share,
+    () {
+      late final Future<Json> read;
+      read = project(share, allowCachedShare: true).whenComplete(() {
+        if (identical(_projectReads[share], read)) _projectReads.remove(share);
+      });
+      return read;
+    },
+  );
 
   Future<void> cacheDevelopment(
     String share,
@@ -230,7 +226,7 @@ class NodeSession extends ChangeNotifier {
     final operation = text == null
         ? Wire.developmentRead
         : Wire.developmentSend;
-    final result = await _read(operation, {
+    return _read(operation, {
       'share': share,
       'text': ?text,
       'model': ?model,
@@ -238,8 +234,6 @@ class NodeSession extends ChangeNotifier {
       'attachments': ?attachments,
       if (text != null) 'clientRequestId': request!,
     }, project: true);
-    if (text != null) invalidateProject(share);
-    return result;
   }
 
   List<Json> get identities =>
@@ -281,6 +275,9 @@ class NodeSession extends ChangeNotifier {
   // It is intentionally separate from revision, which only advances after the
   // full chat cache synchronization has finished.
   int changeSignal = 0;
+  List? _changedProjects;
+  bool projectChanged(String share) =>
+      _changedProjects?.contains(share) ?? true;
   bool get canSend => online && writable;
   bool get canDraft =>
       writable ||
@@ -327,7 +324,8 @@ class NodeSession extends ChangeNotifier {
   Timer? _conversationFallback;
   final _watchedPeers = <String>{};
   bool _disposed = false;
-  bool _syncing = false;
+  bool get syncDelayed => online && _retry != null;
+  bool get reconnecting => !online && _retry != null;
   Future<void>? _syncFuture;
   bool _changed = false;
   Json? _changeHint;
@@ -424,6 +422,7 @@ class NodeSession extends ChangeNotifier {
     // A cold notification tap must await the same authenticated startup as Home.
     if (_connecting case final pending?) return pending.future;
     _retry?.cancel();
+    _retry = null;
     final attempt = _connecting = Completer<void>();
     status = '连接中';
     _notify();
@@ -449,7 +448,7 @@ class NodeSession extends ChangeNotifier {
             }
           }
           _recordChangeHint(hint);
-          _invalidateProjects();
+          _changedProjects = hint['projects'] as List?;
           changeSignal++;
           _changed = true;
           _notify();
@@ -615,11 +614,14 @@ class NodeSession extends ChangeNotifier {
     _channel = null;
     channel?.close();
     _connecting = null;
-    online = _syncing = _changed = false;
+    online = _changed = false;
+    _syncFuture = null;
     _changeHint = null;
-    _invalidateProjects();
+    _projectReads.clear();
+    _changedProjects = null;
     status = error.message;
     _retry?.cancel();
+    _retry = null;
     _conversationFallback?.cancel();
     _conversationFallback = null;
     if (error.retry && !device.pending) {
@@ -631,7 +633,6 @@ class NodeSession extends ChangeNotifier {
   }
 
   void _apply(Json snapshot) {
-    _invalidateProjects();
     if (snapshot['self'] != device.endpoint.address ||
         snapshot['human'] != true ||
         snapshot['name'] != device.endpoint.owner) {
@@ -680,7 +681,7 @@ class NodeSession extends ChangeNotifier {
     if (awaitingReceipt) throw const LinkError('请先核对上次提交的结果');
     final identity = identities.firstWhere((i) => i['name'] == name);
     _selected = name == device.endpoint.owner ? null : name;
-    _projects.clear();
+    _projectReads.clear();
     history.clear();
     _setContacts(identity);
     _notify();
@@ -758,11 +759,10 @@ class NodeSession extends ChangeNotifier {
 
   // Coalesce notifications. A receipt can change without introducing a new ID.
   Future<void> _sync(Channel channel, {bool initial = false}) async {
-    if (_syncing) {
+    if (_syncFuture case final active?) {
       _changed = true;
-      return _syncFuture ?? Future<void>.value();
+      return active;
     }
-    _syncing = true;
     late final Future<void> future;
     future = _syncImpl(channel, initial: initial).whenComplete(() {
       if (identical(_syncFuture, future)) _syncFuture = null;
@@ -783,7 +783,14 @@ class NodeSession extends ChangeNotifier {
         if (snapshotNeeded) {
           final snapshot = await channel.call(Wire.syncSnapshot);
           if (_channel != channel) return;
-          _apply(snapshot);
+          try {
+            _apply(snapshot);
+          } catch (error) {
+            // A snapshot cannot change the bound identity or silently
+            // remove its admin grant. Do not retain a stale authorization.
+            _disconnect(_problem(error));
+            return;
+          }
         }
         final targets = _syncTargets(hint, previousContacts);
         final identity = address;
@@ -860,13 +867,21 @@ class NodeSession extends ChangeNotifier {
         synced = DateTime.now();
         revision++;
         _attempt = 0;
+        _retry?.cancel();
+        _retry = null;
+        status = '在线';
         _notify();
         _scheduleConversationFallback();
       } while (_changed && _channel == channel);
-    } catch (e) {
-      if (_channel == channel) _disconnect(_problem(e));
-    } finally {
-      if (_channel == channel) _syncing = false;
+    } catch (error) {
+      // A failed snapshot request, history page or cache write does not
+      // prove the transport died. Only Channel.closed owns that transition.
+      if (_channel != channel || _disposed) return;
+      _changeHint = const {};
+      status = '同步延迟';
+      _retry?.cancel();
+      _retry = Timer(const Duration(seconds: 15), refresh);
+      _notify();
     }
   }
 
@@ -1064,7 +1079,7 @@ class NodeSession extends ChangeNotifier {
     _watchedPeers.clear();
     _channel?.close();
     _channel = null;
-    _projects.clear();
+    _projectReads.clear();
     super.dispose();
   }
 }

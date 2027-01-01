@@ -98,8 +98,14 @@ class Session:
                 )
                 if granted:
                     view["admin"]["development"] = granted
-            return (admin_revision(self.node, states), self.node.requests.revision), view
-        return (None, self.node.requests.revision), self.identity(self.name)
+            # Only invalidate work pages this device can see. Two active
+            # sessions on the same Node may be streaming independently.
+            revisions = {
+                item["id"]: getattr(self.node.requests.clients.get(item["id"]), "live_revision", None)
+                for item in view["admin"].get("development", [])
+            }
+            return (admin_revision(self.node, states), revisions), view
+        return (None, {}), self.identity(self.name)
 
     def changed(self):
         """Skip idle rebuilds. Only a changed public view produces a wire hint."""
@@ -130,6 +136,7 @@ class Session:
         revisions = self._identity_revisions(view)
         old = self._identity_revisions(previous[1]) if previous else {}
         changes, alerts = {}, {}
+        projects_changed = []
         for owner, revision in revisions.items():
             before = old.get(owner, 0)
             if revision == before:
@@ -143,12 +150,15 @@ class Session:
                 ),
             }
         if self.admin and previous:
+            revisions, prior_revisions = current[0][1], previous[0][1]
             prior = previous[1]["admin"]
             admin = view["admin"]
             known = {p["id"]: p for p in prior.get("development", [])}
             for project in admin.get("development", []):
                 share = project["id"]
                 last = known.get(share, {})
+                if project != last or revisions[share] != prior_revisions.get(share):
+                    projects_changed.append(share)
                 if project.get("pending") and project["pending"] != last.get("pending"):
                     alerts[share] = {"kind": "permission", "share": share}
                 elif last.get("state") in ("running", "waiting") and project.get("state") in ("idle", "failed"):
@@ -158,6 +168,7 @@ class Session:
                 alerts["workbench"] = {"kind": "approval"}
         return {
             **({"alerts": list(alerts.values())[-8:]} if alerts else {}),
+            **({"projects": projects_changed} if self.admin and previous else {}),
             "changes": changes,
             "admin": self.admin and (not previous or current[0][0] != previous[0][0]),
         }

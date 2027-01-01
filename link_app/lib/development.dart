@@ -46,10 +46,7 @@ class _DevelopmentState extends State<DevelopmentPage>
   final draft = TextEditingController();
   NodeSession get node => widget.node;
   String get share => widget.share['id'];
-  bool get visible => node.projects.any((s) => s['id'] == share);
-  // Keep a cached grant usable while the admin snapshot is being rebuilt.
-  // The Node still performs the authoritative grant check on every request.
-  bool get known => visible || node.cachedDevelopment(share) != null;
+  bool get known => work.known;
   String get agent => agentName(widget.share["provider"]);
   late final WorkController work;
   List<Json> modelChoices = [];
@@ -175,7 +172,7 @@ class _DevelopmentState extends State<DevelopmentPage>
   }
 
   void enterVoiceMode() {
-    if (!node.canSend || attaching || !known || draft.text.trim().isNotEmpty) {
+    if (!work.available || attaching || draft.text.trim().isNotEmpty) {
       return;
     }
     linkAsr.reset();
@@ -418,7 +415,7 @@ class _DevelopmentState extends State<DevelopmentPage>
   }
 
   Future<void> pickAttachments() async {
-    if (work.attaching || !work.known || !node.canSend) return;
+    if (work.attaching || !work.available) return;
     final picked = await FilePicker.pickFiles(type: FileType.any);
     if (!mounted || picked.isEmpty) return;
     final files = <File>[];
@@ -439,28 +436,37 @@ class _DevelopmentState extends State<DevelopmentPage>
   }
 
   Future<void> interrupt() async {
-    if (work.interrupting || !work.known || !node.canSend) return;
+    if (work.interrupting || !work.available) return;
+    final startQueued = queued > 0;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: LocalizedText(
-          queued > 0 ? '跳过当前运行并执行队列？' : '停止当前运行？',
-          english: queued > 0
+          startQueued ? '跳过当前运行并执行队列？' : '停止当前运行？',
+          english: startQueued
               ? 'Skip the current run and execute the queue?'
               : 'Stop the current run?',
         ),
         content: Text(
-          queued > 0
-              ? tr(
-                  context,
-                  '当前工具会中断，队列第一条会立即开始。Session 会继续保留。',
-                  'The current tool will be interrupted and the first queued instruction will start. The session stays available.',
-                )
-              : tr(
-                  context,
-                  '当前 turn 会停止，已产生的文件修改会保留。',
-                  'The current turn will stop. File changes already made will remain.',
-                ),
+          [
+            startQueued
+                ? tr(
+                    context,
+                    '中断当前回合，启动普通队列第一条。',
+                    'Interrupt this turn and start the first queued instruction.',
+                  )
+                : tr(
+                    context,
+                    '当前回合会停止，已产生的文件修改会保留。',
+                    'The current turn will stop. File changes already made will remain.',
+                  ),
+            if (work.steerPending > 0)
+              tr(
+                context,
+                '尚未处理的插入指令可能随本轮取消，Link 不会重发。',
+                'Pending steers may be cancelled with this turn. Link will not resend them.',
+              ),
+          ].join('\n\n'),
         ),
         actions: [
           TextButton(
@@ -470,7 +476,7 @@ class _DevelopmentState extends State<DevelopmentPage>
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
             child: Text(
-              queued > 0
+              startQueued
                   ? tr(context, '跳过并执行队列', 'Skip and execute queue')
                   : tr(context, '停止当前', 'Stop current run'),
             ),
@@ -480,7 +486,7 @@ class _DevelopmentState extends State<DevelopmentPage>
     );
     if (confirmed != true || !mounted) return;
     try {
-      await work.interrupt(startQueued: queued > 0);
+      await work.interrupt(startQueued: startQueued);
     } catch (error) {
       if (mounted) notice(context, error);
     }
@@ -833,13 +839,15 @@ class _DevelopmentState extends State<DevelopmentPage>
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final available = node.canSend && known;
+    final available = work.available;
     final status = !known
         ? tr(context, '已停止分享', 'Sharing stopped')
         : node.connecting
         ? tr(context, '正在同步', 'Syncing')
+        : node.reconnecting
+        ? tr(context, '重连中', 'Reconnecting')
         : !node.online
-        ? tr(context, '电脑离线', 'Computer offline')
+        ? tr(context, '连接已断开', 'Disconnected')
         : switch (state) {
             'idle' => tr(context, '可以继续', 'Ready'),
             'waiting' =>
@@ -849,17 +857,19 @@ class _DevelopmentState extends State<DevelopmentPage>
             'running' => tr(context, '进行中', 'Running'),
             'failed' => tr(context, '上一轮未完成', 'Previous run incomplete'),
             'offline' => tr(context, '$agent 未就绪', '$agent not ready'),
-            'unknown' => tr(context, '$agent 读取超时', '$agent read timed out'),
+            'unknown' => tr(context, '进度待同步', 'Sync delayed'),
             _ => tr(context, '正在连接', 'Connecting'),
           };
     final reason = !node.online
         ? tr(
             context,
-            '电脑离线，连接恢复后会自动读取最新进度。',
-            'The computer is offline. Latest progress will be read after it reconnects.',
+            '连接恢复后会自动读取最新进度。',
+            'Progress will update after reconnection.',
           )
         : unavailableReason != null
         ? localizedError(context, unavailableReason!)
+        : state == 'unknown'
+        ? tr(context, '暂未取得最新进度，会自动重试。', 'Progress will refresh automatically.')
         : tr(
             context,
             '$agent 尚未就绪，请先在电脑上启动并登录原生客户端。',

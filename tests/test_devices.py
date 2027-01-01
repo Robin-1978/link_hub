@@ -935,3 +935,32 @@ async def test_phone_controls_first_and_resumed_acp_turns_across_reconnect(site,
             await wait(lambda: turn.done() and share not in node.requests.clients)
             assert share not in node.requests.jobs
             assert share not in node.requests.pending
+
+
+async def test_device_hints_only_name_its_changed_native_sessions(site, monkeypatch):
+    from types import SimpleNamespace
+
+    from link_node import projects
+
+    async with running(site) as (node, owner):
+        ticket, token, ident = await bind(site, node, owner, admin=True)
+        rows = [
+            {"id": key, "provider": "codex", "title": key, "state": "running"}
+            for key in ("one", "two")
+        ]
+        monkeypatch.setattr(
+            projects, "shares", lambda db, device, requests: rows if device == ident else []
+        )
+        requests = node.requests
+        for key in ("one", "two", "private"):
+            requests.clients[key] = SimpleNamespace(live_revision=1, live_active=True)
+        requests.update_revision()
+        async with attach(site, ticket, token, "phone") as channel:
+            await call(channel, "events.subscribe")
+            for key in ("one", "two"):
+                requests.clients[key].live_revision += 1
+                requests.clients["private"].live_revision += 1
+                requests.update_revision()
+                packet = await asyncio.wait_for(channel.read(), 3)
+                assert packet["method"] == "sync.changed"
+                assert packet["params"]["projects"] == [key]

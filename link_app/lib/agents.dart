@@ -8,6 +8,16 @@ import 'session.dart';
 import 'ui.dart';
 import 'workspace.dart';
 
+String nodeConnectionLabel(BuildContext context, NodeSession node) {
+  if (node.connecting) return tr(context, '连接中', 'Connecting');
+  if (node.reconnecting) return tr(context, '重连中', 'Reconnecting');
+  if (!node.online) return tr(context, '离线', 'Offline');
+  final path = pathLabel(context, node.connectionPath);
+  return node.syncDelayed
+      ? tr(context, '$path · 同步延迟', '$path · Sync delayed')
+      : path;
+}
+
 /// A compact physical-Node boundary for the Workbench. Agent cards stay
 /// underneath this header so similarly named agents on different machines
 /// cannot look like one flat list.
@@ -28,16 +38,14 @@ class NodeSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final statusColor = group.connecting
+    final session = group.statusSession;
+    final statusColor =
+        session.connecting || session.reconnecting || session.syncDelayed
         ? scheme.tertiary
         : group.online
         ? scheme.primary
         : scheme.outline;
-    final transport = group.connecting
-        ? tr(context, '连接中', 'Connecting')
-        : group.online
-        ? pathLabel(context, group.connectionPath)
-        : tr(context, '离线', 'Offline');
+    final transport = nodeConnectionLabel(context, session);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -255,11 +263,7 @@ class _AgentCardState extends State<_AgentCard> {
         )
         .toList();
     final reviewing = recent?['pending'] != null;
-    final status = node.connecting
-        ? tr(context, '连接中', 'Connecting')
-        : !node.online
-        ? tr(context, '离线', 'Offline')
-        : pathLabel(context, node.connectionPath);
+    final status = nodeConnectionLabel(context, node);
     final subtitle = node.online && widget.agent['state'] == 'unavailable'
         ? tr(
             context,

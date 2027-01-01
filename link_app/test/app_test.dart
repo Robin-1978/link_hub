@@ -1170,7 +1170,7 @@ void main() {
   });
 
   test(
-    'NodeSession coalesces project reads and retries a stale response',
+    'NodeSession shares concurrent reads without caching completed pages',
     () async {
       final project = <String, dynamic>{
         'id': 'active',
@@ -1205,13 +1205,8 @@ void main() {
         hasLength(1),
       );
 
-      fake.methods.clear();
-      fake.projectPause = Completer<void>();
-      final pending = session.readProject('active');
-      await Future<void>.delayed(Duration.zero);
-      fake.changed.add(const {});
-      fake.projectPause!.complete();
-      await pending;
+      fake.turnState = 'idle';
+      expect((await session.readProject('active'))['state'], 'idle');
       expect(
         fake.methods.where((method) => method == Wire.developmentRead),
         hasLength(2),

@@ -174,6 +174,8 @@ sequenceDiagram
 
 `changes` 按完整身份地址列出受影响的消息联系人。设备只重新读取列出的联系人，身份、联系人或开发权限变化时会先读取快照。`admin=true` 表示管理员状态发生变化，设备应刷新管理快照。空参数表示无法确定范围，设备需要执行完整同步。
 
+管理员的通知可带 `projects`，只列出该设备有权访问且内容或状态有变化的会话 `share`。空数组表示无需重读工作页。未提供范围时，前台工作页重新读取一次。项目列表、授权和审批仍以节点快照为准。
+
 | 返回值 | 客户端应对 |
 |---|---|
 | WebSocket `1008` | 检查路由令牌、路径与请求头 |
@@ -196,7 +198,7 @@ Node 0.17.0 在设备连接中提供项目目录、原生会话选择、实时�
 | `development.read` | 按 `share` 读取最近的用户、助手、命令、文件变更、工具和进度摘要，最多 24 项。`queue` 直接反映 Codex 或 OpenCode 的原生等待队列，每项包含安全的 `text`，以及可用时的 `clientRequestId`、`delivery: "queued"` 和 `origin: "native"`。`queued` 是普通队列总数，`queue` 返回最近最多 8 条。`steerPending` 是当前回合待插入数量，`steerPreview` 是最近一条插入原文的预览（最多 500 字符）。没有等待项时省略对应字段。可能附带一条正在等待的 `prompt` |
 | `development.models` | 读取原生会话当前可用的模型。返回模型标识、显示名称和可选推理强度。手机不选择时沿用会话当前模型 |
 | `development.send` | 提交 `share`、`text`、`clientRequestId`，可选 `model`、`effort` 和最多 8 个已上传附件。Node 将附件复制到项目内的 `.link/attachments` 并把相对路径交给原生 Agent。模型与强度只附在空闲指令上。支持 `steer` 时可在运行中提交。通用 ACP 忙时返回 `busy`，选项已变化时返回 `rejected`，两种情况均未向模型提交指令，手机保留草稿。未确定是否提交时返回 `unknown`，不得自动重发。手动重试沿用同一编号和正文 |
-| `development.interrupt` | 停止当前原生 turn。`startQueued` 为 `true` 时显式启动第一条 parked queue 输入并保留后续顺序。Steer 输入不受此字段控制。没有 parked queue 时只停止当前 turn，不回滚已经产生的文件修改 |
+| `development.interrupt` | 默认停止当前原生回合，保留已经产生的文件修改。`startQueued` 为 `true` 时，先读取普通队列首条的原生编号，再中断并按该编号启动。普通队列已空时返回 `idle` 且不中断。Link 不会从 Steer 预览重建指令。操作结果不明时返回 `unknown`，先核对进度，禁止自动重发 |
 | `development.reply` | 提交 `share`、`prompt` 和 `decision`。权限请求只允许 `allowOnce` 或 `deny`。问题用 `answer`，`answers` 按从零开始的字段序号字符串索引，值为选项下标数组或允许自填时的文本 |
 | `admin.action` 的 `collaboration` | `data` 只提交申请编号 `id` 与 `action`。未批准时可 `approve` 或 `reject`，批准后可 `revoke`。方向和项目成员由接收节点决定 |
 
@@ -210,7 +212,7 @@ Codex 适配器需要本机支持 Unix 套接字的 App Server 和已保存的�
 
 ### 并行请求与会话控制
 
-同一设备可按 JSON-RPC 的 `id` 并行等待不同请求。跨会话的返回顺序不固定，同一会话的提交保持有序。开发操作和附件读取合计最多 32 个在途请求，超出时返回 `-32000`。撤销设备绑定会终止相应的请求和工作区授权。设备断线不会撤销已经受理的工作。
+同一设备可按 JSON-RPC 的 `id` 并行等待不同请求。跨会话的返回顺序不固定，同一会话的发送、审批与中断保持有序。原生历史和模型列表读取不占用写锁，取得原生连接后读取预算为 30 秒，不限制模型回合时长。开发操作和附件读取合计最多 32 个在途请求，超出时返回 `-32000`。撤销设备绑定会终止相应的请求和工作区授权。设备断线不会撤销已经受理的工作。
 
 `development.read.controls` 列出本次会话实际提供的 `model`、`effort`、`interrupt`、`steer`。模型和推理选项由 `development.models` 返回，通用 ACP 使用会话级 `efforts` 与 `currentEffort`，原生客户端可按模型提供 `efforts`。隐藏未声明的控件。工作台上的 Agent 状态 `unavailable` 表示其后台协作进程停止，独立的原生会话仍可访问。
 

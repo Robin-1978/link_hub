@@ -637,6 +637,54 @@ async def test_phone_decides_once(machine, shared):
     assert calls == [True] and not machine.requests.get(share)
 
 
+async def test_slow_native_history_does_not_block_control_dispatch(machine, shared, monkeypatch):
+    share, calls = shared
+    reading = asyncio.Event()
+    release = asyncio.Event()
+    provider = projects.PROVIDERS["codex"]
+    client = provider({"native": "native123"})
+
+    async def read(state):
+        reading.set()
+        await release.wait()
+        return state, []
+
+    async def interrupt(start_queued):
+        calls.append("interrupt")
+        return {"state": "interrupted"}
+
+    async def approve(value, check):
+        check()
+        calls.append("approve")
+
+    async def ensure(grant):
+        return client
+
+    monkeypatch.setattr(provider, "watch", None, raising=False)
+    monkeypatch.setattr(machine.requests, "ensure", ensure)
+    client.read = read
+    client.interrupt = interrupt
+    prompt = Prompt("run tests", approve)
+    machine.requests.pending[share] = {1: prompt}
+
+    async def dispatch(query):
+        return await projects.dispatch(machine, "phone", query)
+
+    history = asyncio.create_task(dispatch(rpc.DevelopmentRead(share=share)))
+    try:
+        await asyncio.wait_for(reading.wait(), 1)
+        for query in (
+            rpc.DevelopmentReply(share=share, prompt=prompt.data["id"], decision="allowOnce"),
+            rpc.DevelopmentSend(share=share, text="send", clientRequestId="x"),
+            rpc.DevelopmentInterrupt(share=share),
+        ):
+            await asyncio.wait_for(dispatch(query), 1)
+        assert calls == ["approve", "send", "interrupt"] and not history.done()
+    finally:
+        release.set()
+        await history
+
+
 async def test_native_read_timeout_is_not_reported_as_offline(machine, shared, monkeypatch):
     share, _ = shared
 
@@ -1041,21 +1089,82 @@ async def test_codex_active_send_steers_and_only_returns_visible_text():
     assert calls[-1][1:] == ("next", "id", "turn-1")
 
 
-async def test_codex_interrupt_processes_pending_steer_immediately():
+@pytest.mark.parametrize("complete_first", [False, True])
+async def test_codex_fast_forward_only_starts_the_native_queue_head(complete_first):
     client = Codex({"native": "native"})
     client.live_turn = "turn-1"
-    client.pending_steers["request-1"] = {"text": "立即处理", "turnId": "turn-1"}
+    client.pending_steers["s"] = {"text": "never replay", "turnId": "turn-1"}
     calls = []
 
     async def rpc_call(method, **params):
         calls.append((method, params))
-        return {"data": []} if method == "thread/queue/list" else {}
+        if method == "thread/queue/list":
+            return {"data": [{"id": "first"}, {"id": "second"}]}
+        if method == "turn/interrupt" and complete_first:
+            client.event(
+                {
+                    "method": "turn/completed",
+                    "params": {"threadId": "native", "turn": {"id": "turn-1"}},
+                }
+            )
+        return {}
 
     client.rpc = rpc_call
-    assert await client.interrupt(start_queued=True) == {"state": "continued", "queued": 1}
-    assert [method for method, _ in calls] == ["turn/interrupt", "turn/start"]
-    assert calls[-1][1]["input"] == [{"type": "text", "text": "立即处理"}]
+    assert await client.interrupt(start_queued=True) == {"state": "continued", "queued": 2}
+    assert [method for method, _ in calls] == [
+        "thread/queue/list",
+        "turn/interrupt",
+        "thread/queue/start",
+    ]
+    assert calls[-1][1] == {"threadId": "native", "queuedSubmissionId": "first"}
     assert not client.steer_pending()
+
+
+@pytest.mark.parametrize("provider", [Codex, OpenCode])
+async def test_empty_queue_at_confirmation_does_not_stop_current_turn(provider):
+    client = provider({"native": "ses_123"})
+
+    async def no_queue(*args, **params):
+        if provider is Codex:
+            assert args == ("thread/queue/list",)
+            return {"data": []}
+        assert args[0].endswith("/inbox")
+        return [{"id": "s1", "type": "user", "delivery": "steer"}]
+
+    if provider is Codex:
+        client.live_turn = "turn-1"
+        client.pending_steers["s1"] = {"turnId": "turn-1", "text": "steering"}
+        client.rpc = no_queue
+    else:
+        client.get = no_queue
+    assert await client.interrupt(start_queued=True) == {"state": "idle", "queued": 0}
+    if provider is Codex:
+        assert client.live_turn == "turn-1" and list(client.pending_steers) == ["s1"]
+
+
+async def test_old_codex_read_cannot_clear_new_steer():
+    client = Codex({"native": "thread"})
+    gate = asyncio.Event()
+    entered = asyncio.Event()
+
+    async def rpc_call(method, **params):
+        if method == "thread/turns/list":
+            entered.set()
+            await gate.wait()
+            return {"data": []}
+        assert method == "turn/steer"
+        return {}
+
+    client.rpc = rpc_call
+    read = asyncio.create_task(client.read("idle"))
+    await entered.wait()
+    client.event(
+        {"method": "turn/started", "params": {"threadId": "thread", "turn": {"id": "new"}}}
+    )
+    await client.steer_native("update", "s", "new")
+    gate.set()
+    await read
+    assert list(client.pending_steers) == ["s"]
 
 
 async def test_codex_active_send_uses_durable_queue_without_a_turn_id():
@@ -1237,8 +1346,8 @@ async def test_codex_interrupt_starts_the_parked_queue():
     client.rpc = rpc_call
     assert await client.interrupt(start_queued=True) == {"state": "continued", "queued": 1}
     assert [method for method, _ in calls] == [
-        "turn/interrupt",
         "thread/queue/list",
+        "turn/interrupt",
         "thread/queue/start",
     ]
     assert calls[-1][1] == {
@@ -1301,8 +1410,8 @@ async def test_opencode_interrupt_promotes_the_first_queued_input():
     client.get = get
     assert await client.interrupt(start_queued=True) == {"state": "continued", "queued": 1}
     assert calls == [
-        ("post", client.path + "/interrupt?resume=true", {}),
         ("get", client.path + "/inbox"),
+        ("post", client.path + "/interrupt?resume=true", {}),
         ("patch", client.path + "/inbox/msg_1", {"delivery": "steer"}),
     ]
 

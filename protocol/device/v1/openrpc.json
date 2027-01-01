@@ -524,6 +524,14 @@
           }}
         },
         {
+          "name": "projects",
+          "required": false,
+          "schema": {
+            "type": "array",
+            "items": {"$ref": "../../common/v1/types.json#/definitions/ID"}
+          }
+        },
+        {
           "name": "changes",
           "required": false,
           "schema": {

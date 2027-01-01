@@ -13,7 +13,8 @@ enum WorkReceipt { submitted, stoppedContinued, stopped, idle }
 /// Owns one native development session's projection and request coordination.
 /// The page renders this object and keeps only visual preferences locally.
 class WorkController extends ChangeNotifier {
-  WorkController(this.node, this.share, this.provider) {
+  WorkController(this.node, this.share, this.provider)
+    : _nodeChangeSignal = node.changeSignal {
     node.addListener(_changed);
     _restoreCache();
   }
@@ -57,10 +58,7 @@ class WorkController extends ChangeNotifier {
   bool foreground = true;
   int _sendCount = 0;
   bool get sending => _sendCount > 0;
-  bool _reading = false;
-  bool get reading => _reading;
-  int _nodeRevision = -1;
-  int _nodeChangeSignal = -1;
+  int _nodeChangeSignal;
   Timer? _fallback;
   Future<bool>? _refreshFuture;
   bool _refreshAgain = false;
@@ -100,45 +98,30 @@ class WorkController extends ChangeNotifier {
 
   void _changed() {
     if (_disposed) return;
-    final beforeKnown = known;
-    final beforeOnline = node.online;
-    final beforeState = state;
-    final beforePrompt = prompt?['id'];
-    if (node.pendingPrompt(share) != prompt?['id']) prompt = null;
-    final changed = node.revision != _nodeRevision;
-    if (changed) _nodeRevision = node.revision;
-    final signaled = node.changeSignal != _nodeChangeSignal;
-    if (signaled) _nodeChangeSignal = node.changeSignal;
-
+    final signaled =
+        node.changeSignal != _nodeChangeSignal && node.projectChanged(share);
+    _nodeChangeSignal = node.changeSignal;
+    final pendingId = node.pendingPrompt(share);
+    if (pendingId != prompt?['id']) prompt = null;
     if (!known || !node.online) {
       _fallback?.cancel();
       _fallback = null;
       prompt = null;
       _offline();
-    } else if ((state == 'offline' && _refreshFuture == null) ||
-        (prompt == null && node.pendingPrompt(share) != null)) {
-      unawaited(refresh());
-    } else if (changed || signaled) {
-      if (_reading || sending) {
-        _refreshAgain = true;
-      } else {
-        unawaited(refresh(hard: true));
-      }
+    } else if (!sending &&
+        !interrupting &&
+        (signaled ||
+            state == 'offline' ||
+            (prompt == null && pendingId != null))) {
+      unawaited(refresh(hard: signaled || pendingId != null));
     }
-
-    if (beforeKnown != known ||
-        beforeOnline != node.online ||
-        beforeState != state ||
-        beforePrompt != prompt?['id'] ||
-        changed ||
-        signaled) {
-      _notify();
-    }
+    _notify();
   }
 
   void _offline() {
     state = 'offline';
     queue = [];
+    liveEntries = const [];
     queued = 0;
     steerPending = 0;
     steerPreview = null;
@@ -170,14 +153,14 @@ class WorkController extends ChangeNotifier {
     if (_disposed || (!foreground && !force)) return Future<bool>.value(false);
     final current = _refreshFuture;
     if (current != null) {
-      if (replace) {
-        return current.then((_) => refresh(force: true, replace: true));
+      if (force || replace) {
+        return current.then((_) => refresh(force: true, replace: replace));
       }
-      if (force || hard) _refreshAgain = true;
+      if (hard) _refreshAgain = true;
       return current;
     }
     late final Future<bool> future;
-    future = _refreshImpl(force, hard: hard, replace: replace).whenComplete(() {
+    future = _refreshImpl(force, replace: replace).whenComplete(() {
       if (!identical(_refreshFuture, future)) return;
       _refreshFuture = null;
       if (_refreshAgain && !_disposed) {
@@ -189,15 +172,10 @@ class WorkController extends ChangeNotifier {
     return future;
   }
 
-  Future<bool> _refreshImpl(
-    bool force, {
-    required bool hard,
-    required bool replace,
-  }) async {
+  Future<bool> _refreshImpl(bool force, {required bool replace}) async {
     if (_disposed) return false;
     _fallback?.cancel();
     _fallback = null;
-    _reading = true;
     if (force) {
       manualRefreshing = true;
       _notify();
@@ -209,11 +187,7 @@ class WorkController extends ChangeNotifier {
         _offline();
         return false;
       }
-      final reply = await node.readProject(
-        share,
-        force: true,
-        hard: force || hard,
-      );
+      final reply = await node.readProject(share);
       if (_disposed || !known || !node.online) return false;
       final fetched = _cleanCodexHistory(
         TimelineMerge.deduplicateMessages(
@@ -227,9 +201,6 @@ class WorkController extends ChangeNotifier {
       final fetchedLive = TimelineMerge.deduplicateMessages(
         (reply['live'] as List? ?? const []).whereType<Json>().toList(),
       );
-      final previous = _cleanCodexHistory(
-        TimelineMerge.deduplicateMessages(entries),
-      );
 
       final nextState = reply['state'] as String? ?? 'offline';
       final nextControls = (reply['controls'] as List? ?? const [])
@@ -241,14 +212,14 @@ class WorkController extends ChangeNotifier {
           replace &&
           fetched.isNotEmpty &&
           const {'running', 'waiting', 'idle', 'failed'}.contains(nextState);
-      final next = rebuild ? fetched : TimelineMerge.merge(previous, fetched);
+      final next = rebuild ? fetched : TimelineMerge.merge(entries, fetched);
       final rawQueue = (reply['queue'] as List? ?? const [])
           .whereType<Json>()
           .toList();
       final nextQueue = TimelineMerge.withoutConfirmedQueue(
         rawQueue,
         fetched,
-        previous: previous,
+        previous: entries,
       );
       // Node caps the text preview at eight. Subtract only matched echoes
       // from the full count, keeping queue entries outside that window.
@@ -277,18 +248,20 @@ class WorkController extends ChangeNotifier {
                 !confirmed.contains(TimelineMerge.requestId(p)),
           )
           .toList();
-      final changed =
+      final historyChanged =
           state != nextState ||
-          !setEquals(controls, nextControls) ||
           unavailableReason != nextReason ||
+          !TimelineMerge.sameEntries(entries, next) ||
+          !TimelineMerge.samePending(pending, nextPending);
+      final changed =
+          historyChanged ||
+          !setEquals(controls, nextControls) ||
           queued != nextQueued ||
           steerPending != nextSteers ||
           steerPreview != nextPreview ||
-          !TimelineMerge.sameEntries(entries, next) ||
           !TimelineMerge.sameEntries(liveEntries, fetchedLive) ||
           prompt?['id'] != nextPrompt?['id'] ||
-          !TimelineMerge.sameQueue(queue, nextQueue) ||
-          !TimelineMerge.samePending(pending, nextPending);
+          !TimelineMerge.sameQueue(queue, nextQueue);
       final finalChanged =
           next.isNotEmpty &&
           next.last['role'] == 'assistant' &&
@@ -335,21 +308,23 @@ class WorkController extends ChangeNotifier {
       } else {
         liveEntries = const [];
       }
-      _nodeRevision = node.revision;
       if (changed || finalChanged || clearReceipt) _notify();
-      if (!replace && nextState != 'offline' && nextState != 'unknown') {
+      if (historyChanged &&
+          !replace &&
+          nextState != 'offline' &&
+          nextState != 'unknown') {
         _cacheCurrent();
       }
       return rebuild;
     } catch (error) {
       if (!_disposed) {
         _offline();
+        if (node.online) state = 'unknown';
         unavailableReason = error is LinkError ? error.message : null;
         _notify();
       }
       return false;
     } finally {
-      _reading = false;
       if (force) {
         manualRefreshing = false;
         _notify();
@@ -445,6 +420,9 @@ class WorkController extends ChangeNotifier {
     if (interrupting || !available || !controls.contains('interrupt')) {
       return null;
     }
+    if (startQueued && queued == 0) {
+      throw const LinkError('普通队列已空，未中断当前运行');
+    }
     interrupting = true;
     _fallback?.cancel();
     _notify();
@@ -459,17 +437,20 @@ class WorkController extends ChangeNotifier {
       receipt = switch (resultState) {
         'continued' => WorkReceipt.stoppedContinued,
         'interrupted' => WorkReceipt.stopped,
-        'idle' => WorkReceipt.idle,
+        'idle' when !startQueued => WorkReceipt.idle,
         _ => null,
       };
       if (resultState == 'continued') state = 'running';
       _notify();
-      await refresh(force: true);
-      if (resultState == 'unknown') throw const LinkError('未能确认停止，请核对运行结果');
+      if (startQueued && resultState == 'idle') {
+        throw const LinkError('普通队列已空，未中断当前运行');
+      }
+      if (receipt == null) throw const LinkError('未能确认操作结果，请核对最新进度');
       return receipt;
     } finally {
       interrupting = false;
       _notify();
+      unawaited(refresh(hard: true));
     }
   }
 

@@ -53,6 +53,32 @@ void main() {
     addTearDown(node.dispose);
   }
 
+  test('changing a preview does not rewrite secure history storage', () async {
+    prepare();
+    await node.start();
+    final work = WorkController(node, 's', 'codex');
+    addTearDown(work.dispose);
+    await work.start();
+    await Future<void>.delayed(Duration.zero);
+    final saved = cache.development('s');
+    expect(saved, isNotNull);
+    fake.developmentSteerPending = 1;
+    fake.developmentSteerPreview = 'transient preview';
+    await work.refresh();
+    await Future<void>.delayed(Duration.zero);
+    expect(work.steerPreview, 'transient preview');
+    expect(cache.development('s'), same(saved));
+    fake.developmentMessages = [
+      {'role': 'user', 'text': 'committed input'},
+    ];
+    await work.refresh();
+    await Future<void>.delayed(Duration.zero);
+    expect(
+      (cache.development('s')!['messages'] as List).last['text'],
+      'committed input',
+    );
+  });
+
   test(
     'old phone cache cannot reinstate acknowledgments or a queue after restart',
     () async {

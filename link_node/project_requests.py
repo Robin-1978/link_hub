@@ -190,9 +190,8 @@ class Requests:
         self.clients = {}
         self.ready = {}
         self.jobs = {}
-        # One provider runtime per opened share. The lock protects a runtime
-        # operation from concurrent phone requests while the watcher keeps
-        # the provider connection alive.
+        # Only mutations serialize. A strong reference during a read also
+        # keeps the watcher from being pruned until that request finishes.
         self.locks = WeakValueDictionary()
         self.revision = 0
         self._pending_ids = ()
@@ -310,22 +309,25 @@ class Requests:
         from .project_registry import PROVIDERS
 
         provider = PROVIDERS[grant["provider"]]
-        if not hasattr(provider, "watch"):
-            share = grant["id"]
-            guard = self.lock(share) if write else nullcontext()
-            async with guard:
+        share = grant["id"]
+        guard = self.lock(share)
+        async with guard if write else nullcontext():
+            if not hasattr(provider, "watch"):
                 if share in self.clients:
                     return await operation(self.clients[share])
                 grant["_requests"] = self
                 async with provider(grant).connect() as client:
                     return await operation(client)
-        async with self.lock(grant["id"]):
             client = await self.ensure(grant)
             if client is None:
                 raise asyncio.TimeoutError("provider runtime is not ready")
             if getattr(client, "closed", False):
                 raise ConnectionError("provider runtime closed")
-            return await operation(client)
+            if write:
+                return await operation(client)
+            # Bound only local reads. Leave room for watcher startup (12s)
+            # within the phone's 60s RPC budget. Never time out a model turn.
+            return await asyncio.wait_for(operation(client), 30)
 
     async def ensure(self, grant):
         from .project_registry import PROVIDERS
@@ -374,7 +376,7 @@ class Requests:
                         for row in recent_sessions(db, device, self)
                     }
                     for key in jobs.keys() - active:
-                        if key in self.locks and self.locks[key].locked():
+                        if key in self.locks:
                             continue
                         job = jobs.pop(key, None)
                         if not job:

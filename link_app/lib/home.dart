@@ -623,7 +623,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           trailing: const Icon(Icons.chevron_right_rounded),
           onTap: () => setState(() => tab = 1),
         ),
-      if (groups.any((g) => !g.online))
+      if (groups.any(
+        (g) => !g.online && !g.connecting && !g.statusSession.reconnecting,
+      ))
         StatusBanner(
           tr(
             context,
@@ -887,10 +889,10 @@ class _NodeCard extends StatelessWidget {
                 BadgeText(
                   statusSession.device.pending
                       ? tr(context, '待核对', 'Needs review')
-                      : group.online
-                      ? pathLabel(context, statusSession.connectionPath)
-                      : tr(context, '离线', 'Offline'),
-                  color: group.online ? teal : amber,
+                      : nodeConnectionLabel(context, statusSession),
+                  color: group.online && !statusSession.syncDelayed
+                      ? teal
+                      : amber,
                 ),
               ],
             ),
@@ -925,11 +927,15 @@ class _NodeCard extends StatelessWidget {
                           : tr(context, '管理节点', 'Manage Node'),
                     ),
                   ),
-                if (!group.online)
+                if (!group.online || statusSession.syncDelayed)
                   IconButton(
-                    onPressed: group.connecting ? null : primary.refresh,
+                    onPressed: statusSession.connecting
+                        ? null
+                        : statusSession.refresh,
                     icon: const Icon(Icons.refresh),
-                    tooltip: tr(context, '重新连接', 'Reconnect'),
+                    tooltip: statusSession.syncDelayed
+                        ? tr(context, '重新同步', 'Sync again')
+                        : tr(context, '重新连接', 'Reconnect'),
                   ),
               ],
             ),

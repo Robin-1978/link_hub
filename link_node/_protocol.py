@@ -249,5 +249,6 @@ class AdminAction(Model):
 
 class SyncChanged(Model):
     alerts: list[dict] = None
+    projects: list[ID] = None
     changes: dict = None
     admin: bool = None

@@ -236,7 +236,18 @@ class LinkChannel implements Channel {
         }
         final id = packet['id'];
         final call = _calls[id];
-        if (call == null || packet.containsKey('method')) throw _invalid;
+        if (packet.containsKey('method')) throw _invalid;
+        if (call == null) {
+          // IDs are monotonic for this channel. A timed-out RPC can still
+          // finish. Never apply a late reply to another call.
+          final sent = id is String && id.startsWith('r')
+              ? int.tryParse(id.substring(1))
+              : null;
+          if (sent != null && sent > 0 && sent <= _serial && id == 'r$sent') {
+            continue;
+          }
+          throw _invalid;
+        }
         if (packet['error'] case final Json error) {
           call.completeError(
             LinkError(switch (error['code']) {
@@ -286,6 +297,9 @@ class LinkChannel implements Channel {
         _ => const Duration(seconds: 15),
       };
       return await reply.future.timeout(timeout);
+    } on TimeoutException {
+      // A read deadline is independent of the verified WebSocket/RTC path.
+      throw const LinkError('请求超时，请核对最新状态', retry: true);
     } on LinkError {
       rethrow;
     } catch (_) {
