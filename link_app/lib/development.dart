@@ -83,11 +83,6 @@ class _DevelopmentState extends State<DevelopmentPage>
         '已提交到原生会话',
         'Submitted to the native session.',
       ),
-      WorkReceipt.steered => tr(
-        context,
-        '已插入当前工作，将在下一个工具步骤后处理',
-        'Added to the current run. It will be processed after the next tool step.',
-      ),
       WorkReceipt.stoppedContinued => tr(
         context,
         '已跳过当前运行，继续执行下一条指令',
@@ -1249,8 +1244,8 @@ class _DevelopmentState extends State<DevelopmentPage>
                                                     'Read full screen',
                                                   ),
                                                   icon: Icon(
-                                                    Icons.open_in_full_rounded,
-                                                    size: 17,
+                                                    Icons.menu_book_rounded,
+                                                    size: 20,
                                                     color: accent,
                                                   ),
                                                   onPressed: () =>
@@ -1339,6 +1334,7 @@ class _DevelopmentState extends State<DevelopmentPage>
                   else if (receipt != null &&
                       work.unconfirmed.isEmpty &&
                       queued == 0 &&
+                      work.steerPending == 0 &&
                       !sending)
                     Padding(
                       padding: const EdgeInsets.all(8),

@@ -71,6 +71,7 @@ class FakeNode implements Channel {
   List<Json> developmentMessages = const [];
   List<Json> developmentQueue = const [];
   int developmentSteerPending = 0;
+  String? developmentSteerPreview;
   List<String> controls = const ['model', 'effort', 'steer', 'interrupt'];
   String turnState = 'running';
   Json? casePage;
@@ -140,6 +141,7 @@ class FakeNode implements Channel {
           'queued': developmentQueue.length,
           'queue': developmentQueue,
           'steerPending': developmentSteerPending,
+          'steerPreview': ?developmentSteerPreview,
           'prompt': ?prompt,
         };
       case Wire.developmentSend:
@@ -813,7 +815,6 @@ void main() {
     };
     final fake = FakeNode()
       ..developmentSendState = 'steered'
-      ..developmentSteerPending = 1
       ..admin = {
         'identities': <Json>[
           {
@@ -833,12 +834,29 @@ void main() {
       MaterialApp(theme: linkTheme(), home: DevelopmentPage(session, project)),
     );
     await tester.pumpAndSettle();
+    fake.developmentSteerPending = 1;
+    fake.developmentSteerPreview = '插入当前回合';
     await tester.enterText(find.byType(TextField), '插入当前回合');
     await tester.pump();
     await tester.tap(find.byIcon(Icons.arrow_upward_rounded));
     await tester.pumpAndSettle();
-    expect(find.text('已插入当前工作，将在下一个工具步骤后处理'), findsOneWidget);
+    expect(find.text('插入 1 条 · 插入当前回合'), findsOneWidget);
+    expect(find.byTooltip('停止当前运行'), findsOneWidget);
     expect(find.text('已提交到原生会话'), findsNothing);
+    fake.developmentSteerPending = 0;
+    fake.developmentSteerPreview = null;
+    fake.developmentMessages = [
+      {
+        'role': 'user',
+        'text': '插入当前回合',
+        'clientRequestId': fake.writes.single['clientRequestId'],
+      },
+    ];
+    fake.changed.add({});
+    await tester.pumpAndSettle();
+    expect(find.textContaining('插入当前回合'), findsOneWidget);
+    expect(find.textContaining('插入 1 条'), findsNothing);
+    expect(fake.writes, hasLength(1));
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -984,7 +1002,8 @@ void main() {
 
     final sends = fake.writes.where((item) => item['text'] != null).toList();
     expect(sends.map((item) => item['text']), ['第一条排队指令', '第二条排队指令']);
-    expect(find.textContaining('第一条排队指令'), findsOneWidget);
+    expect(find.textContaining('第一条排队指令'), findsNothing);
+    expect(find.textContaining('第二条排队指令'), findsOneWidget);
     expect(find.textContaining('等待队列'), findsOneWidget);
     expect(find.textContaining('等待中的指令'), findsNothing);
     await tester.pumpWidget(const SizedBox());

@@ -14,13 +14,20 @@ class WorkQueue extends StatelessWidget {
     final review = work.unconfirmed.length;
     final count = work.queued;
     final sending = work.pending.where((item) => item['delivery'] == 'sending');
+    final steers = work.steerPending;
     final preview =
-        (work.queue.firstOrNull ??
-        sending.firstOrNull ??
-        work.unconfirmed.firstOrNull)?['text'];
+        sending.lastOrNull?['text'] ??
+        (steers > 0 ? work.steerPreview : work.queue.lastOrNull?['text']) ??
+        work.unconfirmed.lastOrNull?['text'];
     final title = [
       if (review > 0) tr(context, '待核对 $review 条', 'Review $review'),
-      if (count > 0) tr(context, '等待队列 · $count 条', 'Queue · $count'),
+      if (steers > 0) tr(context, '插入 $steers 条', 'Steer · $steers'),
+      if (count > 0)
+        tr(
+          context,
+          steers > 0 ? '排队 $count 条' : '等待队列 · $count 条',
+          'Queue · $count',
+        ),
       if (sending.isNotEmpty) tr(context, '发送中', 'Sending'),
       if (preview is String && preview.isNotEmpty) preview,
     ];
@@ -107,6 +114,22 @@ class WorkQueue extends StatelessWidget {
             title: Text(tr(context, '发送中', 'Sending')),
             subtitle: SelectableText(item['text']),
           ),
+        if (work.steerPending > 0) ...[
+          Text(
+            tr(
+              context,
+              '插入当前回合 · ${work.steerPending} 条',
+              'Steer current turn · ${work.steerPending}',
+            ),
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          if (work.steerPreview case final String text)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: SelectableText(text),
+              subtitle: Text(tr(context, '最近一条', 'Latest input')),
+            ),
+        ],
         if (count > 0) ...[
           Text(
             tr(context, '等待队列 · $count 条', 'Queue · $count'),
@@ -114,7 +137,7 @@ class WorkQueue extends StatelessWidget {
           ),
           for (final (i, item) in work.queue.indexed)
             ListTile(
-              leading: Text('${i + 1}'),
+              leading: Text('${count - work.queue.length + i + 1}'),
               title: SelectableText(item['text']),
             ),
           if (count > work.queue.length)
@@ -125,7 +148,9 @@ class WorkQueue extends StatelessWidget {
                 '${count - work.queue.length} more without previews',
               ),
             ),
-        ] else if (work.unconfirmed.isEmpty && pending.isEmpty)
+        ] else if (work.steerPending == 0 &&
+            work.unconfirmed.isEmpty &&
+            pending.isEmpty)
           Text(tr(context, '当前没有等待指令', 'No pending instructions')),
       ],
     );

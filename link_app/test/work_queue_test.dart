@@ -280,4 +280,65 @@ void main() {
       await t.pumpWidget(const SizedBox());
     },
   );
+  for (final provider in ['opencode', 'codex']) {
+    testWidgets(
+      '$provider projects both native queues and clears stale previews after reconnect',
+      (t) async {
+        prepare();
+        fake.developmentQueue = [
+          {'text': 'first queue', 'clientRequestId': 'q1'},
+          {'text': 'last queue', 'clientRequestId': 'q2'},
+        ];
+        fake.developmentSteerPending = 2;
+        fake.developmentSteerPreview = 'steer newest';
+        await node.start();
+        final work = WorkController(node, 's', provider);
+        await work.start();
+        await t.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ListenableBuilder(
+                listenable: work,
+                builder: (_, _) => WorkQueue(work),
+              ),
+            ),
+          ),
+        );
+        expect(find.text('插入 2 条 · 排队 2 条 · steer newest'), findsOneWidget);
+        await t.tap(find.textContaining('steer newest'));
+        await t.pumpAndSettle();
+        expect(find.text('插入当前回合 · 2 条'), findsOneWidget);
+        expect(find.text('等待队列 · 2 条'), findsOneWidget);
+        Navigator.of(t.element(find.text('插入当前回合 · 2 条'))).pop();
+        await t.pumpAndSettle();
+        fake.developmentSteerPreview = 'different steer';
+        await work.refresh();
+        await t.pump();
+        expect(find.textContaining('different steer'), findsOneWidget);
+        fake.developmentSteerPending = 0;
+        await work.refresh();
+        await t.pump();
+        expect(find.textContaining('插入'), findsNothing);
+        expect(find.textContaining('last queue'), findsOneWidget);
+        fake.developmentSteerPending = 1;
+        fake.developmentQueue = [];
+        await work.refresh();
+        await t.pump();
+        expect(work.queued, 0);
+        expect(find.text('插入 1 条 · different steer'), findsOneWidget);
+        expect(cache.development('s')!.containsKey('steerPreview'), isFalse);
+        final fresh = WorkController(node, 's', provider);
+        expect(fresh.steerPending, 0);
+        expect(fresh.steerPreview, isNull);
+        fresh.dispose();
+        fake.close();
+        await t.pumpAndSettle();
+        expect(work.steerPending, 0);
+        expect(find.textContaining('different steer'), findsNothing);
+        expect(fake.writes, isEmpty);
+        await t.pumpWidget(const SizedBox());
+        work.dispose();
+      },
+    );
+  }
 }

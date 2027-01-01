@@ -125,7 +125,14 @@ class Codex:
             input=[{"type": "text", "text": text}],
             clientUserMessageId=key,
         )
-        self.pending_steers[key] = {"text": text, "turnId": turn_id}
+        # A completion can race the RPC response. Only the acknowledged
+        # current turn may contribute a preview.
+        if self.live_turn == turn_id:
+            self.pending_steers[key] = {"text": text, "turnId": turn_id}
+            self.live_revision += 1
+
+    async def pending_inputs(self):
+        return await self.queued(), self.steer_pending()
 
     def steer_pending(self):
         return [
@@ -134,15 +141,11 @@ class Codex:
         ]
 
     def _reconcile_steers(self, entries):
-        positions = {}
-        for index, entry in enumerate(entries):
-            metadata = entry[2] if len(entry) > 2 and isinstance(entry[2], dict) else {}
-            key = metadata.get("clientRequestId")
-            if isinstance(key, str) and key in self.pending_steers and entry[0] == "user":
-                positions[key] = index
-        for key, index in positions.items():
-            if any(entry[0] != "user" for entry in entries[index + 1 :]):
-                self.pending_steers.pop(key, None)
+        # A matching user item is sufficient. Waiting for a later tool or
+        # assistant item would display the same input in two places.
+        for role, _, metadata in entries:
+            if role == "user":
+                self.pending_steers.pop(metadata.get("clientRequestId"), None)
 
     async def _read_loop(self):
         try:
@@ -332,9 +335,15 @@ class Codex:
         return {"models": models, **({"current": self.current_model} if self.current_model else {})}
 
     async def queued(self):
-        result = await self.rpc("thread/queue/list", threadId=self.ident, limit=100)
-        items = result.get("data", []) if isinstance(result, dict) else []
-        return items if isinstance(items, list) else []
+        items = []
+        params = {"threadId": self.ident, "limit": 100}
+        while True:
+            page = await self.rpc("thread/queue/list", **params)
+            items.extend(page.get("data") or [])
+            cursor = page.get("nextCursor")
+            if not cursor or cursor == params.get("cursor"):
+                return items
+            params["cursor"] = cursor
 
     @staticmethod
     def queued_entries(items):
@@ -426,6 +435,10 @@ class Codex:
             turn = params.get("turn") or {}
             self.live_active = True
             self.live_turn = turn.get("id") or params.get("turnId")
+            self.pending_steers = {
+                key: row for key, row in self.pending_steers.items()
+                if row["turnId"] == self.live_turn
+            }
             self.live_items.clear()
             self.live_order.clear()
             self.live_revision += 1
@@ -486,16 +499,15 @@ class Codex:
                 item["text"] = (item.get("text") or "") + delta
             self.live_revision += 1
         elif method == "turn/completed":
-            self.live_active = False
-            self.live_revision += 1
-            self.pending_steers.clear()
-            for key, prompt in list((self.pending or {}).items()):
-                turn = params.get("turn") or {}
-                if getattr(prompt, "turn", None) == turn.get("id"):
-                    del self.pending[key]
             turn_id = (params.get("turn") or {}).get("id") or params.get("turnId")
-            if turn_id == self.live_turn:
+            if not self.live_turn or not turn_id or turn_id == self.live_turn:
+                self.live_active = False
                 self.live_turn = None
+                self.pending_steers.clear()
+            self.live_revision += 1
+            for key, prompt in list((self.pending or {}).items()):
+                if getattr(prompt, "turn", None) == turn_id:
+                    del self.pending[key]
         elif method == "thread/queue/changed":
             # Queue changes are emitted by the shared Codex daemon when the
             # IDE or Link adds/removes a durable follow-up. They are not turn
@@ -606,7 +618,10 @@ class Codex:
                     entries.append((role, text, values))
         if self.live_active:
             entries.extend(self.live_entries())
-        self._reconcile_steers(entries)
+        if state in ("idle", "failed") and not active:
+            self.pending_steers.clear()
+        else:
+            self._reconcile_steers(entries)
         if state == "idle" and turns and turns[0].get("status") == "failed":
             state = "failed"
         return state, entries

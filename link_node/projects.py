@@ -309,7 +309,9 @@ async def dispatch(node, device, query):
             return result
         if not send:
             state, entries = await adapter.read(state)
-            queued = await adapter.queued() if hasattr(adapter, "queued") else []
+            queued, steers = (
+                await adapter.pending_inputs() if hasattr(adapter, "pending_inputs") else ([], [])
+            )
             # Provider queue entries stay separate from the authoritative transcript.
             if queued and state == "idle":
                 state = "waiting"
@@ -320,9 +322,12 @@ async def dispatch(node, device, query):
             }
             if queued:
                 result["queued"] = len(queued)
-                result["queue"] = queued_details(queued)
-            if hasattr(adapter, "steer_pending"):
-                result["steerPending"] = len(adapter.steer_pending())
+                result["queue"] = queued_details(queued[-8:])
+            if steers:
+                result["steerPending"] = len(steers)
+                latest = steers[-1]
+                if text := latest.get("text"):
+                    result["steerPreview"] = _short(text, 500)
             check()
             if prompt := node.requests.get(share):
                 state = "waiting"

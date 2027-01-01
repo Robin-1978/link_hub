@@ -1592,3 +1592,147 @@ async def test_acp_workspace_change_preserves_receipts_but_removes_out_of_scope_
     assert len((await projects.dispatch(machine, "phone", read))["messages"]) == 4
     assert db.execute("SELECT count(*) FROM session_receipts").fetchone()[0] == 1
     assert calls == ["one", "two"]
+
+
+async def test_codex_steer_preview_tracks_ack_echo_and_turn_not_later_tool_output():
+    client = Codex({"native": "thread"})
+
+    def event(method, **params):
+        client.event({"method": method, "params": {"threadId": "thread", **params}})
+
+    event("turn/started", turn={"id": "turn-1"})
+    turns = []
+
+    async def rpc_call(method, **params):
+        if method == "turn/steer":
+            return {"turnId": "turn-1"}
+        if method == "thread/turns/list":
+            return {"data": turns}
+        assert method == "thread/queue/list"
+        return {"data": [{"id": "ordinary"}]}
+
+    client.rpc = rpc_call
+    for key in ("a", "b"):
+        assert await client.send("running", "相同输入", key, lambda: None) == "steered"
+    queue, steers = await client.pending_inputs()
+    assert len(queue) == 1
+    assert [i["clientRequestId"] for i in steers] == ["a", "b"]
+
+    def message(key):
+        return {
+            "type": "userMessage",
+            "id": "row-" + key,
+            "clientId": key,
+            "content": [{"type": "text", "text": "相同输入"}],
+        }
+
+    turns.append(
+        {"id": "turn-1", "status": "inProgress", "items": [message("desktop"), message("a")]}
+    )
+    await client.read("running")
+    assert client.steer_pending() == [{"text": "相同输入", "clientRequestId": "b"}]
+    event("item/started", turnId="turn-1", item=message("b"))
+    await client.read("running")
+    assert not client.steer_pending()
+    await client.send("running", "unseen", "last", lambda: None)
+    event("turn/completed", turn={"id": "turn-1"})
+    assert not client.steer_pending()
+    event("turn/started", turn={"id": "turn-2"})
+    await client.send("running", "new", "fresh", lambda: None)
+    event("turn/completed", turn={"id": "turn-1"})
+    assert client.steer_pending()[0]["text"] == "new"
+    event("turn/started", turn={"id": "turn-3"})
+    assert not client.steer_pending()
+
+
+async def test_opencode_native_input_snapshot_uses_one_inbox_and_ignores_control_items():
+    client = OpenCode({"native": "ses_inputs"})
+    calls = []
+
+    async def get(path):
+        calls.append(path)
+        return {
+            "data": [
+                {
+                    "type": "user",
+                    "delivery": "steer",
+                    "id": "msg_a",
+                    "payload": {"text": "first", "private": "secret"},
+                },
+                {"type": "user", "delivery": "queue", "id": "msg_q", "payload": {"text": "later"}},
+                {"type": "user", "delivery": "steer", "id": "msg_b", "payload": {"text": "second"}},
+                {"type": "compact", "delivery": "steer", "payload": {"text": "ignored"}},
+                {"type": "system", "delivery": "queue", "payload": {"text": "ignored"}},
+            ]
+        }
+
+    client.get = get
+    queued, steers = await client.pending_inputs()
+    assert [i["id"] for i in queued] == ["msg_q"]
+    assert steers == [
+        {"text": "first", "clientRequestId": "a"},
+        {"text": "second", "clientRequestId": "b"},
+    ]
+    assert calls == ["/api/session/ses_inputs/inbox"]
+
+
+async def test_phone_projects_each_pending_mode_without_merging_or_replaying(
+    machine, shared, monkeypatch
+):
+    share, calls = shared
+    phone = device(machine, "phone")
+    preview = "检查部署" * 300
+    queued = [{"payload": {"text": str(i)}, "id": "msg_" + str(i)} for i in range(10)]
+    steers = [{"text": "first"}, {"text": preview, "private": "never on phone"}]
+
+    async def inputs(self):
+        return queued, steers
+
+    monkeypatch.setattr(projects.PROVIDERS["codex"], "pending_inputs", inputs, raising=False)
+    req = rpc.Request(jsonrpc="2.0", id="test", method="development.read", params={"share": share})
+    page = await phone.dispatch(req)
+    assert page["queued"] == 10 and len(page["queue"]) == 8
+    assert page["queue"][-1]["text"] == "9" and page["steerPending"] == 2
+    assert page["steerPreview"] == preview[:499] + "…"
+    assert "never on phone" not in json.dumps(page)
+    assert not calls
+    steers.clear()
+    page = await phone.dispatch(req)
+    assert not page.get("steerPending") and "steerPreview" not in page
+    assert page["queued"] == 10
+
+
+async def test_codex_queue_count_and_last_item_include_following_pages():
+    client = Codex({"native": "thread"})
+
+    async def rpc_call(method, **params):
+        assert method == "thread/queue/list"
+        if params.get("cursor") == "more":
+            return {"data": [{"id": "last"}]}
+        return {"data": [{"id": "first"}], "nextCursor": "more"}
+
+    client.rpc = rpc_call
+    queue, _ = await client.pending_inputs()
+    assert [item["id"] for item in queue] == ["first", "last"]
+
+
+async def test_opencode_session_timestamp_invalidates_active_phone_view(tmp_path):
+    client = OpenCode({"native": "ses_live", "directory": str(tmp_path)})
+    updated = 1
+
+    async def get(path):
+        assert path == client.path
+        return {
+            "id": client.ident,
+            "location": {"directory": str(tmp_path)},
+            "time": {"updated": updated},
+        }
+
+    client.get = get
+    await client.verify_project()
+    first = client.live_revision
+    await client.verify_project()
+    assert client.live_revision == first
+    updated += 1
+    await client.verify_project()
+    assert client.live_revision != first

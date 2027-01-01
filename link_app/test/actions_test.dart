@@ -697,6 +697,8 @@ void main() {
       ),
     );
     await t.pumpAndSettle();
+    expect(find.byIcon(Icons.menu_book_rounded), findsOneWidget);
+    expect(find.byIcon(Icons.open_in_full_rounded), findsNothing);
     await t.tap(find.byTooltip('全屏阅读'));
     await t.pumpAndSettle();
     fake.developmentMessages = [

@@ -73,6 +73,7 @@
         "controls": {"type": "array", "uniqueItems": true,
           "items": {"enum": ["interrupt", "steer", "model", "effort"]}},
         "steerPending": {"type": "integer", "minimum": 0},
+        "steerPreview": {"type": "string", "maxLength": 500},
         "queue": {"type": "array", "maxItems": 8, "items": {
           "type": "object", "required": ["text", "delivery", "origin"], "additionalProperties": false,
           "properties": {

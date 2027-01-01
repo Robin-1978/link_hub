@@ -11,6 +11,8 @@ from .opencode_service import OpenCodeService, OpenCodeServiceUnavailable, disco
 from .project_common import (
     Entry,
     _queued_entries,
+    _queued_text,
+    _request_id,
     _short,
     check_project,
     cli,
@@ -34,6 +36,7 @@ class OpenCode:
         self._service = None
         self._service_retry_at = 0.0
         self.live_active = None
+        self.live_revision = 0
 
     @asynccontextmanager
     async def connect(self):
@@ -150,17 +153,21 @@ class OpenCode:
         self.live_active = self.ident in active
         return "running" if self.live_active else "idle"
 
-    async def queued(self):
+    async def pending_inputs(self):
+        # One provider snapshot. Control items and internal messages are not
+        # user input, even when they also have a delivery mode.
         items = await self.get(self.path + "/inbox")
         if isinstance(items, dict):
-            items = items.get("data", [])
-        return [
-            item
-            for item in (items if isinstance(items, list) else [])
-            if isinstance(item, dict)
-            and item.get("type") == "user"
-            and item.get("delivery") == "queue"
-        ]
+            items = items.get("data")
+        queued, steers = [], []
+        for item in items if isinstance(items, list) else ():
+            if not isinstance(item, dict) or item.get("type") != "user":
+                continue
+            if item.get("delivery") == "queue":
+                queued.append(item)
+            elif item.get("delivery") == "steer":
+                steers.append({"text": _queued_text(item), "clientRequestId": _request_id(item)})
+        return queued, steers
 
     @staticmethod
     def queued_entries(items):
@@ -171,7 +178,7 @@ class OpenCode:
         response = await self.post(self.path + "/interrupt?resume=" + resume, {})
         data = response.get("data", response) if isinstance(response, dict) else {}
         interrupted = bool(data.get("interrupted")) if isinstance(data, dict) else False
-        queue = await self.queued()
+        queue, _ = await self.pending_inputs()
         if start_queued and queue:
             # OpenCode intentionally keeps queue-delivery inbox items parked
             # after an explicit interrupt. Promote only the first item to
@@ -189,6 +196,11 @@ class OpenCode:
         if info["id"] != self.ident or info.get("time", {}).get("archived") or info.get("parentID"):
             raise ValueError("session unavailable")
         check_project(self.grant, info["location"]["directory"])
+        # Reuse the session timestamp already fetched by the watcher. A new
+        # message can replace a pending steer while the session stays active.
+        updated = (info.get("time") or {}).get("updated")
+        if isinstance(updated, int):
+            self.live_revision = updated
         current = info.get("model") or info.get("modelID")
         if isinstance(current, dict):
             provider = current.get("providerID")

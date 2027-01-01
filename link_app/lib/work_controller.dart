@@ -8,7 +8,7 @@ import 'identity.dart';
 import 'session.dart';
 import 'timeline.dart';
 
-enum WorkReceipt { submitted, steered, stoppedContinued, stopped, idle }
+enum WorkReceipt { submitted, stoppedContinued, stopped, idle }
 
 /// Owns one native development session's projection and request coordination.
 /// The page renders this object and keeps only visual preferences locally.
@@ -36,6 +36,9 @@ class WorkController extends ChangeNotifier {
       (!sending || controls.contains('steer'));
 
   int queued = 0;
+  // Display the current device snapshot only. These are never submission jobs.
+  int steerPending = 0;
+  String? steerPreview;
   String? unavailableReason;
   WorkReceipt? receipt;
   Iterable<Json> get unconfirmed =>
@@ -137,6 +140,8 @@ class WorkController extends ChangeNotifier {
     state = 'offline';
     queue = [];
     queued = 0;
+    steerPending = 0;
+    steerPreview = null;
     controls = const {};
     receipt = null;
   }
@@ -253,6 +258,10 @@ class WorkController extends ChangeNotifier {
             0,
             (reply['queued'] as int? ?? rawQueue.length) - rawQueue.length,
           );
+      final nextSteers = reply['steerPending'] as int? ?? 0;
+      final nextPreview = nextSteers > 0
+          ? reply['steerPreview'] as String?
+          : null;
       final nextPrompt =
           (reply['prompt'] as Json?)?['id'] == node.pendingPrompt(share)
           ? reply['prompt'] as Json?
@@ -273,6 +282,8 @@ class WorkController extends ChangeNotifier {
           !setEquals(controls, nextControls) ||
           unavailableReason != nextReason ||
           queued != nextQueued ||
+          steerPending != nextSteers ||
+          steerPreview != nextPreview ||
           !TimelineMerge.sameEntries(entries, next) ||
           !TimelineMerge.sameEntries(liveEntries, fetchedLive) ||
           prompt?['id'] != nextPrompt?['id'] ||
@@ -292,9 +303,7 @@ class WorkController extends ChangeNotifier {
                     p['delivery'] != 'sending' &&
                     confirmed.contains(TimelineMerge.requestId(p)),
               ) ||
-              (receipt == WorkReceipt.steered && reply['steerPending'] == 0) ||
-              ((receipt == WorkReceipt.submitted ||
-                      receipt == WorkReceipt.steered) &&
+              (receipt == WorkReceipt.submitted &&
                   (nextState == 'idle' || nextState == 'failed')));
       if (rebuild) {
         // Replace the single stored page first. A write failure leaves both copies intact.
@@ -313,6 +322,8 @@ class WorkController extends ChangeNotifier {
       state = nextState;
       unavailableReason = nextReason;
       queued = nextQueued;
+      steerPending = nextSteers;
+      steerPreview = nextPreview;
       queue = nextQueue;
       pending = nextPending;
       prompt = nextPrompt;
@@ -397,11 +408,7 @@ class WorkController extends ChangeNotifier {
         case 'steered':
         case 'queued':
           delivery = result['state'] as String;
-          receipt = switch (delivery) {
-            'steered' => WorkReceipt.steered,
-            'queued' => null,
-            _ => WorkReceipt.submitted,
-          };
+          receipt = delivery == 'accepted' ? WorkReceipt.submitted : null;
           if (state == 'idle' || state == 'failed') state = 'running';
         case 'busy':
         case 'rejected':

@@ -118,7 +118,7 @@ def test_device_progress_is_bounded_with_long_outputs_queue_and_diffs():
         ("tool", "变更", {"live": True, "changes": [{"diff": "大" * 6000}] * 8}),
     ]
     queue = [{"text": "输入" * 3000, "origin": "native", "delivery": "queued"} for _ in range(8)]
-    page = projects.progress("running", entries, queue=queue, queued=8, steerPending=1)
+    page = projects.progress("running", entries, queue=queue, queued=8, steerPending=1, steerPreview="提"*500)
     assert len(json.dumps(page, ensure_ascii=False).encode()) < rpc.LIMIT - 256
     assert len(page["messages"]) == 2 and len(page["live"]) == 1
     assert len(page["queue"]) == 8
