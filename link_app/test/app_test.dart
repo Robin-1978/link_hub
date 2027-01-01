@@ -10,7 +10,7 @@ import 'package:link_app/agents.dart';
 import 'package:link_app/cache.dart';
 import 'package:link_app/inbox.dart';
 import 'package:link_app/channel.dart';
-import 'package:link_app/chats.dart';
+import 'package:link_app/link_inbox.dart';
 import 'package:link_app/conversation.dart';
 import 'package:link_app/direct.dart';
 import 'package:link_app/development.dart';
@@ -1616,7 +1616,7 @@ void main() {
   });
 
   testWidgets(
-    'recent topics open the selected thread and new chats send ordinary messages',
+    'inbox history opens the selected topic and new topics send ordinary messages',
     (tester) async {
       tester.view.physicalSize = const Size(360, 740);
       tester.view.devicePixelRatio = 1;
@@ -1646,19 +1646,12 @@ void main() {
       ], null);
       expect(cachedTopics(session, peer).keys, ['previous', 'th1']);
       await tester.pumpWidget(
-        MaterialApp(
-          theme: linkTheme(),
-          home: Scaffold(
-            body: PageList(
-              children: [ChatHeader(session), ...recentChats(session)],
-            ),
-          ),
-        ),
+        MaterialApp(theme: linkTheme(), home: LinkInboxPage([session])),
       );
-      expect(find.text('之前的消息'), findsNothing);
-      expect(find.text(peer), findsOneWidget);
-      await tester.tap(find.text('2 个会话'));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('全部记录'));
+      await tester.pumpAndSettle();
+      expect(find.text('最新讨论'), findsOneWidget);
       await tester.tap(find.text('之前的消息'));
       await tester.pumpAndSettle();
       expect(fake.reads.last['threadId'], 'previous');
@@ -1667,16 +1660,9 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, '发送'));
       await tester.pumpAndSettle();
       expect(fake.writes.single['threadId'], 'previous');
-      await tester.pageBack();
+      await tester.tap(find.byTooltip('切换会话'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('新会话'));
-      await tester.pumpAndSettle();
-      await tester.tap(
-        find.descendant(
-          of: find.byType(BottomSheet),
-          matching: find.text(peer),
-        ),
-      );
+      await tester.tap(find.text('新建会话'));
       await tester.pumpAndSettle();
       expect(find.text('之前的消息'), findsNothing);
       expect(fake.writes, hasLength(1));
@@ -1840,16 +1826,11 @@ void main() {
       addTearDown(session.dispose);
       await session.start();
       await tester.pumpWidget(
-        MaterialApp(
-          theme: linkTheme(),
-          home: Scaffold(
-            body: ListenableBuilder(
-              listenable: session,
-              builder: (_, _) => PageList(children: recentChats(session)),
-            ),
-          ),
-        ),
+        MaterialApp(theme: linkTheme(), home: LinkInboxPage([session])),
       );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('全部记录'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text(peer));
       await tester.pumpAndSettle();
       fake.close();
@@ -1864,7 +1845,7 @@ void main() {
       );
       await tester.pageBack();
       await tester.pumpAndSettle();
-      expect(find.textContaining('草稿 ·'), findsOneWidget);
+      expect(session.draft(peer, 'th1')?.text, '写到一半的草稿');
       await tester.tap(find.text(peer));
       await tester.pumpAndSettle();
       expect(
