@@ -29,13 +29,14 @@ class WorkAlerts {
       'question' => ('协作中有问题需要答复', 'An Agent needs your answer'),
       'blocked' => ('工作需要核对', 'Work needs your attention'),
       'result' => ('协作已返回结果', 'A result is ready'),
+      'message' => ('收到 Agent 提醒', 'An Agent sent a reminder'),
       'finished' => ('本轮工作已结束', 'A turn has ended'),
       _ => null,
     };
     if (labels == null) return;
     final target = {
       'device': device,
-      for (final field in ['share', 'agent', 'peer', 'caseId'])
+      for (final field in ['share', 'agent', 'peer', 'caseId', 'eventId'])
         if (hint[field] is String) field: hint[field],
     };
     try {
@@ -49,7 +50,7 @@ class WorkAlerts {
                   device,
                   target['share'],
                   target['agent'],
-                  target['caseId'],
+                  target['caseId'] ?? target['eventId'],
                 ]),
               ),
             )

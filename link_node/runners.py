@@ -85,6 +85,11 @@ async def invoke(
     session=None,
     on_permission=None,
 ):
+    if session and payload and "request" in payload:
+        try:
+            await session.prepare(payload["request"])
+        except (ValueError, asyncio.TimeoutError):
+            return {"blocked": "所选会话不可用或正在工作，请核对项目和会话状态后重试。"}
     # Preserve private runner HOME and artifact staging even when the task
     # runs in a real repository. Never recreate a vanished checkout.
     directory = getattr(session, "directory", None)

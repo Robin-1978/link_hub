@@ -515,7 +515,8 @@
           "schema": {"type": "array", "maxItems": 8, "items": {
             "type": "object", "additionalProperties": false, "required": ["kind"],
             "properties": {
-              "kind": {"enum": ["result","question","blocked","permission","finished"]},
+              "kind": {"enum": ["result","question","blocked","permission","finished","message"]},
+              "eventId": {"$ref": "../../common/v1/types.json#/definitions/ID"},
               "share": {"$ref": "../../common/v1/types.json#/definitions/ID"},
               "caseId": {"$ref": "../../common/v1/types.json#/definitions/ID"},
               "peer": {"$ref": "../../common/v1/types.json#/definitions/Address"},

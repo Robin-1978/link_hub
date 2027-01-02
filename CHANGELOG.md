@@ -6,12 +6,19 @@ App, Node, MCP and Hub ship independently. Each section lists the newest release
 
 | Component | Latest entry | Guide |
 |---|---|---|
-| [Link App](#link-app) | [0.0.90](#app-0090) | [Android](link_app/README.md) |
-| [Link Node](#link-node) | [0.33.0](#node-0330) | [Installation and upgrades](docs/node-service.md) |
+| [Link App](#link-app) | [0.0.91](#app-0091) | [Android](link_app/README.md) |
+| [Link Node](#link-node) | [0.34.0](#node-0340) | [Installation and upgrades](docs/node-service.md) |
 | [Link MCP](#link-mcp) | [0.11.2](#mcp-0112) | [Agent tools](docs/agent-operation.md) |
 | [Link Hub](#link-hub) | [0.4.0](#hub-040) | [Relay deployment](docs/internal-release.md) |
 
 ## Link App
+
+### App 0.0.91
+
+Android 10+ · ARM64 · versionCode 2095
+
+- With [Node 0.34.0](#node-0340), an Agent can send a one-way reminder to your personal inbox. Turn on background work notifications to receive it while Link is in the background. Tap to open the corresponding thread. Notification text omits the message body.
+- Work submitted from a local script uses the existing result, question and blocked notifications. The Hub and MCP stay unchanged.
 
 ### App 0.0.90
 
@@ -817,6 +824,12 @@ Node 会在启动时为旧数据库补齐附件访问时间字段，不需要人
 - APK SHA-256 `e8866e63396f76cf845df0650994a7fa60123f4c4f4ff4996eb8a10222e21953`
 
 ## Link Node
+
+### Node 0.34.0
+
+- Use [`link_node submit`](docs/node-service.md#从本机脚本提交工作) from a trusted local timer or CI runner. Reuse a request ID on retries. Query the original event with `result` or check the personal inbox.
+- Start fresh, continue a submission thread, or select an idle native Codex or OpenCode session in the bound project. Listing and selecting sessions keeps provider IDs on the Node. Active local work protects both copies of the thread from deletion.
+- Notify [App 0.0.91](#app-0091) about standalone one-way reminders. The existing Link MCP `send` tool supports these messages.
 
 ### Node 0.33.0
 

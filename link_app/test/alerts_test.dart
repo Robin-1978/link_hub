@@ -63,6 +63,83 @@ void main() {
     );
     expect(await WorkAlerts.take(), isNull);
   });
+
+  test(
+    'separate direct reminders have private, distinct tap targets',
+    () async {
+      final calls = <Map>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'post') calls.add(call.arguments as Map);
+        return null;
+      });
+      for (final id in ['event1', 'event2', 'event2']) {
+        await WorkAlerts.post('device', {
+          'kind': 'message',
+          'agent': 'robin',
+          'peer': peer,
+          'eventId': id,
+          'text': 'private',
+        }, false);
+      }
+      expect(calls.first['title'], '收到 Agent 提醒');
+      expect(calls.first['key'], isNot(calls.last['key']));
+      expect(calls[1]['key'], calls.last['key']);
+      expect(calls.toString(), isNot(contains('private')));
+      expect(jsonDecode(calls.first['target']), {
+        'device': 'device',
+        'agent': 'robin',
+        'peer': peer,
+        'eventId': 'event1',
+      });
+    },
+  );
+
+  test(
+    'recover only explicit one-way personal reminders on reconnect',
+    () async {
+      final alerts = <Json>[];
+      Json message(String id, String policy) => {
+        ...question,
+        'eventId': id,
+        'caseId': null,
+        'kind': 'message',
+        'responsePolicy': policy,
+        'work': {'type': 'message', 'state': 'received', 'threadId': 'th1'},
+      };
+      final first = AlertNode()
+        ..admin = {'identities': <Json>[]}
+        ..items.add(message('old', 'none'));
+      final second = AlertNode()
+        ..admin = first.admin
+        ..items.addAll([
+          first.items.last,
+          message('new', 'none'),
+          message('chat', 'required'),
+          {...message('answer', 'none'), 'replyTo': 'old'},
+        ]);
+      final clients = [first, second];
+      final node = NodeSession(
+        Device(
+          Endpoint({...ticket(), 'admin': true}),
+          '-----BEGIN CERTIFICATE-----\nAQID\n-----END CERTIFICATE-----',
+          'key',
+          'route',
+          pending: false,
+        ),
+        connect: (_) async => clients.removeAt(0),
+        onAlert: (_, hint) => alerts.add(hint),
+      );
+      addTearDown(node.dispose);
+      await node.start();
+      expect(alerts, isEmpty);
+      first.done.complete(const LinkError('closed'));
+      await Future<void>.delayed(Duration.zero);
+      await node.start();
+      expect(alerts, [
+        {'kind': 'message', 'agent': 'robin', 'peer': peer, 'eventId': 'new'},
+      ]);
+    },
+  );
   test(
     'reconnect recovers new decisions and personal results once without replaying history',
     () async {

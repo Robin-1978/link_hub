@@ -53,6 +53,63 @@ def index(source, home, entries):
     return projects
 
 
+async def discover(source, home, grant):
+    async with PROVIDERS[grant["provider"]](grant).connect() as adapter:
+        entries = [entry async for entry in adapter.entries()]
+    return await asyncio.to_thread(index, source, home, entries)
+
+
+def session_list(project):
+    return [
+        {"id": key, "title": label(entry.title) or "未命名会话", "updatedAt": entry.updated}
+        for key, entry in sorted(project.sessions.items(), key=lambda item: -item[1].updated)
+    ]
+
+
+async def bound_sessions(node, name, selected=None):
+    """Resolve opaque handles only in the Agent's explicitly bound project."""
+    from . import development
+
+    agent = node.cfg.agents[name]
+    runner = agent.runner
+    kind = development.provider(agent)
+    if (
+        kind not in {"codex", "opencode"}
+        or runner.executionMode != "trusted"
+        or not runner.projectDirectory
+    ):
+        raise ValueError("bind a project to a trusted Codex or OpenCode runner first")
+    home = node.home.resolve()
+    executable = development.native_client(kind, runner)
+    if not executable:
+        raise ValueError("native client unavailable")
+    source = handle(node.cfg.nodeId, name, kind)
+    try:
+        path = directory(Path(runner.projectDirectory), home)
+        grant = {"provider": kind, "directory": str(path), "executable": executable, "native": None}
+        projects = await asyncio.wait_for(discover(source, home, grant), 12)
+    except UNAVAILABLE as exc:
+        raise ValueError("native sessions unavailable") from exc
+    if node.cfg.agents[name] is not agent or runner.projectDirectory != str(path):
+        raise ValueError("project changed")
+    project = projects.get(handle(source, str(path)))
+    if selected is None:
+        return session_list(project) if project else []
+    entry = project.sessions.get(selected) if project else None
+    if not entry:
+        raise ValueError("unknown session in this project")
+    try:
+        async with PROVIDERS[kind](dict(grant, native=entry.native)).connect() as adapter:
+            idle = await adapter.verify() == "idle" and not any(await adapter.pending_inputs())
+    except UNAVAILABLE as exc:
+        raise ValueError("native session unavailable") from exc
+    if not idle:
+        raise ValueError("native session has active or queued work")
+    if node.cfg.agents[name] is not agent or runner.projectDirectory != str(path):
+        raise ValueError("project changed")
+    return entry.native
+
+
 def project_list(projects):
     names = [p.path.name for p in projects.values()]
     result = []
@@ -138,9 +195,7 @@ class Catalog:
                 native=None,
                 _db=self.db,
             )
-            async with PROVIDERS[source["provider"]](grant).connect() as adapter:
-                entries = [entry async for entry in adapter.entries()]
-            projects = await asyncio.to_thread(index, key, self.home, entries)
+            projects = await discover(key, self.home, grant)
             self.source(key, source)
             self.indexes[key] = time.monotonic() + 90, projects, source
         return self.indexes[key][1]
@@ -175,11 +230,7 @@ class Catalog:
             )
             if not query.project:
                 return page(project_list(projects), query.offset)
-            items = [
-                {"id": k, "title": label(e.title) or "未命名会话", "updatedAt": e.updated}
-                for k, e in projects[query.project].sessions.items()
-            ]
-            return page(sorted(items, key=lambda i: -i["updatedAt"]), query.offset)
+            return page(session_list(projects[query.project]), query.offset)
         return await self.select(source, query)
 
     def attach(self, grant):

@@ -278,7 +278,7 @@ async def test_agent_to_android_and_back(tmp_path, monkeypatch):
 async def check_background_alerts(node, binding, root, monkeypatch):
     from test_projects import browse, device
 
-    from link_node import development, projects
+    from link_node import development, owner_cli, projects
     from link_node._protocol import DevelopmentSend
     from link_node.config import Runner
     from link_node.project_adapters import ACPProject
@@ -336,6 +336,32 @@ async def check_background_alerts(node, binding, root, monkeypatch):
     await open_notification("本轮工作已结束")
     await visible("hold")
     await tap("回到工作台")
+    await adb("shell", "input", "keyevent", "HOME")
+    await asyncio.sleep(1)
+    async with client(root, "east") as agent:
+        await call(
+            agent, "send", to="east/owner", text="Evening walk",
+            responsePolicy="none", newThread=True,
+        )
+    await has_notification("收到 Agent 提醒")
+    assert "Evening walk" not in await adb("shell", "dumpsys", "notification", "--noredact")
+    await adb("shell", "cmd", "statusbar", "expand-notifications")
+    await asyncio.sleep(1)
+    await tap("收到 Agent 提醒")
+    await visible("Evening walk")
+    await adb("shell", "input", "keyevent", "BACK")
+    if "bot" in node.workers:
+        await adb("shell", "input", "keyevent", "HOME")
+        await asyncio.sleep(1)
+        submitted = await owner_cli.call(node.home, "submit", agent="bot", text="Inspect CI run")
+        await has_notification("协作已返回结果")
+        status = await owner_cli.call(node.home, "result", eventId=submitted["eventId"])
+        assert status["state"] == "completed"
+        await adb("shell", "cmd", "statusbar", "expand-notifications")
+        await asyncio.sleep(1)
+        await tap("协作已返回结果")
+        await visible("Inspect CI run")
+        await adb("shell", "input", "keyevent", "BACK")
     await tap("节点\n")
     await tap("后台工作通知")
     await asyncio.sleep(1)

@@ -77,11 +77,17 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       ).push(MaterialPageRoute(builder: (_) => DevelopmentPage(node, share)));
     } else if (node.personal &&
         target['agent'] == node.actor &&
-        target['caseId'] != null &&
+        (target['caseId'] != null || target['eventId'] != null) &&
         node.conversations.contains(target['peer'])) {
       final peer = target['peer'] as String;
       final event = node.history[peer]?.events
-          .where((e) => e['caseId'] == target['caseId'] && e['sender'] == peer)
+          .where(
+            (e) =>
+                e['sender'] == peer &&
+                (target['eventId'] != null
+                    ? e['eventId'] == target['eventId']
+                    : e['caseId'] == target['caseId']),
+          )
           .lastOrNull;
       if (event != null) {
         openConversation(context, node, peer, focus: event);

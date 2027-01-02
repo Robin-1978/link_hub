@@ -1,4 +1,4 @@
-"""Headless enrollment through the existing private Node socket, never an HTTP listener."""
+"""Owner commands through the existing private Node socket."""
 
 import asyncio
 import getpass
@@ -10,7 +10,9 @@ import qrcode
 
 from . import local
 
+WORK_COMMANDS = ("submit", "sessions", "result")
 COMMANDS = (
+    *WORK_COMMANDS,
     "status",
     "connect-client",
     "bind-project",
@@ -23,6 +25,7 @@ COMMANDS = (
     "disable-development",
 )
 OPERATIONS = {
+    *WORK_COMMANDS,
     "doctor",
     "status",
     "connect-client",
@@ -110,7 +113,21 @@ async def bind(home):
 
 
 async def run(args, home):
-    if args.operation == "status":
+    if args.operation in WORK_COMMANDS:
+        if args.operation == "submit":
+            text = args.text if args.text is not None else sys.stdin.read(8193)
+            params = {
+                "agent": args.agent, "text": text, "threadId": args.thread,
+                "sessionId": args.session, "ttl": args.ttl,
+            }
+            if args.request_id is not None:
+                params["requestId"] = args.request_id
+        elif args.operation == "sessions":
+            params = {"agent": args.agent, "native": args.native, "cursor": args.cursor}
+        else:
+            params = {"eventId": args.event_id}
+        print(json.dumps(await call(home, args.operation, **params), ensure_ascii=False))
+    elif args.operation == "status":
         info = await call(home, "status")
         if args.expect_version and info["version"] != args.expect_version:
             raise ValueError(f"unexpected Node version {info['version']}")

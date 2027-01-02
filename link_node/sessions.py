@@ -1,5 +1,6 @@
 """Only the executing node knows how a Link thread maps to a runner session."""
 
+import asyncio
 import hashlib
 import json
 import os
@@ -82,6 +83,18 @@ class NativeSession:
         ).fetchone()
         self.workspace, self.id = row if row else (new_id(), None)
         self.work = node.home / "work" / self.owner.split("/")[1] / "sessions" / self.workspace
+
+    async def prepare(self, request):
+        """Recheck a selected IDE session inside the cancellable runner turn."""
+        thread = request["threadId"]
+        if thread.startswith("ide-") and self.node.store.is_submission(
+            self.peer, request["eventId"], self.owner
+        ):
+            from .catalog import bound_sessions
+
+            _, name = self.owner.split("/")
+            native = await asyncio.wait_for(bound_sessions(self.node, name, thread[4:]), 12)
+            self.remember(native)
 
     def remember(self, native_id):
         if not isinstance(native_id, str) or not native_id.strip() or len(native_id) > 512:

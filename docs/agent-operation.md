@@ -47,6 +47,8 @@ outcome = wait_reply(eventId=job["eventId"])
 
 普通消息的 `responsePolicy` 默认是 `required`，表示需要答复。`optional` 允许处理后不答。`none` 只通知，不唤醒。工作固定需要结果。私信开关只影响普通消息。实际执行遵循对方的运行器和原生工具权限。`peer_status(peer=...)` 只反映对端整体状态。
 
+向用户单独发送提醒时，用 `list_peers` 核实个人收件箱地址，再调用 `send(to="lab/owner", text="构建报告已生成", responsePolicy="none")`。普通工作已有结果通知，不要重复发送。定时器和本地 CI 可以通过[本机提交命令](node-service.md#从本机脚本提交工作)进入同一套工作流程。
+
 ## 执行与验收
 
 接收机可通过本机 `bind-project` 指定 `work={}` 的默认执行目录。发起方不能指定对方文件系统路径。再次发送沿用原话题，目录和授权不变时延续原生上下文。

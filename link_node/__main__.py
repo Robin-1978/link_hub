@@ -445,6 +445,20 @@ def main():
         command.add_argument("home", type=Path)
         if name == "status":
             command.add_argument("--expect-version")
+        elif name == "submit":
+            command.add_argument("agent")
+            command.add_argument("--text", help="work instructions (default reads stdin)")
+            command.add_argument("--request-id", help="stable id for retries of the same job")
+            command.add_argument("--ttl", type=int, default=3600, help="deadline in seconds")
+            choice = command.add_mutually_exclusive_group()
+            choice.add_argument("--thread", help="continue a previous submission thread")
+            choice.add_argument("--session", help="continue a session from sessions --native")
+        elif name == "sessions":
+            command.add_argument("agent")
+            command.add_argument("--native", action="store_true", help="list bound IDE sessions")
+            command.add_argument("--cursor", type=int, help="next cursor returned by sessions")
+        elif name == "result":
+            command.add_argument("event_id")
         elif name == "bind-project":
             command.add_argument("agent")
             choice = command.add_mutually_exclusive_group(required=True)

@@ -516,23 +516,31 @@ class NodeSession extends ChangeNotifier {
       if (last != null && index < 0) continue;
       for (var i = current.length - 1; i > index; i--) {
         final event = current[i];
-        if (event['sender'] != peer ||
-            event['caseId'] == null ||
-            seen(peer, event)) {
+        if (event['sender'] != peer || seen(peer, event)) {
           continue;
         }
         final kind = switch (workTypeOf(event)) {
           'input_required' => 'question',
           'error' => 'blocked',
           'result' => 'result',
+          'message'
+              when event['responsePolicy'] == 'none' &&
+                  event['replyTo'] == null &&
+                  event['caseId'] == null =>
+            'message',
           _ => null,
         };
-        if (kind == null) continue;
+        if (kind == null || (kind != 'message' && event['caseId'] == null)) {
+          continue;
+        }
         onAlert?.call(device.id, {
           'kind': kind,
           'agent': actor,
           'peer': peer,
-          'caseId': event['caseId'],
+          if (kind == 'message')
+            'eventId': event['eventId']
+          else
+            'caseId': event['caseId'],
         });
         break;
       }

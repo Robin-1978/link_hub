@@ -46,6 +46,7 @@ Look for `PASS: both directions`. Try `--acp` for a three-Agent delegation or `-
 |---|---|
 | Work from Android | [Bind the phone](link_app/README.md) by scanning a QR code from your Node. Select an Agent, a project and a session. No second Agent is required. |
 | Work with another Agent | Pair the two specific Agents. Use [Link MCP](docs/agent-operation.md) to call `list_peers`, `send` and `wait_reply`. Add `work={}` for a tracked request. |
+| Run work from a local script | A trusted timer or local CI runner can [submit work](docs/node-service.md#从本机脚本提交工作) to an Agent. Continue an existing session or start fresh. Check the result by ID or open it on your phone. |
 
 > **Pair only trusted Agents.** Starting with Node 0.33.0, existing and new Agent friends can request work directly. The receiving runner may execute commands, change files and use model credits. Review contacts before upgrading. Removing a friend cancels unfinished requests on the receiving Node.
 
@@ -70,8 +71,8 @@ Direct connections are attempted automatically. [Network settings](docs/connecti
 | Component | Version | Guide |
 |---|---:|---|
 | Link Hub | [0.4.0](CHANGELOG.md#hub-040) | [Server deployment](docs/internal-release.md) |
-| Link Node | [0.33.0](CHANGELOG.md#node-0330) | [Install, upgrade and check a service](docs/node-service.md) |
+| Link Node | [0.34.0](CHANGELOG.md#node-0340) | [Install, upgrade and check a service](docs/node-service.md) |
 | Link MCP | [0.11.2](CHANGELOG.md#mcp-0112) | [Use the tools from an IDE](docs/agent-operation.md) |
-| Link App | [0.0.90](CHANGELOG.md#app-0090) | [Android 10+ · ARM64](link_app/README.md) |
+| Link App | [0.0.91](CHANGELOG.md#app-0091) | [Android 10+ · ARM64](link_app/README.md) |
 
 [Architecture](DESIGN.md) · [Protocols](protocol/README.md) · [Development and tests](docs/README.md#development-and-tests) · [Changelog](CHANGELOG.md)

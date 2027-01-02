@@ -230,6 +230,10 @@ class Management:
         return self.node.devices.invite(name, True, admin=True)
 
     async def local_action(self, operation, payload):
+        if operation in {"submit", "sessions", "result"}:
+            from . import submissions
+
+            return await submissions.local_action(self.node, operation, payload)
         if operation == "doctor":
             from .onboarding import diagnostics
 

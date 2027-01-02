@@ -219,7 +219,7 @@ Codex 适配器在 Unix 系统上通过本机套接字连接 App Server，在 Wi
 
 ### 工作通知与进度
 
-`sync.changed.alerts` 可选，单次最多 8 条。只有新变化会生成提醒，首次订阅不重放。每条带 `kind` 和跳转所需的 `share` 或 `agent/peer/caseId`。不包含正文、目录、验证依据和授权内容。客户端重新检查本机绑定后读取最新状态。提醒不能用于授权或执行。
+`sync.changed.alerts` 可选，单次最多 8 条。只有新变化会生成提醒，首次订阅不重放。每条带 `kind` 和跳转所需的标识。原生会话使用 `share`，工作回复使用 `agent/peer/caseId`。个人收件箱收到 `responsePolicy=none` 且无 `replyTo`、`caseId` 或房间的单独私信时，`kind=message`，使用 `agent/peer/eventId` 定位。提醒不含正文、目录、验证依据和授权内容。客户端重新检查本机绑定后读取最新状态。提醒不能用于授权或执行。
 
 `case.get` 首屏返回当前身份可见的 `steps` 和 `stepCount`。按工作列表的顺序展示优先级最高的 50 步，事件仍独立翻页。`result` 可带最长 1024 字符的非空 `verification`，对应的工作摘要标记 `verified=true`。完成状态只表示已交付。
 

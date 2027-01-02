@@ -71,6 +71,25 @@ link_node install-mcp "$HOME/.link/node" codex --client codex
 
 手机浏览根目录与来访委托的执行目录分别配置。要让好友提交的 `work={}` 在指定仓库执行，在目标电脑的仓库内运行 `link_node bind-project "$HOME/.link/node" codex --directory "$PWD"`。更换目录前先完成或取消未结束的任务。
 
+## 从本机脚本提交工作
+
+系统定时器或受信任的本地 CI 执行器决定何时运行。脚本以 Node 所属用户调用本机私有接口，复用 Agent 现有的工作队列和收件箱。要求 Node 已启动、有个人收件箱，目标 Agent 已接入并启用原生运行器。无需开放端口或启用管理网页。
+
+```bash
+home="$HOME/.link/node"
+printf '%s' '只读检查这个项目最近一次构建失败的原因，列出验证依据。' |
+  link_node submit "$home" codex --request-id ci-42-attempt-1
+link_node result "$home" "<eventId>"
+link_node sessions "$home" codex
+link_node submit "$home" codex --thread "<threadId>" --text '复查失败的测试。'
+```
+
+- **提交与重试**　默认开启独立话题。标准输入或 `--text` 最多 8192 个字符。命令立即返回 JSON，保留 `eventId` 查状态、`threadId` 续接。同一事件重试时保持 `--request-id`、目标和内容不变，新一次触发换编号。去重依据保留在发起方的工作记录里。默认期限一小时，`--ttl` 单位为秒，最多七天。
+- **续接**　`sessions` 列出给该 Agent 提交的工作话题。原生上下文能否恢复取决于客户端支持和当前项目授权。绑定项目后，用 `sessions "$home" codex --native` 查看该项目的 Codex 会话，把返回的 `id` 交给 `submit` 的 `--session`。OpenCode 同样适用。翻页时传 `--cursor` 和上页的 `next`。只允许受信任运行器续接。执行前若会话不存在、正在忙或已有排队输入，本次工作转为 `blocked`。
+- **收结果**　`result` 查询一次。收到 `completed` 后查看 `reply.text` 和可选的 `reply.verification`。遇到 `input_required` 或 `blocked`，在手机收件箱核对。工作结果自动送达，Agent 无需再单发提醒。
+
+同用户脚本具有本机管理员的访问能力。只在受控脚本中调用，勿把 Node 数据目录或管理密钥交给外部 CI。云端事件可由本机可信程序读取并筛选仓库、提交人和失败状态，再提交固定指令。不要执行外部提交的脚本，或把未经筛选的日志、密钥拼进指令。
+
 ## 升级和回滚
 
 **在独立终端内操作。** 先确认本机没有正在执行的协作和原生会话，保留旧安装包并安全备份私有数据目录。升级到 Node 0.33.0 前，先移除不信任的 Agent 好友。已配对的好友可直接发起工作，过去仍在等待批准的旧请求会取消。
@@ -88,7 +107,7 @@ link_node install-mcp "$HOME/.link/node" codex --client codex
 - 升级命令要求已有受管安装。会读取原有数据目录和启动方式。新旧启动项冲突、身份不符、数据目录不同或检测到正在工作的 Agent 时先退出。桌面和服务模式之间不会自动迁移。
 - 准备新虚拟环境并检查依赖后才切换。Windows 计划任务保留触发配置，WinSW 保留服务入口、运行账户与恢复策略。Linux 和 macOS 切换 `current` 指向的版本目录。
 - 启动后核对节点身份、版本、管理入口和运行器状态。失败时尝试恢复之前的启动配置和原来在运行的实例。回退不覆盖数据库，不能撤销已执行的任务。若旧程序无法读取新数据，停服后恢复相匹配的备份。
-- 升级后用 `link_node status "$HOME/.link/node" --expect-version 0.33.0` 核对实际版本，再用 `doctor` 查看 Hub 和手机绑定。若 IDE 配置指向旧 venv，使用新程序再次执行 `install-mcp` 后重启 IDE。旧环境保留供核对和恢复。
+- 升级后用 `link_node status "$HOME/.link/node" --expect-version 0.34.0` 核对实际版本，再用 `doctor` 查看 Hub 和手机绑定。若 IDE 配置指向旧 venv，使用新程序再次执行 `install-mcp` 后重启 IDE。旧环境保留供核对和恢复。
 
 ## 直接从源码使用
 

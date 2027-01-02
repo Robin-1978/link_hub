@@ -17,6 +17,7 @@ from .task_states import WORK_STATE_MAP, validate_transition
 
 ON_REQUEST = 1
 HANDOFF = 2
+LOCAL_SUBMIT = "owner-submit"
 CHAT_KINDS = {"message", "question", "proposal", "evidence"}
 
 
@@ -135,7 +136,24 @@ class Store:
             return False
         node, sender = event.sender.split("/")
         target = self.cfg.agents[event.to.split("/")[1]]
-        return not target.human and (node != self.cfg.nodeId or not self.cfg.agents[sender].human)
+        if target.human:
+            return False
+        if node != self.cfg.nodeId or not self.cfg.agents[sender].human:
+            return True
+        # Local owner submissions are authenticated at the private socket.
+        # The originating ledger row is never supplied by the receiving peer.
+        return self.is_submission(event.sender, event.eventId, event.to)
+
+    def is_submission(self, owner, event_id, peer=None):
+        node, sender = owner.split("/")
+        if node != self.cfg.nodeId or not self.cfg.agents[sender].human:
+            return False
+        row = self.db.execute(
+            """SELECT peer FROM events WHERE owner=? AND id=?
+               AND state='delivered' AND client_session=?""",
+            (owner, event_id, LOCAL_SUBMIT),
+        ).fetchone()
+        return row is not None and (peer is None or row["peer"] == peer)
 
     def automatic(self, req, runner):
         return bool(
@@ -400,7 +418,7 @@ class Store:
         self.authorize(e, False)
         local = e.to.split("/")[0] == self.cfg.nodeId
         self.attachments.bind_outgoing(e.sender, e.to, e.attachments, e.eventId)
-        if local:
+        if local and e.kind != "request_task":
             self.authorize(e, True)
         self._insert(
             e.sender,
@@ -420,6 +438,8 @@ class Store:
                 (e.sender, parent, e.to, e.replyTo, e.sender, e.to),
             )
         if local:
+            # _receive authorizes work after its sender row is visible, in
+            # the same transaction. Rejection rolls back both rows.
             self._receive(e)
 
     def send(
@@ -770,13 +790,14 @@ class Store:
         """The console requests the latest window including sent messages and receipts."""
         return self.history(owner, conversation, limit)["events"]
 
-    def threads(self, owner, peer, limit=25, before=None):
+    def threads(self, owner, peer, limit=25, before=None, *, clientSession=None):
         """Group the existing direct event log, including pre-upgrade messages."""
         if peer not in self.cfg.agents[owner.split("/")[1]].contacts:
             raise ValueError("unknown contact")
         if (
             type(limit) is not int
             or not 1 <= limit <= 50
+            or (clientSession is not None and not isinstance(clientSession, str))
             or (before is not None and (type(before) is not int or not 0 < before < 2**63))
         ):
             raise ValueError("invalid thread page")
@@ -784,6 +805,7 @@ class Store:
             """WITH grouped AS (
                    SELECT thread,MIN(seq) first,MAX(seq) last,COUNT(*) n FROM events
                    WHERE owner=? AND peer=? AND json_extract(body,'$.room') IS NULL
+                     AND (? IS NULL OR client_session=?)
                    GROUP BY thread HAVING (? IS NULL OR MAX(seq) < ?)
                    ORDER BY last DESC LIMIT ?
                )
@@ -791,7 +813,7 @@ class Store:
                       json_extract(l.body,'$.createdAt') updated
                FROM grouped g JOIN events f ON f.seq=g.first JOIN events l ON l.seq=g.last
                ORDER BY g.last DESC""",
-            (owner, peer, before, before, limit + 1),
+            (owner, peer, clientSession, clientSession, before, before, limit + 1),
         ).fetchall()
         return {
             "threads": [
@@ -826,9 +848,9 @@ class Store:
         event_ids = [row["id"] for row in rows]
         marks = ",".join("?" for _ in event_ids)
         active = self.db.execute(
-            f"""SELECT status FROM tasks WHERE owner=? AND id IN ({marks})
+            f"""SELECT status FROM tasks WHERE owner IN (?,?) AND id IN ({marks})
                 AND status IN ('ready','running','waiting','waiting_children')""",
-            [owner, *event_ids],
+            [owner, peer, *event_ids],
         ).fetchone()
         if active:
             raise ValueError("活动任务不能删除")
@@ -902,12 +924,19 @@ class Store:
             if peer not in self.cfg.agents[owner.split("/", 1)[1]].contacts:
                 continue
             peers.add(peer)
-            if alerts is None or event.to != owner or not event.caseId or event.room:
+            if alerts is None or event.to != owner or event.room:
                 continue
-            if event.kind in ("result", "blocked", "question"):
+            if event.caseId and event.kind in ("result", "blocked", "question"):
                 alerts[(owner, peer, event.caseId)] = {
                     "kind": event.kind, "agent": owner.split("/")[1],
                     "peer": peer, "caseId": event.caseId,
+                }
+            elif (event.kind == "message" and event.responsePolicy == "none"
+                  and not event.replyTo and not event.caseId
+                  and self.cfg.agents[owner.split("/")[1]].human):
+                alerts[(owner, peer, event.eventId)] = {
+                    "kind": "message", "agent": owner.split("/")[1],
+                    "peer": peer, "eventId": event.eventId,
                 }
         return sorted(peers)
 

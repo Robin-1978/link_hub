@@ -40,6 +40,8 @@
 
 「节点 → 后台工作通知」使用手机到 Node 的持续连接。允许系统通知后可收到结果和确认提醒。系统会显示常驻通知。强制停止、进程被回收或网络中断期间无法保证送达，重连后补同步。Hub 不代存离线推送。
 
+Node 0.34.0 支持[本机脚本提交工作](../docs/node-service.md#从本机脚本提交工作)，结果沿用已有通知。Agent 也能单独发一条无需回复的提醒。点通知可打开对应话题，系统通知不显示正文。历史内容保存在 Link 收件箱。
+
 「节点 → 本地缓存」可选 7、30、90 天或关闭保存，默认 30 天。离线时可以查看已缓存内容。重新认证后才可执行管理操作。清理缓存不会删除电脑上的历史，也不会删除已导出到 `Download/Link` 的文件。
 
 更换或遗失手机时，在电脑上撤销旧设备。移除手机本地绑定只清理这台手机上的凭据。电脑端撤销也无法远程擦除手机已保存的内容。
@@ -77,7 +79,7 @@ python -m pytest -q tests/test_app.py
 3. 从仓库根目录执行以下命令，传入实际的 APK 路径。签名步骤不会运行 Flutter 或 Gradle。
 
 ```bash
-scripts/package-android.sh --sign /path/to/link-app-2094-arm64-v8a-unsigned.apk
+scripts/package-android.sh --sign /path/to/link-app-2095-arm64-v8a-unsigned.apk
 ```
 
 脚本核对包名、版本码、ABI、摘要和 ZIP 对齐，拒绝已签名的包。签名并核对证书后输出 `dist/link-app-<versionCode>-arm64-v8a.apk`。本机需要从源码构建时，`scripts/package-android.sh --unsigned` 只编译，`scripts/package-android.sh` 编译并签名。
