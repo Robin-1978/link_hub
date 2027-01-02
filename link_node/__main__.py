@@ -446,6 +446,9 @@ def main():
         if name == "status":
             command.add_argument("--expect-version")
         elif name == "submit":
+            command.description = "Queue local Agent work and return a JSON receipt."
+            command.formatter_class = argparse.RawDescriptionHelpFormatter
+            command.epilog = owner_cli.SUBMIT_HELP
             command.add_argument("agent")
             command.add_argument("--text", help="work instructions (default reads stdin)")
             command.add_argument("--request-id", help="stable id for retries of the same job")

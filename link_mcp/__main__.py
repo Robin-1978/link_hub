@@ -22,10 +22,10 @@ ATTACHMENT_CHUNK = 48 * 1024
 
 if __package__:
     from .adapters import CLIENTS, client_config
-    from .agent_contract import AGENT_INSTRUCTIONS
+    from .agent_contract import instructions
 else:  # Source checkout launched as a standalone stdio script.
     from adapters import CLIENTS, client_config
-    from agent_contract import AGENT_INSTRUCTIONS
+    from agent_contract import instructions
 
 
 def task_tools(server, call, upload_files, download_attachment):
@@ -89,11 +89,11 @@ async def open_local(path: Path):
     )
 
 
-def build_server(profile: dict) -> MCPServer:
+def build_server(profile: dict, path: Path) -> MCPServer:
     server = MCPServer(
         "link_mcp",
-        version="0.11.2",
-        instructions=AGENT_INSTRUCTIONS,
+        version="0.11.3",
+        instructions=instructions(profile, path),
     )
 
     async def call(method, **params):
@@ -323,7 +323,7 @@ def main():
         print(client_config(args.config, args.profile))
         return
     profile = json.loads(args.profile.read_bytes())
-    build_server(profile).run(transport="stdio")
+    build_server(profile, args.profile).run(transport="stdio")
 
 
 if __name__ == "__main__":

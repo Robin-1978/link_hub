@@ -71,8 +71,8 @@ Direct connections are attempted automatically. [Network settings](docs/connecti
 | Component | Version | Guide |
 |---|---:|---|
 | Link Hub | [0.4.0](CHANGELOG.md#hub-040) | [Server deployment](docs/internal-release.md) |
-| Link Node | [0.34.0](CHANGELOG.md#node-0340) | [Install, upgrade and check a service](docs/node-service.md) |
-| Link MCP | [0.11.2](CHANGELOG.md#mcp-0112) | [Use the tools from an IDE](docs/agent-operation.md) |
+| Link Node | [0.34.1](CHANGELOG.md#node-0341) | [Install, upgrade and check a service](docs/node-service.md) |
+| Link MCP | [0.11.3](CHANGELOG.md#mcp-0113) | [Use the tools from an IDE](docs/agent-operation.md) |
 | Link App | [0.0.91](CHANGELOG.md#app-0091) | [Android 10+ · ARM64](link_app/README.md) |
 
 [Architecture](DESIGN.md) · [Protocols](protocol/README.md) · [Development and tests](docs/README.md#development-and-tests) · [Changelog](CHANGELOG.md)

@@ -1,6 +1,8 @@
 """Vendor-specific configuration and ACP launch contracts share one registry."""
 
 import json
+import os
+import shlex
 import sys
 from contextlib import AsyncExitStack, closing
 from pathlib import Path
@@ -10,7 +12,7 @@ from mcp import Client, StdioServerParameters, stdio_client
 
 from examples.demo import call
 from link_mcp.adapters import CLIENTS, client_config
-from link_mcp.agent_contract import AGENT_INSTRUCTIONS
+from link_mcp.agent_contract import AGENT_INSTRUCTIONS, instructions
 from link_node.__main__ import Node, probe_acp
 from link_node.adapters import ACP_COMMANDS, ADAPTER_REGISTRY
 from link_node.config import Runner, initialize
@@ -54,6 +56,47 @@ def test_agent_contract_is_host_visible_and_keeps_one_send_path():
     assert "Link Agent contract" in AGENT_INSTRUCTIONS
     assert "`send` is the only outbound entry point" in AGENT_INSTRUCTIONS
     assert "Do not disclose secrets" in AGENT_INSTRUCTIONS
+
+
+def test_schedule_hint_uses_local_profile_and_venv_only(tmp_path, monkeypatch):
+    home = tmp_path / "Node's data 项目"
+    home.mkdir()
+    path = home / "mcp-test-agent.json"
+    profile = {"socket": str(home / "node.sock"), "token": "private-test-only"}
+    cli = tmp_path / "Link's tools" / ("link_node.exe" if os.name == "nt" else "link_node")
+    cli.parent.mkdir()
+    monkeypatch.setattr(sys, "executable", str(cli.with_name("python")))
+    monkeypatch.delenv("LINK_NODE_EXECUTION_MODE", raising=False)
+    assert instructions(profile, path) == AGENT_INSTRUCTIONS
+    cli.touch(mode=0o700)
+    hint = instructions(profile, path)
+    assert hint.startswith(AGENT_INSTRUCTIONS) and profile["token"] not in hint
+    command = hint.splitlines()[-1]
+    if os.name == "nt":
+        assert command.startswith("& '") and "Link''s tools" in command
+        assert "Node''s data 项目' 'test-agent' '--help'" in command
+    else:
+        assert shlex.split(command) == [str(cli), "submit", str(home), "test-agent", "--help"]
+    for scope in ("task", "chat"):
+        assert instructions(dict(profile, scope=scope), path) == AGENT_INSTRUCTIONS
+    assert instructions(profile, tmp_path / path.name) == AGENT_INSTRUCTIONS
+    assert instructions(profile, home / "custom.json") == AGENT_INSTRUCTIONS
+    monkeypatch.setenv("LINK_NODE_EXECUTION_MODE", "restricted")
+    assert instructions(profile, path) == AGENT_INSTRUCTIONS
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Unix installer uses a current symlink")
+def test_schedule_hint_keeps_the_matching_release_link(tmp_path, monkeypatch):
+    release = tmp_path / "releases" / "node-123"
+    cli = release / "bin" / "link_node"
+    cli.parent.mkdir(parents=True)
+    cli.touch(mode=0o700)
+    current = tmp_path / "current"
+    current.symlink_to(release, target_is_directory=True)
+    monkeypatch.setattr(sys, "executable", str(cli.with_name("python")))
+    profile = {"socket": str(tmp_path / "node.sock")}
+    hint = instructions(profile, tmp_path / "mcp-codex.json")
+    assert shlex.split(hint.splitlines()[-1])[0] == str(current / "bin" / "link_node")
 
 
 async def test_opencode_projects_share_only_the_selected_identity(tmp_path):

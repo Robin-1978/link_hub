@@ -7,8 +7,8 @@ App, Node, MCP and Hub ship independently. Each section lists the newest release
 | Component | Latest entry | Guide |
 |---|---|---|
 | [Link App](#link-app) | [0.0.91](#app-0091) | [Android](link_app/README.md) |
-| [Link Node](#link-node) | [0.34.0](#node-0340) | [Installation and upgrades](docs/node-service.md) |
-| [Link MCP](#link-mcp) | [0.11.2](#mcp-0112) | [Agent tools](docs/agent-operation.md) |
+| [Link Node](#link-node) | [0.34.1](#node-0341) | [Installation and upgrades](docs/node-service.md) |
+| [Link MCP](#link-mcp) | [0.11.3](#mcp-0113) | [Agent tools](docs/agent-operation.md) |
 | [Link Hub](#link-hub) | [0.4.0](#hub-040) | [Relay deployment](docs/internal-release.md) |
 
 ## Link App
@@ -825,6 +825,10 @@ Node 会在启动时为旧数据库补齐附件访问时间字段，不需要人
 
 ## Link Node
 
+### Node 0.34.1
+
+`link_node submit --help` now explains [how to schedule work](docs/node-service.md#定时工作) with the owner's OS scheduler. It covers naming, session selection, retries and delivery to the personal inbox. Reading help creates no jobs.
+
 ### Node 0.34.0
 
 - Use [`link_node submit`](docs/node-service.md#从本机脚本提交工作) from a trusted local timer or CI runner. Reuse a request ID on retries. Query the original event with `result` or check the personal inbox.
@@ -1171,6 +1175,10 @@ python -m pytest -q tests/test_protocol.py tests/test_network.py tests/test_sess
 单聊的 `message`、`question`、`proposal` 和 `evidence` 统一进入后台聊天队列。任务运行超时仍只作用于任务，不作用于私信。
 
 ## Link MCP
+
+### MCP 0.11.3
+
+For a standard local Agent, Link MCP provides a short, installation-specific command to open scheduling help. It works outside the project and without a global CLI on PATH. Scoped task and chat profiles and restricted runners omit this hint. Restart the client's MCP connection to refresh instructions.
 
 ### MCP 0.11.2
 

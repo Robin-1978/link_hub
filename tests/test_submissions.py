@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import subprocess
 import sys
 from contextlib import asynccontextmanager
 
@@ -16,6 +17,28 @@ from link_node.__main__ import Node
 from link_node.config import Runner, initialize
 from link_node.project_common import Entry
 from link_node.project_registry import PROVIDERS
+
+
+def test_submit_help_works_without_contacting_a_node(tmp_path):
+    home = tmp_path / "no node"
+    result = subprocess.run(
+        [sys.executable, "-m", "link_node", "submit", home, "bot", "--help"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert not home.exists()
+    for text in (
+        "--request-id",
+        "--thread",
+        "--session",
+        "link-<agent>-<job>",
+        "systemd --user",
+        "Task Scheduler",
+        "launchd",
+        "personal inbox",
+    ):
+        assert text in result.stdout
 
 
 @asynccontextmanager
