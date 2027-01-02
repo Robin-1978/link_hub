@@ -136,8 +136,14 @@ def test_attachments_are_chunked_bound_and_hash_checked(local):
     }
     with pytest.raises(ValueError, match="offset"):
         local.attachments.stage("lab/one", metadata, 1, data[:1])
-    local.attachments.stage("lab/one", metadata, 0, data[:5])
-    local.attachments.stage("lab/one", metadata, 5, data[5:], complete=True)
+    partial = local.attachments.stage("lab/one", metadata, 0, data[:5])
+    assert partial == local.attachments.stage("lab/one", metadata, 0, data[:5])
+    with pytest.raises(ValueError):
+        local.attachments.stage("lab/one", metadata, 0, b"wrong")
+    done = local.attachments.stage("lab/one", metadata, 5, data[5:], complete=True)
+    assert done == local.attachments.stage("lab/one", metadata, 0, data[:5])
+    with pytest.raises(ValueError):
+        local.attachments.stage("lab/one", metadata, 0, b"wrong")
     sent = local.send("lab/one", "lab/two", "see attached", "message", attachments=[metadata])
     row = local.attachments.row("lab/one", metadata["id"])
     assert row["recipient"] == "lab/two" and row["event_id"] == sent["eventId"]

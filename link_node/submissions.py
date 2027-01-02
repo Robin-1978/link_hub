@@ -1,87 +1,110 @@
-"""One local owner command feeds the existing Agent work queue."""
+"""Local owner policy for the same commands invoked by an Agent."""
+
+import re
 
 from pydantic import Field
 
 from . import catalog
-from ._protocol import ID, Name, Text
-from .events import new_id
+from ._protocol import ID, Text
 from .model import Model
 from .store import LOCAL_SUBMIT
 
 
-class Submit(Model):
-    agent: Name
+class Send(Model):
+    to: str
     text: Text
-    requestId: ID = Field(default_factory=new_id)
+    work: dict
+    clientRequestId: ID
     threadId: ID | None = None
-    sessionId: ID | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
-    ttl: int = 3600
+    newThread: bool = False
 
 
-class Sessions(Model):
-    agent: Name
+class Threads(Model):
+    peer: str
+    limit: int = Field(default=25, ge=1, le=50)
+    before: int | None = Field(default=None, gt=0, lt=2**63)
     native: bool = False
-    cursor: int | None = Field(default=None, gt=0, lt=2**63)
 
 
-class Result(Model):
-    eventId: ID
-
-
-async def local_action(node, operation, payload):
+async def owner_tool(node, method, params):
+    """Called only after owner-key authentication. Never take an actor from input."""
     name = next((n for n, a in node.cfg.agents.items() if a.human), None)
     if not name:
         raise ValueError("no personal inbox on this Node")
     owner = f"{node.cfg.nodeId}/{name}"
     store = node.store
-    if operation == "result":
-        event = Result.model_validate_json(payload).eventId
-        if not store.is_submission(owner, event):
-            raise ValueError("unknown submission")
-        return node.operate(name, "wait_reply", {"eventId": event})
-    data = (Sessions if operation == "sessions" else Submit).model_validate_json(payload)
-    agent = node.cfg.agents.get(data.agent)
-    peer = f"{node.cfg.nodeId}/{data.agent}"
-    if (
-        not agent
-        or agent.human
-        or not agent.chat_enabled
-        or owner not in agent.contacts
-        or peer not in node.cfg.agents[name].contacts
-    ):
+
+    if method == "wait_reply":
+
+        def status(event_id):
+            if not store.is_submission(owner, event_id):
+                raise ValueError("unknown submission")
+            return store.reply_status(owner, event_id)
+
+        return await node.wait_for_status(status, **params)
+
+    targets = {
+        f"{node.cfg.nodeId}/{n}": n
+        for n, agent in node.cfg.agents.items()
+        if not agent.human
+        and agent.chat_enabled
+        and owner in agent.contacts
+        and f"{node.cfg.nodeId}/{n}" in node.cfg.agents[name].contacts
+    }
+    if method == "list_peers":
+        peers = node.operate(name, method, {})
+        peers["peers"] = [p for p in peers["peers"] if p["address"] in targets]
+        peers["rooms"] = []
+        return peers
+    if method not in {"send", "list_threads"}:
+        raise ValueError("unknown local operation")
+    data = (Send if method == "send" else Threads).model_validate(params)
+    peer = data.to if method == "send" else data.peer
+    if "/" not in peer:
+        peer = f"{node.cfg.nodeId}/{peer}"
+    agent = targets.get(peer)
+    if not agent:
         raise ValueError("choose a local Agent with an enabled native runner and personal contact")
-    if operation == "sessions":
-        if data.native:
-            offset = data.cursor or 0
-            items = await catalog.bound_sessions(node, data.agent)
-            page = catalog.page(items, offset)
-            return {"items": page["items"], "next": offset + catalog.PAGE if page["more"] else None}
-        page = store.threads(owner, peer, before=data.cursor, clientSession=LOCAL_SUBMIT)
-        return {"items": page["threads"], "next": page["nextBefore"]}
-    if data.sessionId and data.threadId:
-        raise ValueError("select either a thread or a native session")
+    if method == "list_threads":
+        if not data.native:
+            return store.threads(owner, peer, data.limit, data.before, clientSession=LOCAL_SUBMIT)
+        offset = data.before or 0
+        items = await catalog.bound_sessions(node, agent)
+        end = offset + data.limit
+        return {
+            "threads": [
+                {
+                    "threadId": "ide-" + item["id"],
+                    "title": item["title"],
+                    "updatedAt": item["updatedAt"],
+                }
+                for item in items[offset:end]
+            ],
+            "nextBefore": end if end < len(items) else None,
+        }
+    if data.work.keys() - {"ttl"} or (data.threadId and data.newThread):
+        raise ValueError("use work={} or work with ttl and select at most one thread")
     if (
         data.threadId
+        and not re.fullmatch(r"ide-[a-f0-9]{64}", data.threadId)
         and not store.db.execute(
             "SELECT 1 FROM events WHERE owner=? AND peer=? AND client_session=? AND thread=?",
             (owner, peer, LOCAL_SUBMIT, data.threadId),
         ).fetchone()
     ):
         raise ValueError("unknown submission thread for this Agent")
-    if data.agent not in node.workers or node.workers[data.agent].done():
+    if agent not in node.workers or node.workers[agent].done():
         raise ValueError("runner unavailable")
-    key = catalog.handle("submit", owner, data.requestId)
-    thread = "ide-" + data.sessionId if data.sessionId else data.threadId or key
-    receipt = node.operate(
+    key = catalog.handle("submit", owner, data.clientRequestId)
+    return node.operate(
         name,
         "send",
         {
             "to": peer,
             "text": data.text,
-            "work": {"ttl": data.ttl},
+            "work": data.work,
             "clientSession": LOCAL_SUBMIT,
             "clientRequestId": key,
-            "threadId": thread,
+            "threadId": data.threadId or key,
         },
     )
-    return dict(receipt, requestId=data.requestId)

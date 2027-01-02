@@ -19,19 +19,19 @@ from link_node.project_common import Entry
 from link_node.project_registry import PROVIDERS
 
 
-def test_submit_help_works_without_contacting_a_node(tmp_path):
+def test_scheduling_help_works_without_contacting_a_node(tmp_path):
     home = tmp_path / "no node"
     result = subprocess.run(
-        [sys.executable, "-m", "link_node", "submit", home, "bot", "--help"],
+        [sys.executable, "-m", "link_mcp", "--owner", home, "--help"],
         capture_output=True,
         text=True,
         check=True,
     )
     assert not home.exists()
     for text in (
-        "--request-id",
-        "--thread",
-        "--session",
+        "clientRequestId",
+        "threadId",
+        "wait_reply",
         "link-<agent>-<job>",
         "systemd --user",
         "Task Scheduler",
@@ -61,53 +61,58 @@ async def local_node(root, runner=None):
         await asyncio.gather(job, return_exceptions=True)
 
 
-async def cli(home, operation, *args, text=""):
+async def cli(path, tool, *, owner=True, error=None, **params):
     process = await asyncio.create_subprocess_exec(
         sys.executable,
         "-m",
-        "link_node",
-        operation,
-        str(home),
-        *args,
+        "link_mcp",
+        *(["--owner"] if owner else []),
+        str(path),
+        tool,
+        "-",
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )
-    stdout, stderr = await process.communicate(text.encode())
+    stdout, stderr = await process.communicate(json.dumps(params).encode())
+    if error:
+        code, name = error
+        assert not stdout and process.returncode == code, stderr
+        assert json.loads(stderr)["error"]["code"] == name
+        return
     assert process.returncode == 0, stderr
     return json.loads(stdout)
 
 
 async def result(node, request, timeout=8):
-    event = request["eventId"]
-
     async def wait():
         while True:
-            status = await owner_cli.call(node.home, "result", eventId=event)
-            if status["state"] not in {"ready", "running", "delivered"}:
+            status = await owner_cli.call(
+                node.home, "wait_reply", eventId=request["eventId"], timeout=10
+            )
+            if not status["timedOut"]:
                 return status
-            await asyncio.sleep(0.1)
 
-    return await asyncio.wait_for(wait(), timeout)
+    return await asyncio.wait_for(wait(), timeout + 1)
 
 
 async def test_cli_requests_share_the_existing_task_and_resume_path(tmp_path):
     async with local_node(tmp_path) as node:
-        args = ("bot", "--request-id", "run-72")
-        item = await cli(node.home, "submit", *args, text="investigate")
+        args = {"to": "bot", "clientRequestId": "run-72", "work": {}}
+        item = await cli(node.home, "send", **args, text="investigate")
         assert item["recipients"] == ["east/bot"]
-        assert item == await cli(node.home, "submit", *args, "--text", "investigate")
+        assert item == await cli(node.home, "send", **args, text="investigate")
         assert node.store.db.execute("SELECT count(*) FROM tasks").fetchone()[0] == 1
         assert (await result(node, item))["reply"]["verification"].endswith("session/new")
-        status = await cli(node.home, "result", item["eventId"])
+        status = await cli(node.home, "wait_reply", eventId=item["eventId"])
         assert status["state"] == "completed" and status["outcome"] == "verified"
         thread = item["threadId"]
-        listing = await cli(node.home, "sessions", "bot")
-        assert [t["threadId"] for t in listing["items"]] == [thread]
-        second = await cli(node.home, "submit", "bot", "--thread", thread, text="recheck")
+        listing = await cli(node.home, "list_threads", peer="bot")
+        assert [t["threadId"] for t in listing["threads"]] == [thread]
+        second = await cli(node.home, "send", to="bot", threadId=thread, work={}, text="recheck")
         assert second["caseId"] != item["caseId"] and second["threadId"] == thread
         assert (await result(node, second))["reply"]["verification"].endswith("session/load")
-        fresh = await owner_cli.call(node.home, "submit", agent="bot", text="independent")
+        fresh = await cli(node.home, "send", to="bot", work={}, text="independent")
         assert fresh["threadId"] != thread
         assert (await result(node, fresh))["reply"]["verification"].endswith("session/new")
         alerts = {}
@@ -118,9 +123,108 @@ async def test_cli_requests_share_the_existing_task_and_resume_path(tmp_path):
         assert all(a["kind"] == "result" for a in alerts.values())
 
 
+async def test_cli_and_mcp_share_results_but_do_not_share_an_identity(tmp_path):
+    async with local_node(tmp_path) as node, client(tmp_path, "east", agent="other") as agent:
+        node.cfg.agents["other"].contacts["east/bot"] = []
+        node.cfg.agents["bot"].contacts["east/other"] = []
+        key = "ci-42-attempt-1"
+        local = await cli(node.home, "send", to="bot", clientRequestId=key, work={}, text="inspect")
+        params = {"to": "east/bot", "text": "inspect", "work": {}, "clientRequestId": key}
+        peer = await call(agent, "send", **params)
+        assert peer == await call(agent, "send", **params)
+        assert local["clientRequestId"] == key == peer["clientRequestId"]
+        assert local["eventId"] != peer["eventId"]
+        assert node.store.db.execute("SELECT count(*) FROM tasks").fetchone()[0] == 2
+
+        await cli(node.home, "wait_reply", eventId=peer["eventId"], error=(3, "rejected"))
+        denied = await agent.call_tool("wait_reply", {"eventId": local["eventId"], "timeout": 0})
+        assert denied.is_error
+        remote = await call(agent, "wait_reply", eventId=peer["eventId"], timeout=10)
+        assert remote["timedOut"] is False
+        own = await cli(node.home, "wait_reply", eventId=local["eventId"])
+        assert own["timedOut"] is False
+        for receipt, status in ((local, own), (peer, remote)):
+            assert status["delivery"] == "delivered" and status["state"] == "completed"
+            assert status["outcome"] == "verified" and status["reply"]["verification"]
+            assert status["reply"]["replyTo"] == receipt["eventId"] == status["eventId"]
+            assert all(status[k] == receipt[k] for k in ("caseId", "threadId"))
+
+
+async def test_cli_distinguishes_command_failure_from_blocked_work(tmp_path):
+    async with local_node(tmp_path) as node:
+        args = {"to": "bot", "clientRequestId": "job-42", "work": {}}
+        original = await cli(node.home, "send", **args, text="blocked-fixture")
+        await cli(node.home, "send", **args, text="changed instructions", error=(4, "conflict"))
+        assert (await result(node, original))["state"] == "blocked"
+        snapshot = await cli(node.home, "wait_reply", eventId=original["eventId"])
+        assert snapshot["state"] == "blocked" and snapshot["reply"]["text"]
+        assert "outcome" not in snapshot
+        assert original == await cli(node.home, "send", **args, text="blocked-fixture")
+        assert node.store.db.execute("SELECT count(*) FROM tasks").fetchone()[0] == 1
+
+
+async def test_same_profile_reuses_tools_receipts_and_file_uploads_across_transports(tmp_path):
+    async with local_node(tmp_path) as node, client(tmp_path, "east") as ide:
+        profile = node.home / "mcp-bot.json"
+        tools = await cli(profile, "tools", owner=False)
+        assert {t["name"] for t in tools} == {t.name for t in (await ide.list_tools()).tools}
+        assert await cli(profile, "list_peers", owner=False) == await call(ide, "list_peers")
+        data = tmp_path / "sample.txt"
+        data.write_bytes(b"content" * 18000)
+        args = {
+            "to": "east/person",
+            "text": "report",
+            "clientRequestId": "file-run-1",
+            "files": [str(data)],
+            "responsePolicy": "none",
+        }
+        first = await ide.call_tool("send", args, meta={"threadId": "private-ide-session"})
+        assert not first.is_error
+        receipt = first.structured_content
+        assert await cli(profile, "send", owner=False, **args) == receipt
+        assert node.store.db.execute("SELECT count(*) FROM attachments").fetchone()[0] == 1
+        check = {"eventId": receipt["eventId"], "timeout": 0}
+        assert await cli(profile, "wait_reply", owner=False, **check) == await call(
+            ide, "wait_reply", **check
+        )
+        assert len(node.store.read("east/person")["events"]) == 1
+        data.write_bytes(b"altered" * 18000)
+        changed = await ide.call_tool("send", args)
+        assert changed.is_error and len(node.store.read("east/person")["events"]) == 1
+
+
+async def test_owner_tools_are_constrained_and_unknown_calls_stay_local(tmp_path):
+    async with local_node(tmp_path) as node:
+        tools = await cli(node.home, "tools")
+        assert {t["name"] for t in tools} == {"list_peers", "send", "list_threads", "wait_reply"}
+        peers = await cli(node.home, "list_peers")
+        assert [p["address"] for p in peers["peers"]] == ["east/bot"]
+        await cli(node.home, "send", to="west/bot", text="no", work={}, error=(3, "rejected"))
+        await cli(node.home, "send", to="bot", text="no", error=(2, "invalid"))
+        await cli(node.home, "device-revoke", error=(2, "invalid"))
+        await cli(node.home, "wait_reply", eventId="absent", timeout=61, error=(2, "invalid"))
+        assert not node.store.db.execute("SELECT 1 FROM events").fetchone()
+
+
+async def test_cli_agent_and_ide_can_finish_each_others_workflow(tmp_path):
+    async with local_node(tmp_path) as node, client(tmp_path, "east", agent="other") as ide:
+        profile = node.home / "mcp-other.json"
+        node.cfg.agents["other"].contacts["east/bot"] = []
+        node.cfg.agents["bot"].contacts["east/other"] = []
+        job = await cli(profile, "send", owner=False, to="east/bot", text="inspect", work={})
+        finished = await call(ide, "wait_reply", eventId=job["eventId"], timeout=10)
+        assert finished["outcome"] == "verified"
+        follow_up = await call(
+            ide, "send", to="east/bot", text="check again", work={}, threadId=job["threadId"]
+        )
+        done = await cli(profile, "wait_reply", owner=False, eventId=follow_up["eventId"])
+        assert done["reply"]["verification"].endswith("session/load")
+        assert done["threadId"] == job["threadId"]
+
+
 async def test_submission_authority_and_retries(tmp_path):
     async with local_node(tmp_path) as node:
-        request = {"agent": "bot", "text": "check", "requestId": "job"}
+        request = {"to": "bot", "text": "check", "clientRequestId": "job", "work": {}}
         for op in ("submit", "sessions", "result"):
             with pytest.raises(ValueError):
                 node.call(node.cfg.agents["bot"].token, op, request)
@@ -128,30 +232,30 @@ async def test_submission_authority_and_retries(tmp_path):
             node.operate("person", "send", {"to": "east/bot", "text": "review", "work": {}})
         assert not node.store.db.execute("SELECT 1 FROM events").fetchone()
         a, b = await asyncio.gather(
-            *[owner_cli.call(node.home, "submit", **request) for _ in range(2)]
+            *[owner_cli.call(node.home, "send", **request) for _ in range(2)]
         )
         assert a == b
         for change in (
             {"text": "different"},
             {"text": ""},
-            {"ttl": 0},
-            {"ttl": 500},
+            {"work": {"ttl": 0}},
+            {"work": {"ttl": 500}},
             {"threadId": "unknown"},
-            {"agent": "person"},
-            {"agent": "other"},
-            {"agent": "west/bot"},
+            {"to": "person"},
+            {"to": "other"},
+            {"to": "west/bot"},
             {"sessionId": "raw-id"},
             {"text": "x" * 8193},
-            {"threadId": a["threadId"], "sessionId": "0" * 64},
+            {"threadId": a["threadId"], "newThread": True},
             {"directory": str(tmp_path)},
             {"clientSession": "owner-submit"},
         ):
             with pytest.raises(ValueError):
-                await owner_cli.call(node.home, "submit", **(request | change))
+                await owner_cli.call(node.home, "send", **(request | change))
         with pytest.raises(ValueError):
-            await owner_cli.call(node.home, "result", eventId="unknown")
+            await owner_cli.call(node.home, "wait_reply", eventId="unknown")
         with pytest.raises(ValueError, match="trusted"):
-            await owner_cli.call(node.home, "sessions", agent="bot", native=True)
+            await owner_cli.call(node.home, "list_threads", peer="bot", native=True)
         assert (await result(node, a))["state"] == "completed"
         assert node.store.db.execute("SELECT count(*) FROM tasks").fetchone()[0] == 1
 
@@ -212,15 +316,23 @@ async def test_only_resume_an_idle_owned_ide_session(tmp_path, monkeypatch, busy
     monkeypatch.setattr(development, "provider", lambda agent: "opencode")
     monkeypatch.setattr(development, "native_client", lambda *_: sys.executable)
     async with local_node(tmp_path) as node:
-        listing = await owner_cli.call(node.home, "sessions", agent="bot", native=True)
-        (item,) = listing["items"]
+        listing = await owner_cli.call(node.home, "list_threads", peer="bot", native=True)
+        (item,) = listing["threads"]
         assert item["title"] == "selected" and "existing" not in str(item)
-        selected = "0" * 64 if busy == "missing" else item["id"]
+        selected = "ide-" + "0" * 64 if busy == "missing" else item["threadId"]
         receipt = await owner_cli.call(
-            node.home, "submit", agent="bot", text="check", sessionId=selected
+            node.home,
+            "send",
+            to="bot",
+            text="check",
+            threadId=selected,
+            work={},
+            clientRequestId="test",
         )
         if busy == "cancel":
             await asyncio.wait_for(checking.wait(), 5)
+            progress = await cli(node.home, "wait_reply", eventId=receipt["eventId"], timeout=0)
+            assert progress["timedOut"] and progress["state"] == "running"
             with pytest.raises(ValueError, match="活动任务"):
                 node.store.clear_thread("east/person", "east/bot", receipt["threadId"])
             event = receipt["eventId"]
@@ -248,21 +360,23 @@ async def test_only_resume_an_idle_owned_ide_session(tmp_path, monkeypatch, busy
 async def test_live_new_and_resume_from_bound_native_catalog(tmp_path):
     runner = Runner(kind="acp", adapter="opencode", executable=os.environ["LINK_TEST_OPENCODE_ACP"])
     async with local_node(tmp_path, runner) as node:
-        first = await owner_cli.call(
+        first = await cli(
             node.home,
-            "submit",
-            agent="bot",
+            "send",
+            to="bot",
+            work={},
             text="Do not use tools. Remember the code mint864. Reply with just mint864.",
         )
         first_result = await result(node, first, 150)
         assert first_result["state"] == "completed" and "mint864" in first_result["reply"]["text"]
-        listing = await owner_cli.call(node.home, "sessions", agent="bot", native=True)
-        (item,) = listing["items"]
-        second = await owner_cli.call(
+        listing = await owner_cli.call(node.home, "list_threads", peer="bot", native=True)
+        (item,) = listing["threads"]
+        second = await cli(
             node.home,
-            "submit",
-            agent="bot",
-            sessionId=item["id"],
+            "send",
+            to="bot",
+            work={},
+            threadId=item["threadId"],
             text="Do not use tools. Repeat only the code from my previous request.",
         )
         resumed = await result(node, second, 150)

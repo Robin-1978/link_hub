@@ -10,39 +10,7 @@ import qrcode
 
 from . import local
 
-SUBMIT_HELP = """Use the Node owner's OS scheduler for recurring work.
-  Only create or change a schedule at the local user's request.
-  Use the absolute CLI and HOME paths from the Link MCP hint. HOME is
-  the Node data directory. Match the Agent with list_peers.self and check
-  its availability with link_node doctor HOME before scheduling.
-
-  link_node submit HOME AGENT --text "Summarize today's news"
-  link_node submit HOME AGENT --thread THREAD_ID --text "Follow up"
-  link_node sessions HOME AGENT --native
-  link_node submit HOME AGENT --session SESSION_ID --text "Continue the review"
-  link_node result HOME EVENT_ID
-
-Each submission starts fresh unless you pass a previous threadId or the id
-of an idle native session in the bound project. A retry of one occurrence
-can reuse its --request-id. Omit it or use a new ID for the next occurrence.
-The JSON receipt has eventId and threadId. Check result for completion.
-The personal inbox receives the result automatically. Do not send it twice.
-
-For a daily 09:00 job, use local time and name it link-<agent>-<job>,
-for example link-codex-morning-news. Run submit as the Node owner.
-  Linux    systemd --user timer with OnCalendar=*-*-* 09:00:00
-           and a matching oneshot service, or cron 0 9 * * *.
-  Windows  Task Scheduler daily trigger at 09:00 with link_node.exe
-           as the program and submit HOME AGENT --text ... as arguments.
-  macOS    launchd LaunchAgent with StartCalendarInterval Hour 9 Minute 0
-           and a separate ProgramArguments entry for each argument.
-Check for an existing job first. Update the matching job in place. Before
-changing or removing it, verify its command, HOME and Agent. Check the next
-run and report the job name. Never put credentials in arguments or logs."""
-
-WORK_COMMANDS = ("submit", "sessions", "result")
 COMMANDS = (
-    *WORK_COMMANDS,
     "status",
     "connect-client",
     "bind-project",
@@ -55,7 +23,6 @@ COMMANDS = (
     "disable-development",
 )
 OPERATIONS = {
-    *WORK_COMMANDS,
     "doctor",
     "status",
     "connect-client",
@@ -143,21 +110,7 @@ async def bind(home):
 
 
 async def run(args, home):
-    if args.operation in WORK_COMMANDS:
-        if args.operation == "submit":
-            text = args.text if args.text is not None else sys.stdin.read(8193)
-            params = {
-                "agent": args.agent, "text": text, "threadId": args.thread,
-                "sessionId": args.session, "ttl": args.ttl,
-            }
-            if args.request_id is not None:
-                params["requestId"] = args.request_id
-        elif args.operation == "sessions":
-            params = {"agent": args.agent, "native": args.native, "cursor": args.cursor}
-        else:
-            params = {"eventId": args.event_id}
-        print(json.dumps(await call(home, args.operation, **params), ensure_ascii=False))
-    elif args.operation == "status":
+    if args.operation == "status":
         info = await call(home, "status")
         if args.expect_version and info["version"] != args.expect_version:
             raise ValueError(f"unexpected Node version {info['version']}")

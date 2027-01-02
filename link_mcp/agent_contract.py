@@ -23,7 +23,7 @@ def instructions(profile: dict, path: Path) -> str:
         return AGENT_INSTRUCTIONS
 
     # Both programs ship in one venv. Never search a project's PATH for an owner command.
-    cli = Path(sys.executable).with_name("link_node.exe" if os.name == "nt" else "link_node")
+    cli = Path(sys.executable).with_name("link_mcp.exe" if os.name == "nt" else "link_mcp")
     if not cli.is_file() or not os.access(cli, os.X_OK):
         return AGENT_INSTRUCTIONS
     releases = cli.parent.parent.parent
@@ -31,11 +31,15 @@ def instructions(profile: dict, path: Path) -> str:
         current = releases.parent / "current" / cli.parent.name / cli.name
         if current.is_file() and current.samefile(cli):
             cli = current
-    argv = [str(cli), "submit", str(path.parent), match[1], "--help"]
+    argv = [str(cli), "--owner", str(path.parent), "--help"]
     if any(not word.isprintable() for word in argv):
         return AGENT_INSTRUCTIONS
     if os.name == "nt":
         command = "& " + " ".join("'" + word.replace("'", "''") + "'" for word in argv)
     else:
         command = shlex.join(argv)
-    return AGENT_INSTRUCTIONS + "\nOnly for schedules requested by the local user, run\n" + command
+    return (
+        AGENT_INSTRUCTIONS
+        + f"\nOnly for schedules requested by the local user, target {match[1]} and run\n"
+        + command
+    )

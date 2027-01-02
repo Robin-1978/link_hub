@@ -277,8 +277,9 @@ async def test_agent_to_android_and_back(tmp_path, monkeypatch):
 
 async def check_background_alerts(node, binding, root, monkeypatch):
     from test_projects import browse, device
+    from test_submissions import cli
 
-    from link_node import development, owner_cli, projects
+    from link_node import development, projects
     from link_node._protocol import DevelopmentSend
     from link_node.config import Runner
     from link_node.project_adapters import ACPProject
@@ -353,9 +354,11 @@ async def check_background_alerts(node, binding, root, monkeypatch):
     if "bot" in node.workers:
         await adb("shell", "input", "keyevent", "HOME")
         await asyncio.sleep(1)
-        submitted = await owner_cli.call(node.home, "submit", agent="bot", text="Inspect CI run")
+        submitted = await cli(
+            node.home, "send", to="bot", text="Inspect CI run", work={}, clientRequestId="android-ci"
+        )
         await has_notification("协作已返回结果")
-        status = await owner_cli.call(node.home, "result", eventId=submitted["eventId"])
+        status = await cli(node.home, "wait_reply", eventId=submitted["eventId"], timeout=0)
         assert status["state"] == "completed"
         await adb("shell", "cmd", "statusbar", "expand-notifications")
         await asyncio.sleep(1)

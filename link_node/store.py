@@ -61,6 +61,10 @@ REPLY_STATE = """
 PICKER_STATES = json.dumps(WORK_STATE_MAP | {"ready": "ready", "blocked": "blocked"})
 
 
+class RequestConflict(ValueError):
+    """A retry reused an existing identity key with different input."""
+
+
 class Store:
     def __init__(self, path: Path, cfg: Config):
         self.cfg = cfg
@@ -484,9 +488,15 @@ class Store:
             ).fetchone()
             if prior:
                 prev = Event.model_validate_json(prior["body"])
+                # A one-shot CLI call has an empty host ID. It can recover the
+                # same Agent's receipt without borrowing a different IDE session.
+                prior_session = prior["client_session"]
+                cli_retry = "" in (clientSession, prior_session) and None not in (
+                    clientSession, prior_session
+                )
                 if (
                     to != ("#" + prev.room if prev.room else prev.to)
-                    or clientSession != prior["client_session"]
+                    or (clientSession != prior_session and not cli_retry)
                     or kind != prev.kind
                     or text != prev.text
                     or capability != prev.capability
@@ -497,7 +507,7 @@ class Store:
                     or caseId not in (None, prev.caseId)
                     or (prev.expiresAt is not None and ttl != prev.expiresAt - prev.createdAt)
                 ):
-                    raise ValueError("conflicting client request id")
+                    raise RequestConflict("conflicting client request id")
                 recipients = self.db.execute(
                     "SELECT peer FROM events WHERE owner=? AND id=? AND state!='received' ORDER BY seq",
                     (sender, prev.eventId),

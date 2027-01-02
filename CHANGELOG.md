@@ -7,8 +7,8 @@ App, Node, MCP and Hub ship independently. Each section lists the newest release
 | Component | Latest entry | Guide |
 |---|---|---|
 | [Link App](#link-app) | [0.0.91](#app-0091) | [Android](link_app/README.md) |
-| [Link Node](#link-node) | [0.34.1](#node-0341) | [Installation and upgrades](docs/node-service.md) |
-| [Link MCP](#link-mcp) | [0.11.3](#mcp-0113) | [Agent tools](docs/agent-operation.md) |
+| [Link Node](#link-node) | [0.35.0](#node-0350) | [Installation and upgrades](docs/node-service.md) |
+| [Link MCP](#link-mcp) | [0.12.0](#mcp-0120) | [Agent tools](docs/agent-operation.md) |
 | [Link Hub](#link-hub) | [0.4.0](#hub-040) | [Relay deployment](docs/internal-release.md) |
 
 ## Link App
@@ -825,6 +825,13 @@ Node 会在启动时为旧数据库补齐附件访问时间字段，不需要人
 
 ## Link Node
 
+### Node 0.35.0
+
+**Breaking change.** Upgrade Node and [Link MCP 0.12.0](#mcp-0120) together. [Migrate scheduled commands](docs/extension-contract.md#升级) before their next run. The former `link_node submit`, `result` and `sessions` commands are removed.
+
+- Local owner work uses `send`, `wait_reply` and `list_threads` through the shared tool interface. Owner mode keeps its existing local authority and personal inbox.
+- A CLI and IDE using the same Agent can recover an existing receipt. Identical upload retries reuse the verified attachment, including after a lost acknowledgement.
+
 ### Node 0.34.1
 
 `link_node submit --help` now explains [how to schedule work](docs/node-service.md#定时工作) with the owner's OS scheduler. It covers naming, session selection, retries and delivery to the personal inbox. Reading help creates no jobs.
@@ -1175,6 +1182,12 @@ python -m pytest -q tests/test_protocol.py tests/test_network.py tests/test_sess
 单聊的 `message`、`question`、`proposal` 和 `evidence` 统一进入后台聊天队列。任务运行超时仍只作用于任务，不作用于私信。
 
 ## Link MCP
+
+### MCP 0.12.0
+
+- Run `link_mcp PROFILE` for IDE stdio, or append a tool name and JSON arguments for one call. Use `tools` to inspect the registered schemas.
+- Use `link_mcp --owner HOME send` for local personal work. This mode runs one command at a time. It cannot start an owner MCP server.
+- [The extension contract](docs/extension-contract.md) covers request IDs, deadlines, attachment retries, permissions and CLI error codes. Reconnect existing MCP clients after upgrading. Hub and Android versions stay unchanged.
 
 ### MCP 0.11.3
 

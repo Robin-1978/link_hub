@@ -19,7 +19,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from . import _protocol as rpc
-from . import onboarding, owner_cli
+from . import onboarding, owner_cli, submissions
 from .adapters import ADAPTER_REGISTRY, adapter_command
 from .capabilities import system_snapshot
 from .config import Config, Hub, Runner, initialize
@@ -32,7 +32,7 @@ from .mcp_config import install as install_mcp
 from .membership import Membership
 from .project_requests import Requests
 from .runners import invoke, worker
-from .store import Store
+from .store import RequestConflict, Store
 from .transport import link
 from .version import NODE_VERSION
 
@@ -92,6 +92,11 @@ class Node:
 
     async def wait_reply(self, token, eventId, timeout=30):
         """Wait locally. Recheck the identity and any turn grant on every wake."""
+        return await self.wait_for_status(
+            lambda key: self.call(token, "wait_reply", {"eventId": key}), eventId, timeout
+        )
+
+    async def wait_for_status(self, read, eventId, timeout=30):
         if type(timeout) is not int or not 0 <= timeout <= 60:
             raise ValueError("timeout must be between 0 and 60 seconds")
         if not isinstance(eventId, str) or not 1 <= len(eventId) <= 96:
@@ -99,7 +104,7 @@ class Node:
         loop = asyncio.get_running_loop()
         end = loop.time() + timeout
         while True:
-            status = self.call(token, "wait_reply", {"eventId": eventId})
+            status = read(eventId)
             if status["state"] not in {"queued", "delivered", "waiting_approval", "ready", "running"}:
                 return status | {"timedOut": False}
             remaining = end - loop.time()
@@ -258,19 +263,21 @@ class Node:
                 line = await asyncio.wait_for(reader.readline(), 10)
                 req = json.loads(line)
                 if hmac.compare_digest(self.owner_key, req["token"]):
-                    if req["method"] not in owner_cli.OPERATIONS:
-                        raise ValueError("unknown local operation")
-                    else:
+                    if req["method"] in owner_cli.OPERATIONS:
                         value = await self.management.local_action(
                             req["method"], json.dumps(req["params"]).encode()
                         )
+                    else:
+                        value = await submissions.owner_tool(self, req["method"], req["params"])
                 else:
                     value = await self.call_async(req["token"], req["method"], req["params"])
                 response = {"result": value}
+            except RequestConflict as exc:
+                response = {"error": str(exc), "code": "conflict"}
             except ValidationError:
-                response = {"error": "invalid input or policy"}
+                response = {"error": "invalid input or policy", "code": "invalid"}
             except (TypeError, KeyError, asyncio.TimeoutError):
-                response = {"error": "invalid parameters"}
+                response = {"error": "invalid parameters", "code": "invalid"}
             except ValueError as exc:
                 response = {"error": str(exc)}
             writer.write(json.dumps(response, ensure_ascii=False).encode() + b"\n")
@@ -445,23 +452,6 @@ def main():
         command.add_argument("home", type=Path)
         if name == "status":
             command.add_argument("--expect-version")
-        elif name == "submit":
-            command.description = "Queue local Agent work and return a JSON receipt."
-            command.formatter_class = argparse.RawDescriptionHelpFormatter
-            command.epilog = owner_cli.SUBMIT_HELP
-            command.add_argument("agent")
-            command.add_argument("--text", help="work instructions (default reads stdin)")
-            command.add_argument("--request-id", help="stable id for retries of the same job")
-            command.add_argument("--ttl", type=int, default=3600, help="deadline in seconds")
-            choice = command.add_mutually_exclusive_group()
-            choice.add_argument("--thread", help="continue a previous submission thread")
-            choice.add_argument("--session", help="continue a session from sessions --native")
-        elif name == "sessions":
-            command.add_argument("agent")
-            command.add_argument("--native", action="store_true", help="list bound IDE sessions")
-            command.add_argument("--cursor", type=int, help="next cursor returned by sessions")
-        elif name == "result":
-            command.add_argument("event_id")
         elif name == "bind-project":
             command.add_argument("agent")
             choice = command.add_mutually_exclusive_group(required=True)

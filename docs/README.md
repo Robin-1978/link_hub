@@ -12,6 +12,7 @@
 | 在 Linux 或 Windows 长期运行，升级或回滚 | [安装和维护 Node](node-service.md) |
 | 用手机接续会话，处理确认，检查更新 | [Android 使用指南](../link_app/README.md) |
 | 用 MCP 联系好友，等结果，延续同一话题 | [Agent 操作指南](agent-operation.md) · [ROS 排查示例](agent-operation.md#排查-ros-节点的示例) |
+| 接入本机脚本、CI 或定时任务 | [扩展契约](extension-contract.md) · [定时工作](node-service.md#定时工作) |
 | 查找截图、下载附件、释放空间 | [文件与附件](attachments.md) |
 | 排查离线、直连失败、手机无法重连 | [连接和排障](connectivity.md) |
 

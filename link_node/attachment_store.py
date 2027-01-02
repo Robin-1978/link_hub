@@ -61,13 +61,16 @@ class AttachmentStore:
                 if self._json(row) != meta.model_dump():
                     raise ValueError("attachment metadata does not match")
                 if row["state"] == "ready":
-                    if offset == meta.size and not data:
-                        return {
-                            "attachment": meta.model_dump(),
-                            "nextOffset": meta.size,
-                            "complete": True,
-                        }
-                    raise ValueError("attachment is already complete")
+                    # A lost acknowledgement may replay the first chunk. The
+                    # owner and full digest match, and the blob is immutable.
+                    if data:
+                        with self._path(meta.id).open("rb") as handle:
+                            handle.seek(offset)
+                            if handle.read(len(data)) != data:
+                                raise ValueError("attachment chunk does not match")
+                    elif offset != meta.size:
+                        raise ValueError("attachment is already complete")
+                    return {"attachment": meta.model_dump(), "nextOffset": meta.size, "complete": True}
             else:
                 self._ensure_capacity(meta.size)
                 self.db.execute(
@@ -91,6 +94,15 @@ class AttachmentStore:
                     ),
                 )
             current = path.stat().st_size if path.exists() else 0
+            if data and offset + len(data) <= current and not complete:
+                with path.open("rb") as handle:
+                    handle.seek(offset)
+                    if handle.read(len(data)) == data:
+                        return {
+                            "attachment": meta.model_dump(),
+                            "nextOffset": offset + len(data),
+                            "complete": False,
+                        }
             if offset != current:
                 raise ValueError(f"attachment offset mismatch, expected {current}")
             if current + len(data) > meta.size:

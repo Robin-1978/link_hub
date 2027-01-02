@@ -4,9 +4,11 @@ import argparse
 import asyncio
 import base64
 import hashlib
+import hmac
 import json
 import mimetypes
 import os
+import re
 import secrets
 import ssl
 from pathlib import Path
@@ -21,9 +23,11 @@ MAX_ATTACHMENT_SIZE = 32 * 1024 * 1024
 ATTACHMENT_CHUNK = 48 * 1024
 
 if __package__:
+    from . import cli
     from .adapters import CLIENTS, client_config
     from .agent_contract import instructions
 else:  # Source checkout launched as a standalone stdio script.
+    import cli
     from adapters import CLIENTS, client_config
     from agent_contract import instructions
 
@@ -89,15 +93,18 @@ async def open_local(path: Path):
     )
 
 
-def build_server(profile: dict, path: Path) -> MCPServer:
+def build_server(profile: dict, path: Path, *, owner=False) -> MCPServer:
     server = MCPServer(
         "link_mcp",
-        version="0.11.3",
+        version="0.12.0",
         instructions=instructions(profile, path),
     )
 
     async def call(method, **params):
-        reader, writer = await asyncio.wait_for(open_local(Path(profile["socket"])), 10)
+        try:
+            reader, writer = await asyncio.wait_for(open_local(Path(profile["socket"])), 10)
+        except (OSError, asyncio.TimeoutError) as exc:
+            raise cli.LinkError("unavailable", "cannot connect to the local Node") from exc
         try:
             request = {"token": profile["token"], "method": method, "params": params}
             writer.write(json.dumps(request, ensure_ascii=False).encode() + b"\n")
@@ -105,7 +112,7 @@ def build_server(profile: dict, path: Path) -> MCPServer:
             budget = params["timeout"] + 5 if method == "wait_reply" else 15
             response = json.loads(await asyncio.wait_for(reader.readline(), budget))
             if "error" in response:
-                raise ToolError(response["error"])
+                raise cli.LinkError(response.get("code", "rejected"), response["error"])
             result = response["result"]
             # Avoid sending the redundant display projection to the model.
             for event in result.get("events", []):
@@ -114,13 +121,13 @@ def build_server(profile: dict, path: Path) -> MCPServer:
         finally:
             writer.close()
 
-    async def upload_files(files: list[str] | None) -> list[dict[str, Any]]:
+    async def upload_files(files: list[str] | None, request_id=None) -> list[dict[str, Any]]:
         if not files:
             return []
         if not isinstance(files, list) or len(files) > 8:
             raise ValueError("files must contain at most 8 paths")
         attachments = []
-        for value in files:
+        for index, value in enumerate(files):
             path = Path(value).expanduser()
             if not path.is_file():
                 raise ValueError(f"file not found: {path}")
@@ -132,9 +139,12 @@ def build_server(profile: dict, path: Path) -> MCPServer:
                 while chunk := handle.read(ATTACHMENT_CHUNK):
                     digest.update(chunk)
             metadata = {
-                # AttachmentId deliberately excludes URL-safe '_' so it can be
-                # used safely in filenames and all protocol implementations.
-                "id": secrets.token_hex(16),
+                # Retries use the same upload slot for this identity, request and position.
+                "id": hmac.digest(
+                    profile["token"].encode(), json.dumps([request_id, index]).encode(), "sha256"
+                ).hex()[:32]
+                if request_id
+                else secrets.token_hex(16),
                 "name": path.name,
                 "mime": mimetypes.guess_type(path.name)[0] or "application/octet-stream",
                 "size": size,
@@ -154,6 +164,8 @@ def build_server(profile: dict, path: Path) -> MCPServer:
                         complete=offset + len(chunk) == size,
                     )
                     next_offset = result.get("nextOffset")
+                    if result.get("complete") and next_offset == size:
+                        break
                     if next_offset != offset + len(chunk):
                         raise ValueError("attachment upload offset mismatch")
                     offset = next_offset
@@ -231,7 +243,10 @@ def build_server(profile: dict, path: Path) -> MCPServer:
     def client_session(ctx: Context) -> str:
         # Per-call metadata, never the shared MCP process id, working directory
         # or an argument chosen by the model. Only the local Node sees the digest.
-        meta = ctx.request_context.meta or {}
+        try:
+            meta = ctx.request_context.meta or {}
+        except ValueError:
+            return ""  # One-shot CLI calls have no host session.
         for key in ("ai.opencode/sessionID", "threadId"):
             value = meta.get(key)
             if isinstance(value, str) and value.strip():
@@ -239,14 +254,19 @@ def build_server(profile: dict, path: Path) -> MCPServer:
         return ""
 
     @server.tool()
-    async def peer_status(peer: str) -> dict[str, Any]:
-        """Check a connected Node and its Agent's overall activity, not a particular send."""
-        return await call("peer_status", peer=peer)
-
-    @server.tool()
-    async def list_threads(peer: str, limit: int = 25, before: int | None = None) -> dict[str, Any]:
-        """List direct Link conversations with a peer, newest first. Page using nextBefore."""
-        return await call("list_threads", peer=peer, limit=limit, before=before)
+    async def list_threads(
+        peer: str, limit: int = 25, before: int | None = None, native: bool = False
+    ) -> dict[str, Any]:
+        """List threads, newest first. Page with nextBefore. Native IDE selection is owner-only."""
+        if native and not owner:
+            raise ToolError("native session selection requires the local owner")
+        return await call(
+            "list_threads",
+            peer=peer,
+            limit=limit,
+            before=before,
+            **({"native": True} if native else {}),
+        )
 
     @server.tool()
     async def send(
@@ -266,21 +286,45 @@ def build_server(profile: dict, path: Path) -> MCPServer:
         required requests a reply, optional permits silence, none only notifies.
         Continue this IDE session's topic or set threadId. newThread starts over.
         replyTo answers an event. files are local paths. Wait on the returned eventId."""
-        attachments = await upload_files(files)
-        return await call(
-            "send",
-            to=to,
-            text=text,
-            clientSession=client_session(ctx),
-            threadId=threadId,
-            caseId=caseId,
-            replyTo=replyTo,
-            work=work,
-            responsePolicy=responsePolicy,
-            clientRequestId=clientRequestId,
-            attachments=attachments,
-            **({"newThread": True} if newThread else {}),
-        )
+        if clientRequestId is None:
+            clientRequestId = secrets.token_hex(16)
+        if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}", clientRequestId):
+            raise ToolError("invalid clientRequestId")
+        params = {
+            "to": to,
+            "text": text,
+            "work": work,
+            "threadId": threadId,
+            "clientRequestId": clientRequestId,
+            "newThread": newThread,
+        }
+        if owner:
+            if (
+                work is None
+                or files
+                or caseId is not None
+                or replyTo is not None
+                or responsePolicy != "required"
+            ):
+                raise ToolError("owner sends require a local text work request")
+        else:
+            params.update(
+                clientSession=client_session(ctx),
+                caseId=caseId,
+                replyTo=replyTo,
+                responsePolicy=responsePolicy,
+                attachments=await upload_files(files, clientRequestId),
+            )
+        receipt = await call("send", **params)
+        return dict(receipt, clientRequestId=clientRequestId)
+
+    if owner:
+        return server
+
+    @server.tool()
+    async def peer_status(peer: str) -> dict[str, Any]:
+        """Check a connected Node and its Agent's overall activity, not a particular send."""
+        return await call("peer_status", peer=peer)
 
     @server.tool()
     async def read_inbox(
@@ -313,17 +357,54 @@ def build_server(profile: dict, path: Path) -> MCPServer:
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Link Hub MCP stdio bridge")
-    parser.add_argument("profile", type=Path)
-    parser.add_argument("--config", choices=CLIENTS, help="print a client config snippet")
+    parser = argparse.ArgumentParser(
+        description="Link MCP",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=cli.HELP,
+    )
+    parser.add_argument("profile", type=Path, metavar="PROFILE_OR_HOME")
+    parser.add_argument("tool", nargs="?", help="tool name or tools to list the available schemas")
+    parser.add_argument("arguments", nargs="?", default="{}", help="JSON arguments or - for stdin")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--config", choices=CLIENTS, help="print a client config snippet")
+    mode.add_argument("--owner", action="store_true", help="run a local owner command once")
     args = parser.parse_args()
+    path = args.profile.expanduser().resolve()
     if args.config:
-        if not args.profile.is_file():
-            parser.error("profile not found")
-        print(client_config(args.config, args.profile))
+        if args.tool or not path.is_file():
+            parser.error("--config requires only a local Agent profile")
+        print(client_config(args.config, path))
         return
-    profile = json.loads(args.profile.read_bytes())
-    build_server(profile, args.profile).run(transport="stdio")
+    if args.owner and not args.tool:
+        parser.error("--owner requires a one-shot tool")
+    try:
+        if args.owner:
+            from link_node.local import require_private
+
+            require_private(path)
+            profile = {
+                "socket": str(path / "node.sock"),
+                "scope": "owner",
+                "token": (path / "owner.key").read_text().strip(),
+            }
+        else:
+            profile = json.loads(path.read_bytes())
+            if not isinstance(profile, dict) or not all(
+                isinstance(profile.get(k), str) and profile[k] for k in ("token", "socket")
+            ):
+                raise ValueError()
+    except (OSError, ValueError, ImportError):
+        cli.fail(
+            "unavailable", "check the profile or private Node installation and running service"
+        )
+    server = build_server(profile, path, owner=args.owner)
+    if args.tool:
+        try:
+            print(json.dumps(asyncio.run(cli.invoke(server, args.tool, args.arguments))))
+        except KeyboardInterrupt:
+            raise SystemExit(130) from None
+    else:
+        server.run(transport="stdio")
 
 
 if __name__ == "__main__":

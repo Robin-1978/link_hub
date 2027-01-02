@@ -10,9 +10,11 @@ Link Hub 解决两件事。不同电脑上的 Agent 可以一起完成一项工�
 |---|---|---|
 | Hub | 登记节点、协助发现与建连、转发加密流量 | [中继](link_hub/__main__.py) · [节点目录](link_hub/directory.py) |
 | Node | 持有本机身份、联系人、设备绑定、工作记录和附件，调用本机运行器 | [启动](link_node/__main__.py) · [存储](link_node/store.py) · [设备接口](link_node/device_api.py) |
-| Link MCP | 向当前 IDE 或运行器提供当前身份的收发、等待和文件工具 | [工具定义](link_mcp/__main__.py) · [简短使用约定](link_mcp/agent_contract.py) |
+| Link MCP | IDE 标准输入输出和脚本单次调用共用一份工具定义 | [扩展契约](docs/extension-contract.md) · [工具定义](link_mcp/__main__.py) · [简短使用约定](link_mcp/agent_contract.py) |
 | 本机客户端 | 维护模型上下文、工具、登录状态和原生权限 | [客户端适配](docs/adapter-registry.md) |
 | Android App | 连接已绑定的 Node，展示工作会话、收件箱和确认请求 | [设备连接](link_app/lib/channel.dart) · [会话](link_app/lib/session.dart) |
+
+脚本用 Agent 配置调用与 IDE 相同的工具，可凭同一身份接续工作。本机用户的定时工作通过 `--owner` 单次调用，Node 用现有用户密钥验证请求，结果回到个人收件箱。两者共用 Node 任务队列。系统调度器决定触发时间。
 
 ## 信任边界
 
