@@ -1,6 +1,6 @@
 # Link 扩展契约
 
-适用于 Link Node 0.35.0 和 Link MCP 0.12.0。IDE 和脚本调用同一个 `link_mcp`，使用同一组[工具定义](../link_mcp/__main__.py)、JSON 参数和返回值。Node 根据凭据确定发起身份，负责授权、排队、执行和交付。
+适用于 Link Node 0.35.1 和 Link MCP 0.12.0。IDE 和脚本调用同一个 `link_mcp`，使用同一组[工具定义](../link_mcp/__main__.py)、JSON 参数和返回值。Node 根据凭据确定发起身份，负责授权、排队、执行和交付。
 
 ## 一套工具，两种调用方式
 

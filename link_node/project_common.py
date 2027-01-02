@@ -133,6 +133,37 @@ def queued_summaries(items, limit=8):
     return result
 
 
+def codex_question_reply(item):
+    """Recognize only a complete Codex async answer, never a quoted tag."""
+    match item.get("content"):
+        case [{"type": "text", "text": str(raw)}]:
+            text = raw.strip()
+        case _:
+            return None
+    start = "<send_user_message_question_reply>"
+    end = "</send_user_message_question_reply>"
+    if not text.startswith(start) or not text.endswith(end):
+        return None
+    try:
+        replies = json.loads(text[len(start) : -len(end)])
+        if not isinstance(replies, list) or not replies:
+            return None
+        answers = []
+        for reply in replies:
+            if not isinstance(reply["question"], str) or not isinstance(reply["answer"], str):
+                return None
+            match json.loads(reply["questionItemId"]):
+                case ["request_user_input_async", str(call), index] if (
+                    call and type(index) is int and index >= 0
+                ):
+                    answers.append(reply["answer"].strip())
+                case _:
+                    return None
+        return " · ".join(filter(None, answers))
+    except (KeyError, TypeError, ValueError, RecursionError):
+        return None
+
+
 def codex_display(item):
     """Map persisted Codex items to safe, readable progress entries."""
     kind = item.get("type")
@@ -144,6 +175,9 @@ def codex_display(item):
         return result
 
     if kind == "userMessage":
+        if (answer := codex_question_reply(item)) is not None:
+            text = "已答复 · " + answer if answer else "已答复"
+            return [("progress", _short(text, 500), metadata())]
         text = "\n".join(
             p.get("text", "") for p in item.get("content", []) if p.get("type") == "text"
         )

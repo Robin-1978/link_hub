@@ -110,7 +110,7 @@ link_mcp --owner "$home" send '{"to":"codex","work":{},"text":"只读检查项�
 - 升级命令要求已有受管安装。会读取原有数据目录和启动方式。新旧启动项冲突、身份不符、数据目录不同或检测到正在工作的 Agent 时先退出。桌面和服务模式之间不会自动迁移。
 - 准备新虚拟环境并检查依赖后才切换。Windows 计划任务保留触发配置，WinSW 保留服务入口、运行账户与恢复策略。Linux 和 macOS 切换 `current` 指向的版本目录。
 - 启动后核对节点身份、版本、管理入口和运行器状态。失败时尝试恢复之前的启动配置和原来在运行的实例。回退不覆盖数据库，不能撤销已执行的任务。若旧程序无法读取新数据，停服后恢复相匹配的备份。
-- 升级后用 `link_node status "$HOME/.link/node" --expect-version 0.35.0` 核对实际版本，再用 `doctor` 查看 Hub 和手机绑定。若 IDE 配置指向旧 venv，使用新程序再次执行 `install-mcp` 后重启 IDE。旧环境保留供核对和恢复。
+- 升级后用 `link_node status "$HOME/.link/node" --expect-version 0.35.1` 核对实际版本，再用 `doctor` 查看 Hub 和手机绑定。若 IDE 配置指向旧 venv，使用新程序再次执行 `install-mcp` 后重启 IDE。旧环境保留供核对和恢复。
 
 ## 直接从源码使用
 

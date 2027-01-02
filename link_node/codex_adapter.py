@@ -12,7 +12,14 @@ from websockets.asyncio.client import unix_connect
 from websockets.exceptions import WebSocketException
 
 from .processes import hidden_process_kwargs
-from .project_common import Entry, _queued_entries, check_project, cli, codex_display
+from .project_common import (
+    Entry,
+    _queued_entries,
+    check_project,
+    cli,
+    codex_display,
+    codex_question_reply,
+)
 from .project_requests import codex_prompt
 from .version import NODE_VERSION
 
@@ -435,7 +442,7 @@ class Codex:
                 # A steer can add a user item inside the current turn. Start
                 # a new live slice at that provider event so older temporary
                 # frames cannot be appended after the new user input.
-                if item.get("type") == "userMessage":
+                if item.get("type") == "userMessage" and codex_question_reply(item) is None:
                     self.live_items.clear()
                     self.live_order.clear()
                 # A watcher can attach after turn/started. Codex then sends

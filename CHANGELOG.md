@@ -7,7 +7,7 @@ App, Node, MCP and Hub ship independently. Each section lists the newest release
 | Component | Latest entry | Guide |
 |---|---|---|
 | [Link App](#link-app) | [0.0.91](#app-0091) | [Android](link_app/README.md) |
-| [Link Node](#link-node) | [0.35.0](#node-0350) | [Installation and upgrades](docs/node-service.md) |
+| [Link Node](#link-node) | [0.35.1](#node-0351) | [Installation and upgrades](docs/node-service.md) |
 | [Link MCP](#link-mcp) | [0.12.0](#mcp-0120) | [Agent tools](docs/agent-operation.md) |
 | [Link Hub](#link-hub) | [0.4.0](#hub-040) | [Relay deployment](docs/internal-release.md) |
 
@@ -824,6 +824,10 @@ Node 会在启动时为旧数据库补齐附件访问时间字段，不需要人
 - APK SHA-256 `e8866e63396f76cf845df0650994a7fa60123f4c4f4ff4996eb8a10222e21953`
 
 ## Link Node
+
+### Node 0.35.1
+
+Codex answer receipts now appear briefly as progress. They no longer create extra user instructions, expose internal question IDs or clear ongoing tool output. Quoted examples stay readable. To remove older cached copies, open the session menu in Link App and choose **Resync this session**.
 
 ### Node 0.35.0
 

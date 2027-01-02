@@ -184,6 +184,63 @@ def test_native_user_projection_keeps_request_id_for_reconciliation():
     assert entries[0][2]["clientRequestId"] == "dev-request-1"
 
 
+def codex_answer(*answers):
+    rows = [
+        {
+            "question": "Choose a platform",
+            "answer": answer,
+            "questionItemId": json.dumps(["request_user_input_async", "call_private", index]),
+        }
+        for index, answer in enumerate(answers)
+    ]
+    return f"<send_user_message_question_reply>\n{json.dumps(rows)}\n</send_user_message_question_reply>"
+
+
+def test_codex_answer_receipt_is_only_live_progress():
+    reply = {
+        "type": "userMessage",
+        "id": "answer",
+        "clientId": "system-receipt",
+        "content": [{"type": "text", "text": codex_answer("Linux", "Android")}],
+    }
+    client = Codex({"native": "native"})
+    tool = {"type": "commandExecution", "id": "tool", "command": "check"}
+    for method, item in [("item/started", tool), ("item/started", reply), ("item/completed", reply)]:
+        client.event({"method": method, "params": {"threadId": "native", "item": item}})
+    live = client.live_entries()
+    assert [row[0] for row in live] == ["tool", "progress"]
+    entries = [("user", "Run checks"), *codex_display(tool), *codex_display(reply), *live]
+    page = projects.progress("running", entries)
+    assert [row["text"] for row in page["messages"]] == ["Run checks"]
+    assert [row["role"] for row in page["live"]] == ["tool", "progress"]
+    assert page["live"][-1]["text"] == "已答复 · Linux · Android"
+    for token in ("send_user_message", "call_private", "system-receipt", "questionItemId"):
+        assert token not in json.dumps(page)
+    entries.append(("assistant", "Done", {"phase": "final_answer"}))
+    done = projects.progress("idle", entries)
+    assert [row["text"] for row in done["messages"]] == ["Run checks", "Done"]
+    assert not done["live"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "为什么出现 <send_user_message_question_reply>？",
+        "Example: " + codex_answer("Linux"),
+        codex_answer("Linux") + " is an example",
+        codex_answer("Linux").replace("request_user_input_async", "other"),
+        codex_answer("Linux")[:-4],
+        "<send_user_message_question_reply>invalid</send_user_message_question_reply>",
+        codex_answer(),
+    ],
+)
+def test_codex_preserves_ordinary_input_mentioning_receipts(text):
+    item = {"type": "userMessage", "clientId": "mine", "content": [{"type": "text", "text": text}]}
+    (row,) = codex_display(item)
+    assert row[:2] == ("user", text)
+    assert row[2]["clientRequestId"] == "mine"
+
+
 def test_native_assistant_projection_has_a_stable_playback_id():
     first = codex_display({"type": "agentMessage", "id": "item-42", "text": "完成"})
     second = codex_display({"type": "agentMessage", "id": "item-42", "text": "完成"})
